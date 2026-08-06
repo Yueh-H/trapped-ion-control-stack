@@ -1,0 +1,1000 @@
+# capabilities.yaml — machine-readable capability SSOT
+#
+# 這份檔案是 capability 唯一真相源。README、docs/CAPABILITY_MAP.html 與
+# demos/README.md 由 tools/render_ssot.py 從三份 SSOT 生成；demos.yaml 與 quality_attributes.yaml
+# 各自管理 demo 與品質屬性，避免宣稱不存在的生成鏈。
+#
+# claim_level 值域（證據強度，非完成度）:
+#   planned_only | implemented | unit_tested | integration_tested
+#   | software_simulated | photon_simulated | electrically_verified | physical_ion_verified
+#
+# public_strategy 值域:
+#   reuse_with_license          — 來源為 MIT 且無敏感內容，可直接重用（仍須 sanitize）
+#   clean_room_reimplementation — 只取介面契約與行為規格，重新實作
+#   sanitized_recreation        — 用假造/去識別資料重建，保留形狀與流程
+#   description_only            — 只描述，不放程式碼或 artifact
+#   withhold                    — 完全不進公開 repo
+#   requires_permission         — 需 publication owner 書面許可才能決定
+#
+# implementation_status（公開 repo 內的狀態，與抽象需求的來源無關）:
+#   not_started | planned | in_progress | shipped
+
+meta:
+  schema_version: 2
+  generated_by: manual
+  implementation_semantics: >
+    implementation_status=shipped 的條目以 source_system=tisl 且 source_paths/tests
+    指向本 repo 的可執行實作與驗證；其餘條目只保留去識別化的需求參考，不能被
+    解讀為本 repo 已出貨。claim_level 是該列所指 reference 的證據強度，與完成度分開。
+  publication_baseline:
+    release_target: 0.3.0
+    provenance_policy: >
+      公開 SSOT 不保存私有 repository 名稱、commit、內部路徑、host、組織識別字或
+      calibration inventory；公開版本的證據只引用本 repository 可重現的 path、test 與 artifact。
+  counting_rules:
+    - id: no_framework_routes
+      rule: HTTP route 計數只計自有 handler，不計框架自動產生的 /docs /redoc /openapi.json 等
+      rationale: 避免把 framework 自動產生的 endpoints 誤算為自行維護的 API surface
+    - id: pin_to_commit
+      rule: 任何規模數字必須附產生指令與 commit SHA，且 CI 只在 clean tree 上重算
+      rationale: 量測髒工作樹會把 WIP 數字寫進已提交文件，因此 release 數字只由 clean checkout 產生
+    - id: claim_needs_artifact
+      rule: 本 repo shipped capability 若 claim_level >= software_simulated 必須引用 evidence 條目；若 >= electrically_verified，該 evidence 必須有本 repo artifact 路徑
+  global_facts:
+    physical_ion_verified_count: 0
+    physical_ion_evidence_note: >
+      本 repository 沒有可公開、可驗證的 physical-ion evidence；所有 bundled runtime、
+      readout、optimization 與 GUI 結果均受 synthetic claim ceiling 約束。
+
+# ---------------------------------------------------------------------------
+# A. Sanitized scan/control requirement references
+# ---------------------------------------------------------------------------
+capabilities:
+
+  - id: scan.ndim_model
+    name: N-dimensional scan model
+    source_system: tisl
+    source_paths: ["src/tisl/compiler/scan.py:31-55"]
+    functional_category: scan_framework
+    quality_attributes: [extensibility, correctness]
+    interfaces: [python]
+    tests: ["tests/daxsim/test_program_lane.py", "tests/unit/test_circuit_and_compiler.py"]
+    evidence: []
+    claim_level: unit_tested
+    claim_caveat: 笛卡兒積與 scan address 套用有單元測試；執行 lane 仍是 synthetic，不是硬體掃描證據
+    demo_ids: [D1]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations: ["點數乘積受 max_points 上限保護；沒有平行硬體排程"]
+
+  - id: scan.lifecycle
+    name: prepare / run / finalize lifecycle + graceful stop
+    source_system: tisl
+    source_paths: ["src/tisl/core/lifecycle.py:23-109", "src/tisl/core/pipeline.py:146-190"]
+    functional_category: orchestration
+    quality_attributes: [reliability, operability]
+    interfaces: [python]
+    tests: ["tests/unit/test_lifecycle_and_faults.py", "tests/contracts/test_pipeline_e2e.py"]
+    evidence: []
+    claim_level: unit_tested
+    demo_ids: [D1, D8]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations: ["graceful stop 與 finalize 在 synthetic adapters 驗證，非真 RTIO 或 physical interlock"]
+
+  - id: registry.execution_plugin_platform
+    name: Versioned execution plugin platform
+    source_system: tisl
+    source_paths: ["src/tisl/contracts/plugin.py", "src/tisl/registry/__init__.py", "src/tisl/plugin_sdk.py", "src/tisl/adapters/subprocess_script.py", "src/tisl/adapters/remote_bridge.py", "plugins/tisl-script-example", "plugins/tisl-artiq-bridge"]
+    functional_category: extensibility
+    quality_attributes: [extensibility, scalability, configuration_management, security, traceability]
+    interfaces: [python, http, gui, jsonl]
+    tests: ["tests/architecture/test_extensibility.py", "tests/contracts/test_plugin_descriptor.py", "tests/contracts/test_plugin_conformance.py", "tests/unit/test_plugin_runtime.py", "tests/unit/test_subprocess_script_adapter.py", "tests/unit/test_remote_bridge_adapter.py"]
+    evidence: []
+    claim_level: integration_tested
+    claim_caveat: entry-point discovery、typed config、admission、subprocess 與 remote bridge 皆以 local/fake endpoint 驗證；沒有真 ARTIQ gateway 或實體設備證據
+    demo_ids: [D5]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: [credentials, instrument_addresses]
+    implementation_status: shipped
+    known_limitations: ["已安裝 execution plugin 與 subprocess worker 是受信任程式碼，不是 OS sandbox", "remote bridge 只有 client contract；實際 gateway、TLS、allowlist、interlock 與硬體驗收由部署提供", "bundled dense readout 仍受 12-qubit admission boundary 限制"]
+
+  - id: calib.dag_staleness
+    name: Calibration DAG + staleness evaluation
+    source_system: tisl
+    source_paths: ["src/tisl/calibration/graph.py:42-135"]
+    functional_category: calibration
+    quality_attributes: [automation, correctness]
+    interfaces: [python]
+    tests: ["tests/unit/test_autocalibration.py", "tests/contracts/test_service_http.py"]
+    evidence: []
+    claim_level: unit_tested
+    claim_caveat: 這是 dependency/staleness preview，不會自行驅動實體校正
+    demo_ids: [D4]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations: ["沒有 trusted-real provider 時只產 recalibration plan，不提交實體校正"]
+
+  - id: calib.fit_registry
+    name: Registry-driven fit models
+    source_system: tisl
+    source_paths: ["src/tisl/analysis/fits.py:20-248"]
+    functional_category: analysis
+    quality_attributes: [extensibility, correctness]
+    interfaces: [python]
+    tests: ["tests/unit/test_fits.py", "tests/unit/test_synthetic_experiments.py"]
+    evidence: []
+    claim_level: unit_tested
+    counts: {fitters: 5}
+    demo_ids: [D4, D5]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations: ["flat/degenerate fits fail validation rather than being accepted as physical parameters"]
+    notes: "linear/lorentzian/rabi/ramsey/exponential_decay；新增 fit 透過單一 registry 註冊"
+
+  - id: calib.bkv_provenance
+    name: Best-known-value store with provenance (R2 / RID / valid_hours)
+    source_system: tisl
+    source_paths: ["src/tisl/calibration/store.py:37-117"]
+    functional_category: calibration
+    quality_attributes: [traceability, reproducibility]
+    interfaces: [python]
+    tests: ["tests/unit/test_calibration_gate.py"]
+    evidence: []
+    claim_level: unit_tested
+    demo_ids: [D4, D10, D11]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: [calibration_values]
+    implementation_status: shipped
+    known_limitations:
+      - "CalibrationStore.propose 接受 caller 建構的 DataSource.REAL，因此 Python store 本身不是 authority boundary"
+      - "AutoCal commit 另要求 TrustedEvidence；HTTP service 未提供 trusted-real measurement provider，commit 保持 disabled"
+
+  - id: calib.fail_closed_persistence
+    name: Fail-closed BKV persistence gate
+    source_system: tisl
+    source_paths: ["src/tisl/calibration/autocal.py:131-176", "src/tisl/calibration/store.py:37-117"]
+    functional_category: safety
+    quality_attributes: [safety, fail_closed, correctness]
+    interfaces: [python]
+    tests: ["tests/unit/test_autocalibration.py", "tests/unit/test_calibration_gate.py", "tests/contracts/test_service_http.py"]
+    evidence: []
+    claim_level: unit_tested
+    demo_ids: [D2, D4, D8]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "直接 Python CalibrationStore 呼叫信任 typed DataSource；不得把它描述成 server-owned trust boundary"
+    notes: "AutoCal commit 要求 TrustedEvidence，且 HTTP client 自稱 real 不能授權；bundled service 沒有 trusted-real provider，所以 HTTP writeback 全面 disabled"
+
+  - id: calib.retry_classification
+    name: Failure classification gating retry
+    source_system: tisl
+    source_paths: ["src/tisl/core/faults.py:1-104", "src/tisl/core/pipeline.py:146-190"]
+    functional_category: reliability
+    quality_attributes: [reliability, operability]
+    interfaces: [python]
+    tests: ["tests/unit/test_lifecycle_and_faults.py", "tests/failure_lab/test_failure_matrix.py"]
+    evidence: []
+    claim_level: unit_tested
+    demo_ids: [D4, D8]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations: ["retry decision 是分類 contract；reference pipeline 不含長時間 background retry scheduler"]
+    notes: "configuration/data/hardware/transient/stopped 類別決定 fail-closed retry policy"
+
+  - id: service.http_api
+    name: Scan service HTTP API
+    source_system: tisl
+    source_paths: ["src/tisl/service/api.py:78-167", "src/tisl/service/app.py"]
+    functional_category: service
+    quality_attributes: [operability, testability]
+    interfaces: [http]
+    tests: ["tests/contracts/test_service_http.py", "tests/contracts/test_service_boundary_http.py", "tests/contracts/test_pre_hardware_operations_contract.py", "tests/architecture/test_frontend_backend_split.py"]
+    evidence: []
+    claim_level: unit_tested
+    counts: {application_routes: 42, framework_routes_excluded: 0}
+    count_command: "python -c \"from tisl.service import ROUTE_COUNT; print(ROUTE_COUNT)\""
+    demo_ids: [D1]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "injected RBAC covers physical-control routes, maintenance status, and conditional physical-run terminate only; the API has no global AuthN/AuthZ, TLS termination, rate limiting, or production serving stack"
+      - "the built-in server accepts only numeric loopback addresses in 127.0.0.0/8 or ::1; hostnames including localhost are rejected, and any remote access requires a deployment-owned local proxy"
+    notes: "ROUTES 是 router、API descriptor 與 route count 的單一來源；不含框架自動文件路由"
+
+  - id: service.live_point_sse
+    name: Live point streaming with RID binding and stale rejection
+    source_system: tisl
+    source_paths: ["src/tisl/core/broker.py", "src/tisl/service/app.py"]
+    functional_category: observability
+    quality_attributes: [observability, correctness, reliability]
+    interfaces: [http, sse]
+    tests: ["tests/unit/test_broker.py", "tests/contracts/test_service_http.py", "tests/contracts/test_pipeline_e2e.py"]
+    evidence: []
+    claim_level: unit_tested
+    claim_caveat: 端到端只使用 software-simulated events；沒有 network latency 或硬體時序保證
+    demo_ids: [D1]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "SSE connection 有 300 秒 reference 上限；live StreamBroker fanout、subscriber queues 與即時 points/replay buffer 都有明示 hard limit 但仍是 process memory，overflow 會送 gap/truncation counters，process restart 不會重播 live stream"
+      - "RunManager 配置 SqliteControlStore 時，run intent、events 與 final snapshot 會另行寫入 durable journal 並支援 fail-closed restart recovery；未配置 store 的 reference composition 才是 memory-only"
+      - "unknown run 與 malformed run identity 會在 SSE headers 前分別回 404/400；recovered run 沒有 live broker view，stream 回 409 並要求 client 改讀 durable /runs/{run_id}/events"
+    notes: "每個 typed event 強制攜帶 run_id 與 state_rev；stale/out-of-order event fail closed"
+
+  - id: service.run_lifecycle_obs
+    name: Run lifecycle state machine + HTTP/SSE observation contract
+    source_system: tisl
+    source_paths: ["src/tisl/service/runs.py", "src/tisl/service/run_admission.py", "src/tisl/core/lifecycle.py"]
+    functional_category: observability
+    quality_attributes: [observability, traceability, correctness]
+    interfaces: [http, sse]
+    tests: ["tests/contracts/test_service_http.py", "tests/contracts/test_pipeline_e2e.py"]
+    evidence: []
+    claim_level: unit_tested
+    demo_ids: [D1, D10]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "RunManager 的 live lifecycle/broker view 是有界 process memory；配置 SqliteControlStore 時，run intent、lifecycle/control/point events 與 final snapshot 會 durable journal，restart recovery 會把 crash 前 active run 標成 indeterminate 而不恢復 I/O"
+      - "未配置 SqliteControlStore 的 reference composition 不提供 durable journal/recovery；oldest terminal handles 會依明示 retention policy 淘汰，active run 永不自動淘汰"
+    notes: "RunHandle state lock 提供 coherent public snapshot；durable final lifecycle、mandatory completion callback 與 cleanup 決策完成後才發布 SSE terminal，避免終態 race"
+
+  - id: service.operational_observability
+    name: Bounded structured logs, metrics, tracing, alerts, and capacity status
+    source_system: tisl
+    source_paths: ["src/tisl/observability/core.py", "src/tisl/service/app.py", "src/tisl/service/runs.py", "src/tisl/service/hardware.py", "src/tisl/service/persistence.py", "src/tisl/core/pipeline.py", "src/tisl/core/broker.py"]
+    functional_category: observability
+    quality_attributes: [observability, extensibility, operability, reliability, traceability]
+    interfaces: [python, http, jsonl]
+    tests: ["tests/unit/test_observability.py", "tests/unit/test_broker.py", "tests/unit/test_pipeline_work_guard.py", "tests/unit/test_run_manager_persistence.py", "tests/contracts/test_observability_http.py", "tests/contracts/test_hardware_control_http.py"]
+    evidence: []
+    claim_level: integration_tested
+    claim_caveat: 真實 socket、background thread、SQLite 與 SSE 已整合測試；資料與 adapter 仍是 software-simulated，沒有外部 collector 或多主機部署證據
+    demo_ids: [D1, D10]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: [credentials, run_history, calibration_values]
+    implementation_status: shipped
+    known_limitations:
+      - "bundled hub 是單 process、bounded in-memory registry；production 長期趨勢、HA 與跨主機聚合需要透過 ObservationSink 接外部 collector"
+      - "trace context 目前由 server 產生並在本 process/background thread/SSE 明確傳遞，尚未實作 W3C traceparent ingress/egress 或跨服務 sampling"
+      - "GET /api/v1/observability 是 loopback reference endpoint，不取代 authenticated production metrics gateway"
+      - "operational logs/metrics 可丟棄或有界；scientific LivePoints、安全 audit 與 evidence 仍使用各自較嚴格的契約，不會被 observability exporter 取代"
+      - "built-in loopback HTTP server 以 64 workers 與 10 秒 accepted-socket read timeout 做 process protection；正式服務仍須由 reverse proxy 提供 TLS、全域 rate/connection policy 與 network perimeter"
+      - "RunManager service admission 預設限制每 run 10,000 points、5,000,000 total shots、1,000,000 dense result cells、1,000,000 photon-histogram cells，並限制 aggregate in-flight work、每 qubit histogram 64 bins 與 64 個 process-lifetime adapter ids；這些是可設定的 reference availability budget，不是物理實驗的普遍上限"
+      - "LivePoint core contract 可到每 qubit/point 4,096 photon bins，但 service 預設較嚴格；大量 qubits/高解析 readout 應改走 bounded artifact/object-storage port，不能只放大 live-cache budget 或把它當長期 scientific archive"
+    notes: >
+      HTTP access event 不記 raw path/query/header/payload，只記固定 route id、bounded method、status、bytes、latency
+      與 request/trace/run correlation；未知 method 合併成 OTHER，所有 method 包含 framework 501 都有 access event。
+      Observation 在 exporter ingress 先重建 exact canonical object，再 recursive redaction、depth/cycle bound 與 immutable freeze；hostile subclass 只計 drop，不進 JSONL/sink。stdout 只輸出 JSONL、banner 走 stderr。
+      API→Pipeline→Adapter→SQLite→SSE 共用 trace，hardware watchdog Timer 也明確攜帶 originating run context；每一層以固定低基數
+      component/operation labels 提供 rate 與 latency。P0/P1/P2 policy 集中管理 safety、audit、persistence、
+      HTTP worker、stream/run capacity、timeout 與 telemetry rejection；subscriber overflow 另送 explicit gap event。RunManager work 與 broker view
+      使用 broker-owned reservation identity 在 resolver/physical side effects 前共同 admission；Pipeline canonicalize actual LivePoint、原子關閉 retry sink，
+      並拒絕 incomplete grid、publication failure 與 non-finite analysis output；zero-point normal return 也不會自動重送可能已有副作用的 adapter。
+      Photon histogram 另有 per-qubit bin cap 與 per-run/in-flight cell reservation，不能繞過 dense outcome budget放大 live memory。
+
+  - id: service.doc_stat_guard
+    name: Documentation-number self-audit in CI
+    source_system: tisl
+    source_paths: ["tools/render_ssot.py:57-106", ".github/workflows/ci.yml:72-73"]
+    functional_category: governance
+    quality_attributes: [documentation_quality, correctness]
+    interfaces: [cli, ci]
+    tests: ["tests/contracts/test_ssot.py"]
+    evidence: []
+    claim_level: unit_tested
+    demo_ids: [D10, D11]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "生成同步只證明 SSOT 與輸出一致；shipped path/test existence 由另一個 contract test 驗證，仍不等於物理證據"
+    notes: "測試函式以 AST 計數，pytest cases 由 collect-only 量測；生成物 drift 會讓 CI 失敗"
+
+# ---------------------------------------------------------------------------
+# D. fullstack — compiler（全部 clean-room / description-only）
+# ---------------------------------------------------------------------------
+
+  - id: sim.dax_kernel_execution
+    name: Clean-room host execution with ARTIQ-like experiment/device API shape
+    source_system: tisl
+    source_paths: ["src/tisl/kernels/harness.py", "src/tisl/kernels/device_db_sim.py", "src/tisl/core/runtime.py"]
+    functional_category: simulation
+    quality_attributes: [testability, reproducibility, correctness, ci_cd]
+    interfaces: [kernel, python]
+    tests: ["tests/daxsim/test_rabi_kernel.py", "tests/unit/test_artiq_sim_lane.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D13]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "獨立 Python runtime 不呼叫 ARTIQ compiler：API-shape flow 跑通不代表 binary/compiler compatibility"
+      - "reference counter 是 deterministic synthetic source，與真實量子態判別無關"
+      - "公開版 device DB 為 vendor-neutral 合成設定，裝置與 channel 皆非任何真實機台"
+
+  - id: sim.rtio_timeline_equivalence
+    name: Fail-closed check that the executed sequence matches the submitted plan
+    source_system: tisl
+    source_paths: ["src/tisl/kernels/schedule_runner.py", "src/tisl/kernels/contract.py"]
+    functional_category: verification
+    quality_attributes: [fail_closed, correctness, reliability]
+    interfaces: [kernel, python]
+    tests: ["tests/daxsim/test_rabi_kernel.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D13, D3]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "比對的是 clean-room compatibility timeline，不是真實 RTIO/gateware 時序"
+      - "只覆蓋脈衝窗長度；相位、頻率設定值、通道對照尚未納入比對"
+
+# ---------------------------------------------------------------------------
+# F. Compiler 框架與 modality 抽象（laser-free 支援）—— 公開 repo 已實作
+# ---------------------------------------------------------------------------
+
+  - id: compiler.circuit_ir
+    name: QASM subset -> native primitives -> flat event table
+    source_system: tisl
+    source_paths: ["src/tisl/contracts/circuit.py", "src/tisl/compiler/core.py"]
+    functional_category: compiler
+    quality_attributes: [correctness, maintainability, security]
+    interfaces: [python, cli]
+    tests: ["tests/unit/test_circuit_and_compiler.py"]
+    evidence: []
+    claim_level: unit_tested
+    demo_ids: [D14, D3]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "只支援 rx/ry/rz/xxphase/idle/measure 六個原生原語與少數複合閘；不認得的敘述一律 raise 而非略過"
+      - "角度算式走 AST 白名單而非 eval；只允許數字、pi 與四則運算"
+
+  - id: compiler.modality_abstraction
+    name: Gate modality plugin (raman_laser / microwave_nearfield)
+    source_system: tisl
+    source_paths: ["src/tisl/compiler/modalities/__init__.py", "src/tisl/compiler/modalities/raman_laser.py", "src/tisl/compiler/modalities/microwave_nearfield.py"]
+    functional_category: extensibility
+    quality_attributes: [extensibility, maintainability, correctness, documentation_quality]
+    interfaces: [python]
+    tests: ["tests/unit/test_circuit_and_compiler.py"]
+    evidence: []
+    claim_level: unit_tested
+    counts: {modalities: 2}
+    count_command: "python -c \"from tisl.compiler import modality_ids; print(len(modality_ids()))\""
+    demo_ids: [D14, D5]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "只有兩個 modality；一個只被一種實作用過的抽象層等於沒被驗證，所以兩者都必須留著"
+      - "laser-free（MAGIC）的參數取自公開文獻（Phys. Rev. X 15, 021079 / arXiv:2403.04730），本平台未量測任何一個"
+      - "laser_free_scope 對 MAGIC 參考機為 gates：冷卻與讀出仍為雷射，這與文獻一致"
+      - "不模擬頻譜定址的相鄰離子串擾——那是此架構的主要定址誤差來源"
+
+  - id: compiler.arbitrary_scan
+    name: Scan axes addressing any parameter of the compiled schedule
+    source_system: tisl
+    source_paths: ["src/tisl/compiler/scan.py"]
+    functional_category: scan_framework
+    quality_attributes: [extensibility, fail_closed, reproducibility, operability]
+    interfaces: [python, cli]
+    tests: ["tests/unit/test_circuit_and_compiler.py", "tests/daxsim/test_program_lane.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D14, D4]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "位址打錯在第一個點之前就被拒絕；但位址正確而語意不符（例如 gate:rx 同時掃到 CNOT 內部的 RX）不會被擋"
+      - "時間模型無平行閘排程；唯一的例外是連續 measure 共用偵測窗"
+
+  - id: sim.ideal_statevector
+    name: Ideal state-vector second opinion for compiler correctness
+    source_system: tisl
+    source_paths: ["src/tisl/simulation/statevector.py"]
+    functional_category: simulation
+    quality_attributes: [correctness, reproducibility, scalability]
+    interfaces: [python]
+    tests: ["tests/unit/test_circuit_and_compiler.py"]
+    evidence: []
+    claim_level: unit_tested
+    demo_ids: [D14, D3]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "理想演化：無退相干、無串擾、無校正誤差、無 shot-to-shot 漂移"
+      - "qubit 數上限 12（2^n 記憶體成長；超過即拒絕而非變慢）"
+
+  - id: compiler.ms_gate_design
+    name: MS gate design with pre-execution phase-space closure check
+    source_system: tisl
+    source_paths: ["src/tisl/compiler/ms_gate.py"]
+    functional_category: pulse_shaping
+    quality_attributes: [correctness, fail_closed, reproducibility, documentation_quality]
+    interfaces: [python]
+    tests: ["tests/unit/test_ms_gate_design.py"]
+    evidence: []
+    claim_level: unit_tested
+    demo_ids: [D14, D3]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "唯一的文獻輸入是 tau = K/eps 與 eta*Omega = eps/(2 sqrt K)；幾何相位的慣例常數刻意不寫死，改用比值求解"
+      - "相位最佳化是多起點座標下降，非文獻等級的最佳化；不同時最佳化振幅與段長"
+      - "單一運動模模型；多模去耦合未實作"
+      - "閉合誤差是設計量，不是量測量——它擋的是算錯的設計，不是硬體誤差"
+
+  - id: kernel.ms_gate_dds_profiles
+    name: Segmented MS gate modeled with AD9910-shaped single-tone profile API
+    source_system: tisl
+    source_paths: ["src/tisl/kernels/ms_gate_contract.py", "src/tisl/kernels/ms_gate_raman.py"]
+    functional_category: pulse_shaping
+    quality_attributes: [correctness, fail_closed, operability]
+    interfaces: [kernel]
+    tests: ["tests/daxsim/test_ms_gate_kernel.py"]
+    evidence: []
+    claim_level: integration_tested
+    counts: {dds_profiles: 8}
+    demo_ids: [D14]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "段數上限 8（AD9910 的 single-tone profile 數）；超過即拒絕，不自動降級為 RAM 模式"
+      - "紅藍雙色各佔一路 AD9910；兩路共用 CPLD 因此 profile 切換同步，但也代表同一板上其他通道會被一起切"
+      - "clean-room compatibility runtime 只檢查序列資料與裝置 API 操作，不是物理、binary 或 gateware 驗證"
+
+# ---------------------------------------------------------------------------
+# G. 前後端分離的服務層 —— 公開 repo 已實作
+# ---------------------------------------------------------------------------
+
+  - id: service.api_contract
+    name: Declarative API contract (one table drives router, docs and count)
+    source_system: tisl
+    source_paths: ["src/tisl/service/api.py", "src/tisl/service/app.py"]
+    functional_category: service
+    quality_attributes: [maintainability, documentation_quality, testability]
+    interfaces: [http]
+    tests: ["tests/contracts/test_service_http.py", "tests/contracts/test_service_boundary_http.py", "tests/contracts/test_hardware_control_http.py", "tests/contracts/test_pre_hardware_operations_contract.py", "tests/architecture/test_frontend_backend_split.py"]
+    evidence: []
+    claim_level: integration_tested
+    counts: {routes: 42, physical_control_routes: 3, maintenance_read_routes: 1}
+    count_command: "python -c \"from tisl.service import ROUTE_COUNT; print(ROUTE_COUNT)\""
+    demo_ids: [D1, D11]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "路由表順序即優先序（/runs/{id} vs /runs/{id}/stream）；順序是契約的一部分但沒有自動檢查會不會被寫反"
+      - "request_fields 只供文件，不做 schema 驗證；驗證在 contracts 的型別建構子"
+      - "public run snapshots omit the storage-only principal, synthetic, and effective_config_sha256 fields; physical control_request_sha256/control_plan_sha256 remain public correlation fields, while maintenance status remains aggregate and payload-free"
+      - "physical-control routes 與 physical-run graceful terminate 需要 physical_operator；control-store maintenance status 另需 control_auditor；其餘 read/compute/configuration/synthetic routes 不是全域認證 API"
+      - "1 MiB body limit 與 transfer-encoding refusal 是 reference-server input bounds，不取代 production reverse proxy、rate limit 或全域 authorization"
+      - "built-in server 對所有 composition 都只接受 127.0.0.0/8 或 ::1 的 numeric loopback；包含 localhost 的 hostname 會被拒絕，remote TLS、global authentication/authorization 與 rate limits 必須由 deployment proxy 提供"
+
+  - id: service.frontend_backend_split
+    name: Optional PyQt6 desktop client that consumes only the versioned API
+    source_system: tisl
+    source_paths: ["src/tisl/gui/api_client.py", "src/tisl/gui/main_window.py", "src/tisl/service/app.py"]
+    functional_category: observability
+    quality_attributes: [maintainability, portability, deployment, operability]
+    interfaces: [http, gui]
+    tests: ["tests/architecture/test_frontend_backend_split.py", "tests/integration/test_pyqt_frontend.py", "tests/unit/test_gui_api_client.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D1, D14]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "physical-control routes 與 physical-run terminate 有可注入 authentication/RBAC，但其他 routes 仍未做全域認證；服務也沒有 TLS termination"
+      - "PyQt6 是 optional GUI dependency；headless backend 與核心 runtime 仍維持零第三方執行期相依"
+      - "桌面 client 目前以單一 API base URL 連線，未提供多 server session 管理"
+      - "ApiClient can attach a bearer token and exposes hardware status/prepare/start/inhibit/events helpers; JSON and SSE share a no-redirect opener so every 3xx becomes ApiError instead of forwarding credentials cross-origin or across an HTTPS-to-HTTP downgrade"
+      - "the shipped GUI does not enable a physical START workflow"
+      - "分離由測試強制（service 禁止 import Qt、screen 禁止繞過 ApiClient），不是靠慣例"
+
+  - id: service.profile_store
+    name: Device profiles as version-controlled files
+    source_system: tisl
+    source_paths: ["src/tisl/compiler/profiles.py", "src/tisl/compiler/profile_store.py", "src/tisl/device_db/magic-reference.json"]
+    functional_category: configuration
+    quality_attributes: [configuration_management, reproducibility, traceability]
+    interfaces: [python, cli, http]
+    tests: ["tests/contracts/test_service_http.py", "tests/unit/test_profile_store.py"]
+    evidence: []
+    claim_level: unit_tested
+    demo_ids: [D14, D4]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: [calibration_values]
+    implementation_status: shipped
+    known_limitations:
+      - "內建參考值是文獻/典型量級，不是任何機器的校正值"
+      - "檔名必須等於 device_id；id 撞名一律拒絕，不做使用者覆蓋內建"
+      - "profiles/*.json 是生成物（tools/render_profiles.py），真相源仍是 tisl.compiler.profiles"
+
+# ---------------------------------------------------------------------------
+# H. Current TISL platform capabilities —— 本 repo 已實作
+# ---------------------------------------------------------------------------
+
+  - id: device.registered_api
+    name: Registered device database with allowlisted method API
+    source_system: tisl
+    source_paths: ["src/tisl/core/device_database.py:230-287", "src/tisl/core/device_registry.py:92-132", "src/tisl/service/devices.py"]
+    functional_category: registry
+    quality_attributes: [extensibility, safety, maintainability]
+    interfaces: [python, http]
+    tests: ["tests/unit/test_device_database.py", "tests/unit/test_device_runtime.py", "tests/contracts/test_service_http.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D5, D11]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "built-in drivers are simulated references; registration/API shape does not establish vendor protocol compatibility"
+
+  - id: compiler.sequence_block_registry
+    name: Schema-driven sequence block registry and compiler
+    source_system: tisl
+    source_paths: ["src/tisl/compiler/blocks/__init__.py:39-89", "src/tisl/compiler/sequence.py:37-114"]
+    functional_category: compiler
+    quality_attributes: [extensibility, correctness, maintainability]
+    interfaces: [python, http, gui]
+    tests: ["tests/unit/test_sequence_blocks.py", "tests/contracts/test_service_http.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D4, D5, D11]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "block schemas validate synthetic/reference schedules; they do not certify hardware-safe electrical values"
+
+  - id: automation.profile_engine
+    name: Composable device automation profile compiler and executor
+    source_system: tisl
+    source_paths: ["src/tisl/automation/engine.py:97-191", "src/tisl/automation/profile_store.py:51-100"]
+    functional_category: orchestration
+    quality_attributes: [extensibility, safety, reliability]
+    interfaces: [python, http, gui]
+    tests: ["tests/unit/test_automation_engine.py", "tests/unit/test_reference_instruments.py", "tests/contracts/test_service_http.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D5, D8]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "bundled automation profile executes simulated reference instruments only"
+
+  - id: calib.autocal_preview
+    name: AutoCal dependency preview with trusted-real writeback gate
+    source_system: tisl
+    source_paths: ["src/tisl/calibration/autocal.py", "src/tisl/service/app.py"]
+    functional_category: calibration
+    quality_attributes: [fail_closed, safety, traceability]
+    interfaces: [python, http, gui]
+    tests: ["tests/unit/test_autocalibration.py", "tests/contracts/test_service_http.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D4]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "preview is synthetic; server intentionally has no trusted-real measurement provider, so commit remains disabled"
+
+  - id: optimization.program_pipeline
+    name: Compile, optimize, reconstruct, and simulate program pipeline
+    source_system: tisl
+    source_paths: ["src/tisl/optimization/pipeline.py:93-233", "src/tisl/optimization/passes.py"]
+    functional_category: compiler
+    quality_attributes: [correctness, traceability, reproducibility]
+    interfaces: [python, http, gui]
+    tests: ["tests/unit/test_optimization_pipeline.py", "tests/integration/test_compile_optimize_simulate.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D3, D14]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "equivalence is checked against an ideal state-vector model, not a formal QCEC engine or physical device"
+
+  - id: optimization.control_design
+    name: Rabi and MS-gate synthetic control optimization
+    source_system: tisl
+    source_paths: ["src/tisl/optimization/control.py:297-548", "src/tisl/optimization/objectives.py"]
+    functional_category: optimization
+    quality_attributes: [correctness, fail_closed, reproducibility]
+    interfaces: [python, http, gui]
+    tests: ["tests/unit/test_control_optimization.py", "tests/unit/test_ms_gate_design.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D3, D14]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "objective values are model outputs; they do not measure pulse fidelity, decoherence, crosstalk, or drift"
+
+  - id: simulation.experiment_models
+    name: Registry-driven synthetic Rabi, Ramsey, spectroscopy, cooling, and lifetime models
+    source_system: tisl
+    source_paths: ["src/tisl/simulation/experiments.py:24-233", "src/tisl/simulation/photon_counts.py"]
+    functional_category: simulation
+    quality_attributes: [extensibility, reproducibility, testability]
+    interfaces: [python, http, gui]
+    tests: ["tests/unit/test_synthetic_experiments.py", "tests/unit/test_photon_counts.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D2, D6]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "all photon/count outputs are declared synthetic and cannot establish true photon statistics or physical parameters"
+
+  - id: adapter.software_sim
+    name: Canonical deterministic software-simulation adapter with legacy sim shim
+    source_system: tisl
+    source_paths: ["src/tisl/adapters/software_sim.py", "src/tisl/adapters/sim.py", "src/tisl/simulation/"]
+    functional_category: simulation
+    quality_attributes: [reproducibility, maintainability, extensibility, testability]
+    interfaces: [python, http, gui]
+    tests: ["tests/unit/test_software_sim_adapter.py", "tests/unit/test_synthetic_experiments.py", "tests/contracts/test_pipeline_e2e.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D2, D6]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "software_sim is host-side deterministic execution; it does not prove real-time timing, device behavior, physical photon statistics, or physical parameter values"
+      - "the ideal simulator omits noise, decoherence, crosstalk, calibration drift, readout discrimination, and analog electronics"
+      - "the legacy sim module is a compatibility/registration shim only; this is not ARTIQ/DAX binary, compiler, gateware, or vendor-private compatibility"
+
+  - id: hardware.control_boundary
+    name: Fail-closed physical-control prepare/start boundary with exact safety documents
+    source_system: tisl
+    source_paths: ["src/tisl/contracts/hardware.py", "src/tisl/core/hardware.py", "src/tisl/core/pipeline.py", "src/tisl/service/hardware.py", "src/tisl/service/api.py"]
+    functional_category: safety
+    quality_attributes: [safety, security, fail_closed, reliability, traceability]
+    interfaces: [python, http]
+    tests: ["tests/unit/test_hardware_contracts.py", "tests/unit/test_hardware_pipeline.py", "tests/contracts/test_hardware_control_http.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D8]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: [hardware_channel_map, instrument_addresses]
+    implementation_status: shipped
+    known_limitations:
+      - "the repository ships no real non-synthetic adapter; HTTP tests inject a physical-shaped fake that performs no external I/O"
+      - "limits, calibration, and command-manifest documents are server-owned adapter inputs and hash-bound to config/readiness/plan/start, but remain software documents rather than independently verified physical records"
+      - "software-inhibit returns HTTP 200 only when the durable latch succeeds; persistence failure returns 503 while preserving the process-local volatile inhibit, persistence error, and adapter stop details, but none of these is a certified physical E-stop, independent interlock, or verified safe-state measurement"
+      - "no vendor transport, RTIO/gateware timing, device limits, readback mapping, or onsite acceptance has been verified"
+      - "process-lifetime controller-instance ownership is canonically derived from the resolved control-store path, while the per-run resource lease is a separate file; changing lease_path cannot create a second owner for the same store"
+      - "a physical RunManager must be constructed with recover_incomplete=False; generic recovery refuses valid active physical rows, missing/malformed provenance invalidates the store before recovery, and only HardwareControlPlane ownership permits valid physical recovery plus the restart inhibit latch"
+      - "every controller-owned per-run lease is tracked; HardwareControlPlane.close() refuses while any hardware run or open/retained per-run lease exists and preserves canonical instance ownership, so an alternate lease_path cannot bypass the owner"
+      - "hardware status remains HTTP 200 when audit verification fails and reports audit.verified=false/audit.valid=false/audit_error; it also exposes sticky durable_inhibit_failure, lease_release_degraded, open_run_leases, and degraded=true after either durable-latch or post-terminal lease-close degradation"
+      - "after terminal lifecycle, settled audit, and terminal snapshot are atomically committed and digest-verified, descriptor ownership is transferred before OS close; an ambiguous close error is never retried or used to retroactively mark the run unsafe, and is instead persisted as cleanup_warning plus emitted as a P2 operational alert"
+      - "controller-instance close marks the old control plane permanently closed before transferring descriptor ownership; an ambiguous error is not retried, cannot leave two callable controller owners, and emits a P1 operational alert"
+      - "an unconfirmed or identity-mismatched hardware safe-state report is synchronized onto RunHandle as unsafe before terminal settlement, durably latches inhibit, keeps hardware_cleanup_complete=false, and retains the per-run lease"
+      - "failure to durable-journal an otherwise confirmed hardware safe-state event follows the same unsafe/inhibit/retained-lease path and exposes only a sanitized persistence failure"
+      - "a sticky durable-inhibit failure is sampled before atomic finalization so audit, snapshot, durable lifecycle and live SSE share one failed/unsafe terminal; controller close refuses that sticky state even when no run lease remains"
+      - "physical runs remain active through settlement metadata and terminal fan-out; both lease primitives atomically exchange descriptor ownership under an object-local lock and never retry close, including concurrent release callers"
+      - "an unsafe retained lease deliberately requires process shutdown and out-of-band recovery; process-crash release of an OS lock is not proof of physical safe state or a replacement for an independent interlock"
+      - "the built-in server accepts only numeric loopback in 127.0.0.0/8 or ::1 for every composition and rejects hostnames including localhost; any remote deployment needs a local reverse proxy that terminates TLS/network authentication and covers every route"
+      - "physical execution remains NO-GO until the onsite gates in docs/PRE_HARDWARE_READINESS.md are independently satisfied"
+    notes: >
+      A new START performs its pre- and post-lease admission/readiness/safety-document
+      adapter calls before consuming approval. It then hashes the exact
+      principal + plan SHA + idempotency key and must persist
+      hardware.run.start_authorized before reserving idempotency, recording a run
+      intent, or creating the blocked worker. Failure of that audit append creates
+      no run/idempotency row and calls neither execute, safe_state, nor
+      emergency_stop; it does not claim that no earlier admission adapter method
+      ran. After execution, the per-run lease is released only when the durable
+      terminal lifecycle batch, hardware.run.settled audit, and terminal snapshot
+      are committed in one SQLite transaction and cross-bound by immutable
+      terminal-evidence and event digests. A failed or unreconciled commit makes
+      the live handle error/unsafe, latches software inhibit, retains the lease,
+      and makes close refuse. A lost commit acknowledgement is accepted only after
+      exact read-back reconciliation. After atomic finalization, OS close owns the
+      descriptor; an ambiguous close error is a sticky operational degradation
+      rather than a rewrite of the completed run.
+
+  - id: service.durable_control_store
+    name: SQLite control state, verification, online backup, durable journal, and audit hash chain
+    source_system: tisl
+    source_paths: ["src/tisl/service/persistence.py", "src/tisl/service/control_store_validation.py", "src/tisl/service/control_store_recovery.py", "src/tisl/service/control_store_ops.py", "src/tisl/service/runs.py", "src/tisl/cli.py"]
+    functional_category: reliability
+    quality_attributes: [reliability, traceability, fail_closed, observability]
+    interfaces: [python, http, sqlite]
+    tests: ["tests/unit/test_control_persistence.py", "tests/unit/test_control_store_ops.py", "tests/unit/test_run_manager_persistence.py", "tests/contracts/test_hardware_control_http.py", "tests/integration/test_control_store_fault_campaign.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D10]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "the store is single-host SQLite, not a distributed or highly available control database"
+      - "HardwareControlPlane and RunManager are required to share the exact SqliteControlStore so plan/audit/run intent/events cannot silently split across stores"
+      - "when configured, SqliteControlStore makes the run journal and restart recovery durable; live StreamBroker fanout, subscriber queues, and live SSE buffers remain process memory and are not replayed after restart"
+      - "generic restart recovery refuses valid active physical rows; missing or malformed provenance invalidates the store before recovery, while canonical controller ownership permits valid active physical rows to be marked indeterminate and software-inhibited without resuming hardware I/O"
+      - "after canonical controller ownership is acquired, an audit hash-chain verification failure latches recovery state and fails closed before recovery or any new physical PREPARE/START; an already completed, exactly bound idempotency replay remains readback-only and returns its recorded response"
+      - "a completed START idempotency replay is resolved before the inhibit gate: the exact principal/key/plan returns the original run_id even after a later inhibit, while every new START remains blocked"
+      - "new store directories/databases are created with 0700/0600 modes; existing filesystem modes are not silently changed, so deployment ownership and mount policy remain operator responsibilities"
+      - "the required schema signature is derived from DDL and includes table SQL (constraints and foreign keys), implicit indexes, and sqlite_sequence; every existing store is checked read-only before any writable open or DDL and is never bootstrapped or repaired in place"
+      - "audit verification binds inhibit state bidirectionally to exactly one canonical hardware.software_inhibit.latched entry, including payload, principal, target, and timestamps; missing/extra/mismatched state or malformed storage/JSON fails closed"
+      - "terminal lifecycle, hardware.run.settled audit, and terminal snapshot are one local SQLite transaction with evidence/event digest verification; this is not a distributed transaction or physical safe-state proof, and unreconciled commit uncertainty is handled by error/inhibit/retained ownership"
+      - "read-only verify reports schema/SQLite/FK/audit/inhibit/run/capacity state; online backup includes committed WAL state, reserves a new directory without replacement, publishes exactly control.sqlite3 then manifest.json with O_EXCL and the UTC manifest last, fsyncs, and performs full post-publish verification; partial or extra artifacts are invalid"
+      - "there is deliberately no HTTP backup, restore operation, inhibit reset, automatic migration, or silent prune/deletion; durable table rows, per-run events and record sizes have explicit hard admission limits; max_storage_bytes is only a conservative DB+WAL write-admission estimate, so deployment filesystem quota/free-space alarms remain mandatory"
+      - "verified archive/export-and-delete workflow, off-host audit anchoring/signing, remote attestation, and external log forwarding remain deployment-owned and are not implemented"
+      - "the hash chain detects local row modification when verified, but is unkeyed: a writer able to rewrite the whole database can recompute it, so keyed/signature-backed off-host anchoring remains mandatory"
+      - "the repository fault campaign covers SQLite-full rollback, lease fsync failure before approval consumption/execute, clock/expiry guards, and WAL verification without creating source sidecars; these are device-free repository tests, not an exact-deployment restore or fault-drill acceptance record"
+    notes: >
+      Existing-store open, runtime verify_audit, offline verify, and backup all use
+      the same fail-closed application-row verifier. It checks storage types,
+      canonical JSON, prepared-plan and embedded-document hashes, run/config/status
+      identity, event sequence/ownership, storage provenance, and completed replay
+      bindings across principal, plan, idempotency key, response, and unique run.
+      A stored completed response has exactly run_id, plan_sha256,
+      idempotent_replay=false, and execution_timeout_s, and is bound to the
+      prepared plan's timeout/config plus the run's principal/control hashes.
+      Durable run snapshots always store non-empty principal, strict synthetic
+      identity, and the exact effective-config SHA; physical rows additionally
+      require both control request/plan hashes, while synthetic rows forbid them.
+      The three storage provenance fields are deliberately omitted from the public
+      run API.
+
+  - id: security.physical_control_authorization
+    name: Injected physical-operator authentication and plan-bound one-shot approval
+    source_system: tisl
+    source_paths: ["src/tisl/service/security.py", "src/tisl/service/app.py", "src/tisl/service/hardware.py"]
+    functional_category: security
+    quality_attributes: [security, safety, fail_closed, traceability]
+    interfaces: [python, http]
+    tests: ["tests/unit/test_service_security.py", "tests/contracts/test_service_boundary_http.py", "tests/contracts/test_hardware_control_http.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D8]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "the default deployment uses DisabledAuthenticator, so every physical-control request is denied until an authenticator is explicitly injected"
+      - "StaticBearerAuthenticator is a reference/test mechanism; there is no TLS, external identity provider, credential rotation, revocation, session policy, or secrets-management integration"
+      - "make_server restricts every composition to numeric 127.0.0.0/8 or ::1 and rejects hostnames including localhost; a local reverse proxy remains deployment-owned and must apply TLS/network policy to the complete route surface"
+      - "approval grant is intentionally out-of-band and the bundled one-shot provider is process-local memory; there is no HTTP approval-grant endpoint or durable multi-operator approval workflow"
+      - "authentication/RBAC protects physical-control routes and conditional physical-run terminate, not the complete API surface or physical-run result/event confidentiality"
+
+  - id: service.parameter_workspace
+    name: Versioned, atomically persisted parameter workspace
+    source_system: tisl
+    source_paths: ["src/tisl/core/parameter_workspace.py", "src/tisl/service/parameter_workspace.py", "src/tisl/gui/parameter_manager.py"]
+    functional_category: configuration
+    quality_attributes: [configuration_management, traceability, reliability]
+    interfaces: [python, http, gui]
+    tests: ["tests/unit/test_parameter_workspace.py", "tests/contracts/test_parameter_workspace_http.py", "tests/unit/test_parameter_manager.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D1, D11]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "parameter workspace remains a separate durable JSON document; it is not transactionally committed with the SQLite run/control journal"
+      - "its compare-and-swap protects one service-owned active snapshot, not a distributed multi-controller configuration database"
+
+  - id: compiler.schedule_roundtrip_verifier
+    name: Bounded same-engine NativeProgram/PulseSchedule round-trip verifier
+    source_system: tisl
+    source_paths: ["src/tisl/compiler/verification.py", "demos/d03_compiler_verify/run.py"]
+    functional_category: verification
+    quality_attributes: [correctness, reproducibility, fail_closed]
+    interfaces: [python]
+    tests: ["tests/unit/test_compiler_verification.py", "tests/integration/test_demo_d03.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D3]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "兩條比較路徑都在 QASM parsing/lowering 後才分岔；不驗證 parser 或 high-level-to-NativeProgram lowering correctness"
+      - "兩條路徑共用 bundled ideal-statevector engine；這不是 formal QCEC 或獨立模擬器 agreement"
+      - "compile lock 只涵蓋本 verifier process，不證明外部 compiler/toolchain 的 thread safety"
+    notes: "包含 lowered/reconstructed TV/Bhattacharyya、structured unsupported-gate artifact、reconstructed-path half-angle injection、behavior baseline 與 bounded concurrency campaign"
+
+  - id: registry.adapter_discovery
+    name: Zero-core-edit adapter descriptor discovery
+    source_system: tisl
+    source_paths: ["src/tisl/registry/__init__.py:25-88"]
+    functional_category: extensibility
+    quality_attributes: [extensibility, maintainability, testability]
+    interfaces: [python]
+    tests: ["tests/architecture/test_extensibility.py", "tests/integration/test_d05_d06_d10_demos.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D5]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "pkgutil discovery is in-process Python plugin discovery, not an external package/version distribution system"
+
+  - id: adapter.parameter_dispatch_completeness
+    name: Reference adapter parameter-code and callable-dispatch completeness
+    source_system: tisl
+    source_paths: ["src/tisl/adapters/reference_awg.py:18-132"]
+    functional_category: extensibility
+    quality_attributes: [correctness, maintainability, fail_closed]
+    interfaces: [python]
+    tests: ["tests/integration/test_d05_d06_d10_demos.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D5]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "只驗證 reference_awg 的 host-side parameter dispatch；沒有 vendor transport 或 physical AWG command coverage"
+
+  - id: core.shared_pipeline
+    name: Shared execution pipeline across discovered adapters
+    source_system: tisl
+    source_paths: ["src/tisl/core/pipeline.py", "src/tisl/registry/__init__.py"]
+    functional_category: orchestration
+    quality_attributes: [maintainability, correctness, testability]
+    interfaces: [python]
+    tests: ["tests/contracts/test_pipeline_e2e.py", "tests/architecture/test_extensibility.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D2, D5, D6, D8]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "bundled adapters are synthetic/clean-room references; a shared seam does not establish real-driver behavior"
+
+  - id: device.capability_admission
+    name: Typed per-device qubit and feature admission
+    source_system: tisl
+    source_paths: ["src/tisl/contracts/capability.py"]
+    functional_category: safety
+    quality_attributes: [safety, fail_closed, correctness]
+    interfaces: [python]
+    tests: ["tests/unit/test_preflight_and_admission.py", "tests/integration/test_d05_d06_d10_demos.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D5, D8]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "capability documents are bundled synthetic references, not server-attested physical hardware inventory"
+
+  - id: telemetry.multi_qubit_readout
+    name: Typed joint, per-qubit, and photon-count readout telemetry
+    source_system: tisl
+    source_paths: ["src/tisl/contracts/telemetry.py:56-186", "src/tisl/adapters/sim.py:68-105"]
+    functional_category: readout
+    quality_attributes: [correctness, extensibility, observability]
+    interfaces: [python, http, gui]
+    tests: ["tests/unit/test_broker.py", "tests/unit/test_scan_livepoint_ui.py", "tests/integration/test_d05_d06_d10_demos.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D6]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: [qubit_pmt_mapping]
+    implementation_status: shipped
+    known_limitations:
+      - "counts and photon histograms are synthetic; no physical PMT/camera acquisition or discriminator calibration exists"
+
+  - id: analysis.computational_basis_parity
+    name: Reusable computational-basis populations and parity
+    source_system: tisl
+    source_paths: ["src/tisl/analysis/readout.py"]
+    functional_category: analysis
+    quality_attributes: [correctness, maintainability, extensibility]
+    interfaces: [python, gui]
+    tests: ["tests/unit/test_readout_analysis.py", "tests/unit/test_scan_livepoint_ui.py"]
+    evidence: []
+    claim_level: unit_tested
+    demo_ids: [D6]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "computational-basis parity is not Bell-state fidelity and does not establish entanglement"
+
+  - id: simulation.failure_catalog
+    name: Nine-fault fake-hardware catalog with fail-closed pipeline outcomes
+    source_system: tisl
+    source_paths: ["src/tisl/adapters/fake_hardware.py", "demos/d08_failure_lab/run.py"]
+    functional_category: simulation
+    quality_attributes: [fail_closed, reliability, observability]
+    interfaces: [python]
+    tests: ["tests/failure_lab/test_failure_matrix.py", "tests/integration/test_demo_d03_d04_d08.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D8]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "faults are deliberate adapter reports; they do not prove independent hardware freshness, health, or mapping validators"
+
+  - id: evidence.record_verification
+    name: Ten-link record, artifact-hash, and source-freshness verifier
+    source_system: tisl
+    source_paths: ["src/tisl/records.py:90-350", "demos/d10_traceable_evidence/run.py"]
+    functional_category: evidence
+    quality_attributes: [traceability, reproducibility, fail_closed]
+    interfaces: [python, cli]
+    tests: ["tests/unit/test_record_verification.py", "tests/integration/test_d05_d06_d10_demos.py", "tests/integration/test_cli_replay.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D10]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "expected source commit is caller/deployment supplied; the SQLite control journal does not add remote attestation, artifact signatures, or independent evidence custody"
+
+  - id: schema.impact_registry
+    name: Callable-bound schema impact and migration registry
+    source_system: tisl
+    source_paths: ["src/tisl/schema_impact.py", "demos/d11_schema_impact/run.py"]
+    functional_category: governance
+    quality_attributes: [maintainability, extensibility, correctness]
+    interfaces: [python]
+    tests: ["tests/unit/test_schema_impact.py", "tests/integration/test_demo_d11.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D11]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "registry covers the proposed calibration mapping migration only and cannot prove undeclared external consumers do not exist"
+      - "CalibrationEntry itself remains v1; D11 is an impact/migration preview, not a completed v2 rollout"
+
+# ---------------------------------------------------------------------------
+# Evidence 條目（被 capabilities 以 id 引用）
+# ---------------------------------------------------------------------------
+evidence_items: []
+redaction_categories:
+  internal_hostnames:    {action: sanitize, note: "所有內部網段位址與實驗室主機名改佔位符，實際值由環境變數注入。網段樣式本身不寫進任何公開檔案"}
+  hardware_channel_map:  {action: sanitize, note: "TTL/DDS/Urukul 通道編號改成示範用假映射"}
+  instrument_addresses:  {action: sanitize, note: "儀器連線位址（VISA resource、serial port、HTTP base URL）改佔位符，實際值由環境變數注入"}
+  qubit_pmt_mapping:     {action: sanitize, note: "qubit→PMT 對應改成示範用假映射"}
+  calibration_values:    {action: sanitize, note: "保留 schema 與單位，數值換成合成值"}
+  scope_captures:        {action: sanitized_recreation, note: "不放原始擷取；用合成波形重建同結構的 artifact"}
+  capability_file:       {action: sanitize, note: "capability 檔改成示範裝置，不揭露真實可用 qubit 集合"}
+  run_history:           {action: sanitize, note: "run 歷史去識別化；保留統計形狀不保留真實 RID/路徑"}
+  org_identity:          {action: withhold, note: "公司/實驗室名稱、內部簡報、廠商協商文件一律不進公開 repo"}
+  credentials:           {action: withhold, note: "任何 key/token/密碼一律不進公開 repo，含 git 歷史"}
+  source_git_history:    {action: withhold, note: "公開 repo 必須由 allowlisted tree 建立全新歷史；private development history 不得帶入"}

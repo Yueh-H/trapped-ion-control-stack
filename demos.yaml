@@ -1,0 +1,587 @@
+# demos.yaml — machine-readable demo SSOT
+# README.md、demos/README.md 的 demo 清單由此生成；docs/DEMO_CATALOG.md
+# 是敘述性導覽，若有差異以本檔為準。
+
+meta:
+  schema_version: 1
+  rules:
+    - 每個 demo 必須可執行，不能只有 screenshot
+    - 每個 demo 必須有 failure injection，不能只有 happy path
+    - 每個 demo 產生的 evidence 包必須標 claim level
+    - demo 之間共用同一個 platform core，不得各自為政
+
+demos:
+
+  - id: D1
+    title: Live Point End-to-End
+    engineering_problem: >
+      掃描執行中，前端如何確保看到的每個資料點屬於「目前這一次執行」，
+      而不是上一次殘留、或下一次搶先寫入的資料？終止之後狀態如何收斂？
+    audience: [控制軟體工程師, 實驗室操作員, 面試官]
+    source_evidence:
+      capabilities: [service.live_point_sse, service.run_lifecycle_obs, core.shared_pipeline, service.durable_control_store]
+      key_finding: >
+        執行身分必須由 SSE broker、PyQt monitor 與持久化層共用同一個 typed run_id；
+        per-point 資料不可依賴隱式全域狀態。本 demo 驗證這個單一契約與 terminal 收斂。
+    inputs: [profile JSON, backend 選擇, shots/points]
+    execution_steps:
+      - profile → effective config（含 SHA-256）
+      - 寫入 datasets → 提交 scheduler → 取得 RID
+      - 執行中逐點發布 live point（每點都攜帶 run_id）
+      - HTTP/SSE 串流至前端；follow-mode 與 rid-mode 兩種訂閱
+      - 終止（graceful）或跑完 → terminal state → 證據包
+    cli_path: "python demos/d01_live_point/run.py"
+    api_path: ["POST /runs", "GET /runs/{run_id}/stream", "POST /runs/{run_id}/terminate", "GET /runs/{run_id}"]
+    gui_path: "./start_pyqt.sh（optional desktop client）"
+    expected_output:
+      - SSE 事件序列：snapshot → point × N → terminal
+      - 每個事件帶 run_id、state_rev 單調遞增
+      - 終止時 partial manifest 落盤，completed_points < total_points
+      - evidence 包含 config SHA、run_id、terminal state、claim_level=software_simulated
+    failure_injection:
+      - id: stale_point
+        how: 注入一個帶舊 run_id 的 point 事件
+        expect: 被拒絕，計入 rejected_stale 計數，不污染目前 run 的資料
+      - id: rid_reuse
+        how: 在 terminal 之後、下一個 run 開始前注入非終態訊號
+        expect: 判定為 next_run_boundary，進入 awaiting_next_rid，不歸屬任一 run
+      - id: hard_kill
+        how: 執行中直接殺掉 worker，永不送 finalized
+        expect: 逾時 fallback commit（有界等待），terminal state = failed，證據包標記 incomplete
+      - id: cancel_midway
+        how: 半途 terminate
+        expect: graceful stop → partial save → terminal state = interrupted
+    nfr_demonstrated: [observability, correctness, reliability, traceability, fail_closed]
+    evidence_artifacts: [run manifest JSON, SSE 事件錄影帶（可重播）, partial manifest]
+    claim_level: software_simulated
+    public_strategy: clean_room_reimplementation
+    legal_risks: []
+    acceptance_criteria:
+      - 錄下的 SSE 事件序列可完整重播並得到相同前端狀態
+      - 四種 failure injection 全部有對應的斷言測試
+      - 「一個 point 屬於哪個 run」在型別上不可能出錯（run_id 為必填欄位而非隱含狀態）
+    effort_days: 5
+
+  - id: D2
+    title: Software Simulation — 完全不需實驗室硬體的完整路徑
+    engineering_problem: >
+      如何讓一條「不碰硬體」的路徑既能真正驗證分析與資料處理，
+      又在制度上不可能被誤認為物理證據？
+    audience: [控制軟體工程師, 演算法/分析工程師, 面試官]
+    source_evidence:
+      capabilities: [core.shared_pipeline, calib.fail_closed_persistence, simulation.experiment_models, adapter.software_sim]
+      key_finding: >
+        模擬與其他 execution lane 共用同一條 pipeline，只有 adapter 不同；
+        且 data_source != real 一律拒寫校正資料。本 demo 把兩點做成可測的核心不變式。
+    inputs: [experiment config, deterministic seed]
+    execution_steps:
+      - config → compile → 模擬執行 → 模擬讀出 → 分析 → 驗收 → 證據包
+    cli_path: "python demos/d02_software_sim/run.py"
+    api_path: ["POST /runs (backend=sim)"]
+    gui_path: null
+    expected_output:
+      - 相同 seed 產生 byte-identical 的結果與證據包 hash
+      - 證據包 claim_level = software_simulated，且 hardware_claim_eligible = false
+      - 嘗試把 sim 結果寫入校正儲存 → 被拒絕並回報原因
+    answers_required:                       # 題目明列必須回答的問題
+      what_it_verifies: [分析管線, 資料處理, 契約一致性, 編排邏輯, 失敗路徑]
+      what_it_cannot_verify: [RTIO 時序, 硬體行為, 光子統計真實分佈, 物理參數正確性]
+      how_misreading_is_prevented: >
+        三層：(1) 證據包型別上必帶 claim_level 且 sim 不可能產生 electrically_verified 以上；
+        (2) hardware_claim_eligible=false 欄位隨結果流動；
+        (3) 校正儲存的寫入 gate 檢查 data_source，非 real 一律拒寫。
+      same_core_as_real_backend: true
+      differing_adapters: [readout adapter, transport adapter]
+      deterministic_seed: "--seed 傳入，貫穿 RNG 與取樣"
+      replay: "tisl replay <evidence-bundle> 重跑並比對 hash"
+      analysis_pipeline_testing: "同一組合成資料同時餵給 sim lane 與 replay lane，斷言分析輸出一致"
+    failure_injection:
+      - id: sim_writes_calibration
+        how: 用 sim 結果嘗試提交校正更新
+        expect: 拒絕，錯誤訊息指出 data_source 不符
+      - id: seed_drift
+        how: 改變 seed
+        expect: 結果改變且 hash 不同，replay 比對失敗並明確報告
+    nfr_demonstrated: [reproducibility, testability, fail_closed, safety, correctness]
+    evidence_artifacts: [evidence bundle（含 seed、config hash、analysis version）]
+    claim_level: software_simulated
+    public_strategy: clean_room_reimplementation
+    legal_risks: []
+    acceptance_criteria:
+      - 同 seed 兩次執行的證據包 hash 相同
+      - sim 結果無法寫入校正儲存（有測試證明）
+      - 文件明確列出「不能證明什麼」，且該清單有對應的 CI 檢查（不得為空）
+    effort_days: 4
+
+  - id: D3
+    title: Compiler Round-trip Regression — NativeProgram ↔ PulseSchedule
+    engineering_problem: 已降階的 NativeProgram 編譯成 PulseSchedule 再重建後，可執行的理想語意是否保持一致？
+    audience: [量子軟體工程師, 面試官]
+    source_evidence:
+      capabilities: [compiler.circuit_ir, compiler.schedule_roundtrip_verifier]
+      key_finding: >
+        兩條比較路徑都從 QASM parsing/lowering 後的 NativeProgram 開始，分別直接模擬與
+        經 PulseSchedule 重建後模擬；它只能攔截 schedule round-trip regression，不驗證
+        QASM parsing/lowering，也不是 formal QCEC 或獨立模擬器交叉驗證。
+    inputs: [production API 接受本 repo 支援子集的 OpenQASM 3，但比較邊界從 lowering 後開始；standalone demo 使用 bundled rx(pi) circuit]
+    execution_steps: [解析與降階（驗證邊界外）, lowered NativeProgram 理想模擬, 編譯至 PulseSchedule 並重建 NativeProgram, reconstructed NativeProgram 理想模擬, TV/Bhattacharyya 比較]
+    cli_path: "python demos/d03_compiler_verify/run.py --out <dir>"
+    api_path: null
+    gui_path: null
+    expected_output: [支援閘清單, 每電路的 round-trip 結論, TV/BH 指標, 不支援閘的失敗 artifact]
+    failure_injection:
+      - id: unsupported_gate
+        how: 餵一個目標閘集外且無法分解的閘
+        expect: 明確分類的編譯失敗 + failure artifact，不是 generic exception
+      - id: injected_half_angle_bug
+        how: 故意在 reconstructed NativeProgram 路徑植入半角錯誤
+        expect: round-trip 比較失敗並指出是哪個電路、TV 超標多少
+      - id: concurrent_compile
+        how: 並行編譯同一電路多次
+        expect: 結果一致（鎖有效）
+    nfr_demonstrated: [correctness, testability, ci_cd, reproducibility]
+    evidence_artifacts: [compiler evidence report, contract-freeze baseline JSON]
+    claim_level: software_simulated
+    public_strategy: clean_room_reimplementation
+    legal_risks: [對應來源為 internal-license repo，必須乾淨室重寫，不得參照其原始碼結構]
+    acceptance_criteria:
+      - 植入半角 bug 時雙路比較必定失敗（有測試）
+      - 不支援閘的失敗有結構化分類，非 generic error
+      - baseline 回歸 gate 能區分 toolchain 版本漂移與真實回歸
+    effort_days: 6
+
+  - id: D4
+    title: Scan to AutoCal — 從掃描到 preview 與 fail-closed writeback
+    engineering_problem: 一次掃描的最佳值要滿足什麼條件才准許成為系統的新校正基準？
+    audience: [實驗室操作員, 控制軟體工程師]
+    source_evidence:
+      capabilities: [calib.autocal_preview, calib.fit_registry, calib.bkv_provenance, calib.fail_closed_persistence, calib.retry_classification, calib.dag_staleness, service.http_api]
+    inputs: [bundled synthetic Rabi RUN_REQUEST, deterministic seed]
+    execution_steps: [HTTP 掃描, server-owned 擬合, AutoCal preview, 品質閘, 合成來源寫入拒絕, 新鮮度與有界重試決策]
+    cli_path: "python demos/d04_scan_autocal/run.py --out <dir>"
+    api_path: ["POST /api/v1/runs", "GET /api/v1/runs/{run_id}", "POST /api/v1/autocalibration/previews", "POST /api/v1/autocalibration/commits"]
+    gui_path: null
+    expected_output: [server-owned fit 與 R², 依賴圖與新鮮度狀態, 合成來源 HTTP 409, 被拒絕但可稽核的 history]
+    failure_injection:
+      - id: low_fit_quality
+        how: 餵雜訊資料使 R² 低於閾值
+        expect: quality_low → 不重試（重跑同資料不會讓 fit 變好）→ 明確終止
+      - id: infra_flake
+        how: 模擬提交層暫時失敗
+        expect: 分類為 infra → 有界重試
+      - id: stale_upstream
+        how: 讓上游節點過期
+        expect: 下游標記 stale 並拒絕使用其值
+      - id: sim_source
+        how: 用 sim 資料嘗試落盤
+        expect: 拒絕（見 D2）
+    nfr_demonstrated: [automation, reliability, traceability, reproducibility, fail_closed]
+    evidence_artifacts: [AutoCal candidate JSON, scan evidence JSON, calibration graph JSON, rejected history JSON, commit rejection JSON]
+    claim_level: software_simulated
+    public_strategy: clean_room_reimplementation
+    legal_risks: [校正數值必須是合成值]
+    acceptance_criteria:
+      - 失敗分類決定重試與否，且每一類都有測試
+      - 校正值帶 R²/run_id/valid_hours，缺一不得落盤
+      - history 留下被拒絕提案的 run_id/R²/來源，但不宣稱已有 trusted-real 寫入與 rollback provider
+    effort_days: 6
+
+  - id: D5
+    title: Extensible Synthetic Adapter — 新增 backend 不動編排核心
+    engineering_problem: 加一個新的 synthetic backend adapter 要改幾個既有檔案？能不能是「只加不改」？
+    audience: [平台工程師, 面試官, 未來的團隊成員]
+    source_evidence:
+      capabilities: [registry.adapter_discovery, core.shared_pipeline, device.capability_admission, adapter.parameter_dispatch_completeness]
+      key_finding: 本 repo 的 descriptor discovery 與 architecture test 將「新增 adapter 改動 registry core 檔案數 = 0」變成可執行斷言。
+    inputs: [production registry 接受新 adapter 模組 + descriptor；standalone demo 使用 bundled reference_awg]
+    execution_steps: [新增 descriptor 模組, 自動進入 registry, 自動進入契約測試, capability admission 生效]
+    cli_path: "python demos/d05_extensible_backend/run.py --out <dir>"
+    api_path: null
+    gui_path: null
+    expected_output:
+      - architecture test 實際量測：新增 adapter 時修改既有 registry/core 檔案 0 個
+      - reference_awg 自動被發現，並經具名稱、數碼、callable target 的 dispatch validation
+    failure_injection:
+      - id: duplicate_param_code
+        how: 新 descriptor 使用已被占用的參數碼
+        expect: 註冊期即 fail，訊息指出衝突對象
+      - id: unsupported_capability
+        how: 對不支援該能力的裝置送請求
+        expect: fail-closed 拒絕，非靜默降級
+      - id: missing_dispatch_branch
+        how: 加了 block 但忘記加 dispatch 分支
+        expect: import-time 完整性驗證在 CI 擋下，且已宣告 target 必須是 callable
+    nfr_demonstrated: [extensibility, maintainability, fail_closed, testability]
+    evidence_artifacts: [extension report JSON, architecture zero-edit contract test]
+    claim_level: unit_tested
+    public_strategy: clean_room_reimplementation
+    legal_risks: []
+    acceptance_criteria:
+      - 新增 adapter 的 diff 中「修改既有檔案」數為 0，且此指標由 CI 斷言
+      - 三種 failure injection 全部有測試
+    effort_days: 3
+
+  - id: D6
+    title: Synthetic Photon Telemetry — typed outcome 與 photon histograms
+    engineering_problem: 合成讀出如何分開 joint outcome、per-qubit marginal 與 photon histogram，並拒絕把它們冒充物理量測？
+    audience: [實驗室操作員, 控制軟體工程師]
+    source_evidence:
+      capabilities: [telemetry.multi_qubit_readout, analysis.computational_basis_parity, simulation.experiment_models, core.shared_pipeline]
+    inputs: [bundled two-qubit synthetic config, deterministic seed, simulator-declared threshold]
+    execution_steps: [joint outcome 模擬, per-qubit marginal, synthetic photon histogram 生成, typed sum validation, computational-basis parity]
+    cli_path: "python demos/d06_photon_readout/run.py --out <dir>"
+    api_path: null
+    gui_path: "PyQt Scan / LivePoint 的 Probability、Mean count、Photon histogram、Joint population、Parity views"
+    expected_output: [typed per-qubit photon histograms, joint/per-qubit outcome counts, count-sum 驗證通過, computational-basis parity]
+    failure_injection:
+      - id: all_dark
+        how: 讓所有計數為暗
+        expect: fake adapter 回報 all-dark fault，shared pipeline fail closed 且不產出 fidelity 數字
+      - id: count_sum_mismatch
+        how: 讓 sum(counts) != shots
+        expect: fail-closed
+      - id: stale_readback
+        how: 回傳未更新的資料
+        expect: fake adapter 回報 stale-dataset fault，shared pipeline fail closed；不宣稱已有獨立硬體 freshness validator
+      - id: wrong_pmt_map
+        how: 打亂 qubit→PMT 對應
+        expect: fake adapter 回報 invalid-mapping fault，shared pipeline fail closed；真實 PMT mapping validator 仍是硬體整合缺口
+    nfr_demonstrated: [fail_closed, correctness, observability]
+    evidence_artifacts: [readout evidence bundle]
+    claim_level: software_simulated
+    public_strategy: clean_room_reimplementation
+    legal_risks: [真實 qubit→PMT 對應必須換成假映射]
+    acceptance_criteria:
+      - 四種 failure injection 全部被偵測且不產生 fidelity 數字
+      - 文件明確標出真離子邊界（本 demo 無法證明離子物理）
+    effort_days: 4
+
+  - id: D7
+    title: Oscilloscope Evidence Replay — 電氣證據的重播與驗收
+    engineering_problem: 「我量過波形了」要怎麼變成別人能重新檢查的證據？
+    audience: [硬體/控制整合工程師, 面試官]
+    source_evidence:
+      capabilities: [compiler.schedule_roundtrip_verifier, kernel.ms_gate_dds_profiles, evidence.record_verification]
+      evidence: [ev.scope_acceptance, ev.certify_scope_run, ev.scope_am_envelope]
+    inputs: [sanitized 波形資料集（合成重建）]
+    execution_steps: [序列定義, 波形（合成重建）, metadata, 時序/相位檢查, 驗收結果]
+    cli_path: "tisl scope replay evidence/scope/demo_gate_zoom/"
+    api_path: null
+    gui_path: "docs/demos/d7_scope_replay.html"
+    expected_output:
+      - 重新計算的量測值與 artifact 內記錄值一致
+      - acceptance JSON 含逐字 claim boundary
+    failure_injection:
+      - id: hash_mismatch
+        how: 竄改波形檔
+        expect: hash 檢查失敗，拒絕驗收
+      - id: source_drift
+        how: 修改被凍結的來源檔
+        expect: 拒絕續跑（要求開新 run）
+      - id: pulse_width_out_of_tolerance
+        how: 注入偏移波形
+        expect: 驗收 fail 並指出哪一項超容差
+    nfr_demonstrated: [traceability, reproducibility, fail_closed]
+    evidence_artifacts: [scope evidence bundle（合成）, acceptance JSON]
+    claim_level: electrically_verified   # 僅指「本 demo 展示的驗收機制」；資料為合成重建
+    claim_caveat: 使用合成重建資料。真實擷取不公開。機制為真、資料為假，且此事必須在頁面上顯著標示。
+    public_strategy: sanitized_recreation
+    legal_risks: [原始擷取含內部主機/通道資訊，一律不公開]
+    acceptance_criteria:
+      - 頁面顯著標示「資料為合成重建」
+      - acceptance artifact 逐字帶 claim boundary
+      - 三種 failure injection 全部有測試
+    effort_days: 5
+
+  - id: D8
+    title: Fail-Closed Failure Lab
+    engineering_problem: 系統在每一種出錯方式下，分別在哪裡被擋下、如何分類、留下什麼？
+    audience: [面試官, 平台工程師, 維運]
+    source_evidence:
+      capabilities: [simulation.failure_catalog, scan.lifecycle, core.shared_pipeline, calib.retry_classification]
+    inputs: [failure 名稱]
+    execution_steps: [選一種故障注入, 觀察偵測點, 分類, 重試決策, terminal state, 稽核軌跡, 使用者訊息, 證據包]
+    cli_path: "python demos/d08_failure_lab/run.py --out <dir>"
+    api_path: null
+    gui_path: null
+    expected_output: 一張矩陣：故障 × (偵測點 / 分類 / 是否重試 / terminal state / 使用者訊息)
+    failure_catalog:
+      - stale_dataset
+      - missing_device
+      - invalid_mapping
+      - unsupported_capability
+      - timeout
+      - all_dark_counts
+      - compiler_mismatch
+      - incomplete_artifact
+      - failed_acceptance
+    nfr_demonstrated: [fail_closed, reliability, observability, operability, safety]
+    evidence_artifacts: [failure matrix JSON]
+    claim_level: unit_tested
+    public_strategy: clean_room_reimplementation
+    legal_risks: []
+    acceptance_criteria:
+      - 9 種故障每一種都有：測試、明確偵測點、分類、terminal state、使用者可讀訊息
+      - 沒有任何一種故障導致靜默降級或部分成功而未標記
+    effort_days: 5
+
+  - id: D9
+    title: Benchmark Campaign — 可公開實作的部分
+    engineering_problem: 如何規劃、執行、統計一輪基準測試，並誠實標示它證明了什麼？
+    audience: [量子軟體工程師, 面試官]
+    source_evidence:
+      capabilities: [simulation.experiment_models, analysis.computational_basis_parity, optimization.program_pipeline, evidence.record_verification]
+    inputs: [campaign 設定（序列長度、取樣數、shots、seed）]
+    execution_steps: [campaign 規劃, 執行, 擬合, 信賴區間, 驗收判定]
+    cli_path: "tisl bench rb --qubits 1 --backend sim --seed 20260806"
+    api_path: ["POST /bench/rb", "POST /bench/qv"]
+    gui_path: "docs/demos/d9_benchmark_report.html"
+    expected_output: [衰減曲線 + CI, QV heavy-output 判定, GHZ/parity 見證, accepted/rejected 結論]
+    failure_injection:
+      - id: insufficient_repeats
+        how: 只跑一天的資料
+        expect: 可重現性 gate 拒絕（要求跨多日）
+      - id: ci_too_wide
+        how: 取樣不足
+        expect: CI 上界超標 → rejected
+    nfr_demonstrated: [correctness, reproducibility, traceability]
+    evidence_artifacts: [benchmark result JSON（帶 evidence_class 與 hardware_claim_eligible）]
+    claim_level: software_simulated
+    claim_caveat: >
+      本 demo 的所有數字皆由模擬器產生，evidence_class=synthetic、hardware_claim_eligible=false。
+      不得被解讀為任何真實裝置的 fidelity。
+    public_strategy: clean_room_reimplementation
+    legal_risks: []
+    acceptance_criteria:
+      - 每個輸出檔強制帶 evidence_class 與 hardware_claim_eligible 欄位
+      - 可重現性 gate（跨日/跨 run）有測試
+      - 頁面上不出現任何未標 lane 的 fidelity 數字
+    effort_days: 6
+
+  - id: D10
+    title: Traceable Evidence — persisted run record 追回源頭
+    engineering_problem: 給你一個數字，你能不能重建出它是怎麼來的？
+    audience: [面試官, 稽核者, 未來的自己]
+    source_evidence:
+      capabilities: [evidence.record_verification, service.run_lifecycle_obs, calib.bkv_provenance]
+    inputs: [production verifier 接受 persisted record；standalone demo 自行產生固定 synthetic example]
+    execution_steps: [由結果反查 run_id → source commit → config hash → profile → calibration snapshot → raw data → analysis 版本 → 驗收規則 → terminal state → 產出物]
+    cli_path: "python demos/d10_traceable_evidence/run.py --out <dir>"
+    api_path: null
+    gui_path: null
+    expected_output: 一張完整的溯源鏈，任一環節缺失都明確標示為 MISSING 而非留白
+    failure_injection:
+      - id: missing_link
+        how: 刪掉證據包中的 config hash
+        expect: trace 明確報告該環節缺失，且該結果被標為 not_traceable
+      - id: hash_mismatch
+        how: 竄改 raw data
+        expect: 重算 hash 不符，結果失效
+      - id: stale_deployment
+        how: 用舊版程式碼產生的 hash 對照新版
+        expect: production verifier 以部署端提供的 expected source commit 比對並 fail closed；不宣稱 remote attestation
+    nfr_demonstrated: [traceability, reproducibility, fail_closed, observability]
+    evidence_artifacts: [trace report]
+    claim_level: integration_tested
+    public_strategy: clean_room_reimplementation
+    legal_risks: [run 歷史需去識別化]
+    acceptance_criteria:
+      - D10 的正常 run record 有 10 個 trace links 且無 MISSING
+      - production `records.verify_record` 對 config-link 缺失、raw artifact 竄改與 deployed source-commit 不符全部 fail closed
+    effort_days: 4
+
+  - id: D11
+    title: Maintainability — schema 演進的影響面
+    engineering_problem: 給校正契約加一個 `valid_until` 欄位，會影響誰？怎麼安全地推出去？
+    audience: [平台工程師, 未來的團隊成員, 面試官]
+    source_evidence:
+      capabilities: [schema.impact_registry, service.doc_stat_guard]
+    inputs: [production registry 接受 schema change plan；standalone demo 使用 bundled calibration.valid_until proposal]
+    execution_steps: [impact proposal, callable-bound registry 查詢, mapping migration preview, consumer/version gates, 舊版 payload 相容測試]
+    cli_path: "python demos/d11_schema_impact/run.py"
+    api_path: null
+    gui_path: null
+    expected_output:
+      - 自動列出所有已註冊 producer/consumer（由 registry 反查，demo 不另寫清單）
+      - mapping migration + 舊版 payload 的相容性測試（CalibrationEntry 本身尚未升 v2）
+      - 一個「加了欄位但忘記更新某個 consumer」的情境被 CI 擋下
+    failure_injection:
+      - id: forgotten_consumer
+        how: 加欄位但漏改一個消費者
+        expect: 契約測試失敗並指名該消費者
+      - id: breaking_change_without_version_bump
+        how: 改變既有欄位語意但不升版
+        expect: production validation 與 contract/integration test 擋下
+    nfr_demonstrated: [maintainability, extensibility, correctness, documentation_quality]
+    evidence_artifacts: [impact report]
+    claim_level: unit_tested
+    public_strategy: clean_room_reimplementation
+    legal_risks: []
+    acceptance_criteria:
+      - 影響面清單由 production registry 生成，且每個 producer/consumer entry 綁定實際 callable
+      - 兩種 failure injection 都有測試
+    effort_days: 4
+
+  - id: D12
+    title: Background Automation Agent
+    engineering_problem: 自動化例行工作要如何在「省人力」與「不讓自動化碰硬體」之間取得平衡？
+    audience: [實驗室操作員, 平台工程師, 面試官]
+    source_evidence:
+      capabilities: [calib.autocal_preview, calib.retry_classification, device.capability_admission, service.run_lifecycle_obs]
+      key_finding: 任何 background workflow 都必須共用 policy、approval、bounded retry 與 lifecycle contract。
+    inputs: [trigger（排程或事件）]
+    execution_steps: [觸發, 規劃, 政策閘, 模擬預演, 提交, 即時監控, 分析, 驗收, 證據, 通知]
+    cli_path: "tisl agent run --plan morning --dry-run"
+    api_path: ["POST /agent/plans", "GET /agent/plans/{id}"]
+    gui_path: "docs/demos/d12_agent_timeline.html"
+    expected_output: [計畫（可讀）, 政策閘結果, 預演結果, 執行摘要, 稽核軌跡]
+    hard_requirements:
+      persistent_state: 計畫與進度落盤，重啟後可續
+      bounded_retry: 有上限且分類 gated
+      cancellation: 任何階段可取消並收斂到 terminal state
+      human_approval: 任何寫入真實硬體的步驟必須有人類明示核准，且核准是**單次**不可累積
+      permission_gate: 沿用 capability admission；agent 不持有比人類更高的權限
+      audit_log: 每個決策點都記錄「為什麼做這個決定」
+      fail_closed: 任一 gate 不通過即停止，不降級繼續
+      no_unrestricted_llm_hardware_control: >
+        語言模型只能產生「提案」，提案必須通過與人類相同的政策閘與 capability admission；
+        沒有任何路徑讓模型直接對硬體下指令。
+    failure_injection:
+      - id: policy_gate_reject
+        how: 讓計畫包含未授權的硬體動作
+        expect: 停止，不執行任何一步
+      - id: approval_timeout
+        how: 人類不核准
+        expect: 逾時後安全終止，狀態可續
+      - id: retry_exhausted
+        how: 持續失敗
+        expect: 有界停止並通知，不無限重試
+    nfr_demonstrated: [automation, safety, security, operability, traceability, fail_closed]
+    evidence_artifacts: [agent run 稽核日誌, 計畫與核准紀錄]
+    claim_level: software_simulated
+    public_strategy: clean_room_reimplementation
+    legal_risks: []
+    acceptance_criteria:
+      - 存在測試證明「無論輸入為何，agent 都無法繞過 human approval 觸發硬體寫入」
+      - 稽核日誌能重建每個決策的理由
+    effort_days: 7
+
+  - id: D13
+    title: Clean-room ARTIQ-like compatibility lane — deterministic reference execution
+    engineering_problem: >
+      既有實驗如何遷移到不依賴 ARTIQ/DAX 的獨立控制 stack，同時保留熟悉的
+      experiment/device API shape、生命週期與時間軸檢查？這條 lane 驗證的是
+      clean-room migration compatibility，不是 ARTIQ binary/compiler/gateware compatibility。
+    audience: [控制軟體工程師, 量子控制研究者, 面試官]
+    source_evidence:
+      capabilities: [sim.dax_kernel_execution, sim.rtio_timeline_equivalence, device.capability_admission]
+      key_finding: >
+        公開版不攜帶或安裝 ARTIQ/DAX，而是以 vendor-neutral clean-room runtime
+        重建必要的 API shape。
+        vanilla CI 必須直接執行，不以缺 vendor dependency 為理由 skip。
+    inputs: [scan axis（時間）, shots, seed, readout_source]
+    execution_steps:
+      - 從 declarative device DB 建立 clean-room simulated devices
+      - 建構具 ARTIQ-like hook/API shape 的 RabiScan reference experiment
+      - 逐點執行 sequence：冷卻窗 → 相干脈衝 → synthetic detection window
+      - 每點比對 compatibility timeline 的脈衝長度 vs 請求值
+      - 逐點送出 live point → 走與其他 lane 相同的 pipeline
+      - 擬合 → 驗收 → 證據包（帶 lane 專屬的 does_not_prove）
+    cli_path: "python demos/d13_artiq_daxsim/run.py"
+    api_path: ["POST /runs"]
+    gui_path: null
+    expected_output:
+      - claim_level = software_simulated
+      - does_not_prove 明列不證明 ARTIQ compiler/binary compatibility 或真實 gateware 時序
+      - readout_source=edge_counter 時曲線為平，acceptance 拒絕並說明理由
+      - 同 seed ⇒ 逐 byte 相同的證據包
+    failure_injection:
+      - id: wrong_pulse_length
+        how: 讓 kernel 回報的脈衝窗長度偏離請求值
+        expect: compiler_mismatch，不可重試，不產生曲線
+      - id: state_independent_readout
+        how: 用 clean-room runtime 的 deterministic synthetic counter 當讀出來源
+        expect: 平的曲線 → amplitude 低於下限 → acceptance 拒絕（R² = 1.0 也不放行）
+      - id: vendor_runtime_absent
+        how: 在 vanilla Python、沒有 ARTIQ/DAX 的環境執行
+        expect: exit 0 且完整跑完 reference flow，不要求安裝 vendor runtime
+      - id: missing_device
+        how: device_db 少一個 kernel 需要的裝置
+        expect: preflight 指名少了哪一個，而不是執行到一半的 KeyError
+      - id: cancel_midway
+        how: 逐點迴圈中要求停止
+        expect: 乾淨停在點的邊界，保留 partial 證據，terminal state = interrupted
+    nfr_demonstrated: [correctness, testability, fail_closed, reproducibility, extensibility]
+    evidence_artifacts: [run manifest JSON, clean-room timeline 逐點 pulse span（machine unit）]
+    claim_level: software_simulated
+    public_strategy: clean_room_reimplementation
+    legal_risks: []
+    acceptance_criteria:
+      - 證據包的 claim level 固定不高於 software_simulated
+      - does_not_prove 明確包含「不證明 ARTIQ compiler/binary compatibility」
+      - vanilla Python 不安裝 ARTIQ/DAX 即可執行且測試不 skip
+      - 新增這條 lane 對既有檔案的修改數，由 D5 的既有測試量出仍為 0
+    effort_days: 3
+
+  - id: D14
+    title: Laser-Free Compiler — 同一個電路，兩種物理機制
+    engineering_problem: >
+      一個控制平台要怎樣才算「換得了物理實作」？離子阱的閘至少有兩種驅動方式：
+      雷射 Raman（雙光子躍遷、AOD 空間定址、MS 雙色邊帶）與 laser-free 微波
+      （MAGIC：靜態磁場梯度、頻率定址、相位調變連續驅動）。它們不是同一件事的
+      兩個參數——定址語意、校正量、失敗模式都不同。如果編譯器裡有任何一行
+      假設了其中一種，「支援另一種」就等於重寫。
+    audience: [控制軟體工程師, 量子控制研究者, 面試官]
+    source_evidence:
+      capabilities: [compiler.circuit_ir, compiler.modality_abstraction, compiler.arbitrary_scan, sim.ideal_statevector, sim.dax_kernel_execution]
+      key_finding: >
+        laser-free 對本專案而言是**公開 reference 能力，不是實體設備能力**——所以它的參數
+        全部取自公開文獻（Phys. Rev. X 15, 021079 / arXiv:2403.04730，
+        作者含 eleQtron GmbH；Nat. Commun. 5, 4679），且每一份編譯產物都帶著
+        「這些不是本平台量到的」這句話。
+    inputs: [QASM 電路, DeviceProfile（modality + 通道 + 校正）, N 條掃描軸]
+    execution_steps:
+      - QASM → Circuit → NativeProgram（複合閘降階成六個原生原語）
+      - modality.validate(profile)：缺什麼指名什麼，在產生任何脈衝之前
+      - 逐原語降階 → PulseSchedule（裝置無關的純資料）
+      - 掃描軸定址編譯產物；位址驗證在第一個點之前
+      - 逐點：套用參數 → 發布 dataset → clean-room schedule runner → compatibility timeline 比對
+      - 反推回電路 → 理想狀態向量模擬 → 抽樣 → live point
+    cli_path: "python demos/d14_laser_free_compiler/run.py"
+    api_path: ["POST /runs"]
+    gui_path: null
+    expected_output:
+      - 同一份 QASM 在兩個 profile 下編出**結構不同**的排程：MAGIC 的 XX 是 2 個相位調變脈衝，Raman 的 MS 是 4 個邊帶 tone
+      - MAGIC 用單一天線 + 頻率定址；Raman 用每顆離子一條光路
+      - 編譯 → 反推的往返回到原來的角度（兩個 modality 都是）
+      - claim_level = software_simulated；does_not_prove 含「相位調變只被記錄、未被合成」
+    failure_injection:
+      - id: unresolvable_spectral_addressing
+        how: 讓兩顆離子的共振頻率差小於驅動線寬
+        expect: profile 驗證失敗並指出差幾 kHz、線寬幾 kHz；頻譜定址特有的失敗模式
+      - id: modality_addressing_mismatch
+        how: 給 MAGIC modality 一個宣告 spatial addressing 的 profile
+        expect: 拒絕，訊息說明「這裡沒有光束可以偏」
+      - id: missing_readout_channel
+        how: 從 laser-free profile 移除讀出通道後編譯一個含 measure 的電路
+        expect: 拒絕；laser-free 的驅動不附贈讀出
+      - id: mistyped_scan_address
+        how: 掃描軸指向不存在的參數
+        expect: 第一個點之前就拒絕，並列出最接近的候選；不得靜默產生一條平線
+      - id: unknown_qasm_statement
+        how: 送出含不支援閘的電路
+        expect: 指出行號並拒絕，而非略過該行
+      - id: circuit_wider_than_device
+        how: 4 qubit 電路送到 2 qubit profile
+        expect: 拒絕而非截斷
+    nfr_demonstrated: [extensibility, correctness, fail_closed, documentation_quality, maintainability]
+    evidence_artifacts: [compiled schedule JSON（含 notes 與 device profile）, run manifest]
+    claim_level: software_simulated
+    public_strategy: clean_room_reimplementation
+    legal_risks: []
+    acceptance_criteria:
+      - 新增一個 modality 對既有檔案的修改數 = 0（與新增 adapter 同一個機制）
+      - 編譯 → 反推的往返在每個 modality 上都回到原角度
+      - laser-free 的 profile 必須聲明其 laser_free_scope，且 gates 級別必須說明冷卻與讀出仍為雷射
+      - 所有文獻取得的參數在編譯產物的 notes 中標明出處，且不得被表述為本平台的量測
+    effort_days: 5

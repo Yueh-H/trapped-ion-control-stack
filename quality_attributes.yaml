@@ -1,0 +1,299 @@
+# quality_attributes.yaml — machine-readable NFR SSOT
+#
+# 規則：每一項必須有 mechanism（做了什麼）、test（怎麼自動驗）、metric（量什麼）、
+# acceptance（多少算過）、failure_mode（不做會怎樣）、known_limitation（誠實的缺口）。
+# automated_test_status=current 才代表檢查已存在，且 automated_test_paths 必須
+# 指向本 repo 的真實檔案；planned 只是一份驗收規格，不能解讀成目前已有測試。
+# 只有形容詞、沒有 mechanism 的條目一律不得進入這份檔案。
+# docs/QUALITY_ATTRIBUTES.md 由此生成。
+
+meta:
+  schema_version: 2
+  rule: implementation_status=shipped 必須有 automated_test_status=current 與至少一個存在的 automated_test_path；planned check 只是驗收規格
+
+quality_attributes:
+
+  - id: maintainability
+    name: Maintainability
+    mechanism: 單一 SSOT 生成受管理清單；registry-first 契約；Run execution、HTTP route families、control-store backend/records/journal/capacity/validation/recovery 與 GUI layout/workspace/sequence/control 具有獨立模組與 facade contract
+    source_evidence: [service.doc_stat_guard, registry.adapter_discovery, schema.impact_registry]
+    public_demo: [D11]
+    automated_test_status: current
+    automated_test_paths: [tests/contracts/test_ssot.py, tests/architecture/test_control_store_modularity.py, tests/architecture/test_run_execution_modularity.py, tests/architecture/test_http_app_modularity.py, tests/architecture/test_gui_modularity.py, tests/unit/test_run_admission.py, tests/architecture/test_frontend_backend_split.py]
+    automated_test: render_ssot --check 防止生成物漂移；architecture/focused tests 鎖定 facade 行數、唯一 method/route owner、helper dependency direction 與 delegated execution/admission 行為
+    metric: 生成物漂移數；拆分後 facade identity/import-cycle regression 數
+    acceptance: 兩者皆 = 0
+    failure_mode: 文件數字與程式碼分歧，或大型 facade 在拆分後產生循環相依與行為漂移
+    known_limitation: SSOT 本身仍需人維護；RunManager facade、run execution、control-store validation 與部分 GUI workspace/sequence leaf modules 仍偏大，不能把職責拆分等同零 technical debt
+    implementation_status: shipped
+
+  - id: extensibility
+    name: Extensibility
+    mechanism: versioned PluginDescriptor + Python entry-point atomic discovery + data-only catalog + typed GUI/server schema + conformance SDK；trusted subprocess 與 remote bridge 封裝不相容 runtime；injectable ObservationSink 讓新增 telemetry exporter 不改既有 emitters
+    source_evidence: [registry.execution_plugin_platform, registry.adapter_discovery, core.shared_pipeline, calib.fit_registry, service.operational_observability]
+    public_demo: [D5]
+    automated_test_status: current
+    automated_test_paths: [tests/architecture/test_extensibility.py, tests/contracts/test_plugin_descriptor.py, tests/contracts/test_plugin_conformance.py, tests/unit/test_plugin_runtime.py, tests/unit/test_observability.py]
+    automated_test: 外部 entry point 不改 core 即被 API/PyQt/runtime 使用；conformance kit 跑 production Pipeline；exporter 只注入 ObservationSink 即接收既有 emitters 的事件
+    metric: 新增一個 execution plugin 所需修改的既有 core/GUI/API 檔案數；新增 exporter 所需修改的既有 emitter 數
+    acceptance: 兩者皆 = 0（新增檔案與 composition wiring 不限）
+    failure_mode: 每加一台儀器就要改十幾處 if/else，最終沒人敢加
+    known_limitation: 已安裝 plugin 是受信任 Python，不是 sandbox；全新 result/lifecycle semantics 仍需擴充窄 core port；vendor-specific metrics aggregation 應在 sink/collector 實作
+    implementation_status: shipped
+
+  - id: automation
+    name: Automation
+    mechanism: 例行流程（health→校正→掃描→報告）可排程執行；政策閘與人類核准在流程內而非流程外
+    source_evidence: [calib.autocal_preview, automation.profile_engine, service.doc_stat_guard]
+    public_demo: [D12]
+    automated_test_status: planned
+    automated_test_paths: []
+    automated_test: tests/test_agent_policy.py —— 斷言任何輸入都無法讓 agent 繞過 human approval 觸發硬體寫入
+    metric: 一次完整例行流程所需的人工介入次數（不含刻意設計的核准點）
+    acceptance: <= 1（僅核准點）
+    failure_mode: 自動化只自動了 happy path，一出錯就需要專家手動收拾
+    known_limitation: 公開版無真實硬體，自動化只在模擬 lane 端到端驗證
+    implementation_status: planned
+
+  - id: reliability
+    name: Reliability
+    mechanism: 生命週期狀態機（單向流向 terminal）＋ partial-save ＋ 冪等 finalize ＋ 有界逾時 fallback ＋ 裝置健康度追蹤；physical START authorization audit 先於 idempotency/run intent/worker，terminal lifecycle、settled audit 與 terminal snapshot 以單一 SQLite transaction 原子提交並由 evidence/event digest 交叉驗證，確認後才釋放 per-run lease
+    source_evidence: [scan.lifecycle, evidence.record_verification, service.live_point_sse, simulation.failure_catalog, hardware.control_boundary, service.durable_control_store]
+    public_demo: [D1, D8]
+    automated_test_status: planned
+    automated_test_paths: []
+    automated_test: tests/test_failure_lab.py —— 9 種故障各自斷言 terminal state 與證據完整性
+    metric: 故障注入後收斂到 terminal 或明確 indeterminate/unsafe state 的比例
+    acceptance: 100%；未標記 uncertainty 的 silent clean success = 0
+    failure_mode: 硬殺後前端永遠停在 running；partial 資料遺失
+    known_limitation: 逾時 fallback 是有界等待，極端情況下仍可能延遲收斂；SQLite atomic finalization 不是 distributed transaction 或 physical safe-state evidence，commit acknowledgement 不明時只接受 exact read-back reconciliation；原子提交後的 POSIX close error 仍具有歧義，系統不重試 descriptor，而以 cleanup_warning、sticky degraded status 與 P2 alert 呈現
+    implementation_status: planned
+
+  - id: correctness
+    name: Correctness
+    mechanism: 精確等價檢查 ＋ 雙路模擬比對（抽象 vs 原生）＋ 靜態 dispatcher 完整性守門
+    source_evidence: [compiler.schedule_roundtrip_verifier, sim.ideal_statevector, adapter.parameter_dispatch_completeness]
+    public_demo: [D3]
+    automated_test_status: planned
+    automated_test_paths: []
+    automated_test: tests/test_compiler_equivalence.py（含刻意植入半角 bug 的 negative test）
+    metric: 等價檢查通過率；雙路比對的 worst-case TV / BH
+    acceptance: 等價 100% 通過；TV <= 0.02 且 BH >= 0.999
+    failure_mode: 編譯後語意悄悄改變（真實案例：XXPhase 半角錯誤把 Bell state 變成均勻混合態且無人察覺）
+    known_limitation: 只驗證編譯與模擬層；不驗證真硬體上的行為
+    implementation_status: planned
+
+  - id: testability
+    name: Testability
+    mechanism: 每個協作者可注入（fake gateway / fake scheduler / recorded-replay adapter）；核心不直接觸碰 I/O
+    source_evidence: [core.shared_pipeline, service.run_lifecycle_obs]
+    public_demo: [D2, D5]
+    automated_test_status: planned
+    automated_test_paths: []
+    automated_test: 全套測試在無任何實驗室網路的環境可跑（CI 以 network-block fixture 強制）
+    metric: 需要真實硬體才能跑的測試比例
+    acceptance: 核心套件 = 0%
+    failure_mode: 測試只能在實驗室跑，開發迴圈以小時計
+    known_limitation: >
+      未來若引入 lab-only marker，必須同時有實際測試與獨立 hardware CI；
+      只有 marker 而沒有執行者等同死程式碼
+    implementation_status: planned
+
+  - id: observability
+    name: Observability
+    mechanism: exact-canonical/versioned/ingress-redacted immutable observations + pure-JSONL access logs + 統一低基數 rate/latency/queue/resource metrics + explicit cross-thread/watchdog trace context + 集中 P0/P1/P2 alert policy（含 controller ownership 與 post-terminal hardware cleanup degradation）+ manager/broker single-owner reservation、actual LivePoint/non-replay/fit guard、dense outcome 與 photon-histogram 獨立 work budget，以及所有 in-memory/durable growth point與 adapter label domain 的容量契約；built-in HTTP 另有 64-worker hard admission 與 accepted-socket read timeout
+    source_evidence: [service.run_lifecycle_obs, service.live_point_sse, service.operational_observability, service.durable_control_store, registry.execution_plugin_platform]
+    public_demo: [D1]
+    automated_test_status: current
+    automated_test_paths: [tests/unit/test_observability.py, tests/contracts/test_observability_http.py, tests/unit/test_broker.py, tests/unit/test_pipeline_work_guard.py, tests/unit/test_run_manager_persistence.py, tests/unit/test_plugin_runtime.py, tests/unit/test_subprocess_script_adapter.py, tests/unit/test_remote_bridge_adapter.py]
+    automated_test: 真 socket 提交 run並讀 SSE，斷言 HTTP/Pipeline/Adapter/SQLite/run/SSE 共用 trace，且 hardware watchdog 不掉 trace；另驗證 access coverage、worker hard cap、manager/broker single-owner reservation、global/plugin active+pending capacity、LivePoint/fit/readout work guard，以及 subprocess/bridge timeout、cancel、protocol fault 與有界 cleanup
+    metric: 重要 execution hop 缺 correlation 的數量；無界 queue/history 數量；server request 缺 structured access event 的比例
+    acceptance: 缺 correlation = 0；無界 growth point = 0；HTTP access event coverage = 100%
+    failure_mode: 使用者只看到失敗結果，無法定位是 API、pipeline、adapter、SQLite 或 SSE；queue/history 靜默吃光記憶體或磁碟
+    known_limitation: bundled registry/alerts 是單 process reference implementation；plugin discovery 沒有外部 inventory backend；max_storage_bytes 是 conservative estimate 而非 filesystem quota；大 readout 應改走 artifact store；外部 retention、notification routing、multi-host trace propagation、filesystem quota 與 SLO burn-rate alert 需由部署提供
+    implementation_status: shipped
+
+  - id: traceability
+    name: Traceability
+    mechanism: 每個結果綁 run_id + source commit + config hash + calibration snapshot + analysis 版本；plugin 結果另綁 implementation_version + registry descriptor/source identity_sha256；hardware plan 會重驗 identity；physical control request 另綁 principal + plan SHA + idempotency key
+    source_evidence: [evidence.record_verification, service.operational_observability, calib.bkv_provenance, hardware.control_boundary, service.durable_control_store, registry.execution_plugin_platform]
+    public_demo: [D10]
+    automated_test_status: planned
+    automated_test_paths: []
+    automated_test: tests/test_trace_completeness.py —— 對每個 demo 的產出跑 trace，斷言無 MISSING 環節
+    metric: 可完整溯源的結果比例
+    acceptance: 100%
+    failure_mode: 半年後看到一個數字，無法判斷它是哪版程式、哪組參數產生的
+    known_limitation: 溯源鏈只涵蓋 TISL 看得到的 client/plugin identity；remote gateway 的 binary、gateware、部署與物理狀態仍需 gateway 自己提供簽章 provenance
+    implementation_status: planned
+
+  - id: reproducibility
+    name: Reproducibility
+    mechanism: deterministic seed 貫穿；證據包 hash 化；replay 指令重跑並比對；跨日重複性 gate
+    source_evidence: [compiler.schedule_roundtrip_verifier, adapter.software_sim]
+    public_demo: [D2, D9, D10]
+    automated_test_status: planned
+    automated_test_paths: []
+    automated_test: tests/test_replay_determinism.py —— 同 seed 兩次執行的證據包 hash 必須相同
+    metric: 重播 hash 相符率
+    acceptance: 100%（模擬 lane）
+    failure_mode: 「我這邊跑起來是好的」
+    known_limitation: 只保證模擬 lane；硬體 lane 本質上不可能 bit-identical
+    implementation_status: planned
+
+  - id: safety
+    name: Safety
+    mechanism: 分層 admission（能力宣告 → 政策閘 → 人類單次核准）；核准後仍須先持久化 START authorization audit 才能建立 run intent/worker；預設拒絕；核准不可累積
+    source_evidence: [device.capability_admission, simulation.failure_catalog, hardware.control_boundary]
+    public_demo: [D5, D8, D12]
+    automated_test_status: planned
+    automated_test_paths: []
+    automated_test: tests/test_admission.py —— 斷言四層任一缺失即拒絕
+    metric: 繞過 admission 觸發受限動作的已知路徑數
+    acceptance: = 0
+    failure_mode: 一個預設值指向正式設備，某次沒帶參數就打到不該打的地方
+    known_limitation: 公開版無真實受限設備，只能驗證閘的邏輯
+    implementation_status: planned
+
+  - id: fail_closed
+    name: Fail-closed behavior
+    mechanism: 資料新鮮度、計數總和、全暗、schema、能力、契約 gate；control store 對 storage type、canonical JSON、cross-row hash/provenance、completed replay 共用同一 runtime/offline/backup verifier；control mutation 不確定時拒絕，觀測只能以明確 degraded/indeterminate 狀態或 exact completed readback 保留
+    source_evidence: [simulation.failure_catalog, calib.fail_closed_persistence, device.capability_admission, service.durable_control_store, hardware.control_boundary]
+    public_demo: [D6, D8]
+    automated_test_status: planned
+    automated_test_paths: []
+    automated_test: tests/test_failure_lab.py（9 種故障）
+    metric: 故障情境中「靜默降級或部分成功而未標記」的數量
+    acceptance: = 0
+    failure_mode: 讀到上一次的資料卻當成這次的結果，形成沒有例外但語意錯誤的 silent success
+    known_limitation: gate 越多誤擋越多；需要良好的錯誤訊息，否則使用者會想辦法繞過
+    implementation_status: planned
+
+  - id: portability
+    name: Portability
+    mechanism: 路徑相對化；環境設定集中於單一模組；不假設任何主機名
+    source_evidence: [service.frontend_backend_split, service.profile_store, registry.execution_plugin_platform]
+    public_demo: [D1]
+    automated_test_status: current
+    automated_test_paths: [tests/architecture/test_dependency_rules.py, tests/unit/test_publication_tools.py]
+    automated_test: architecture gate 斷言原始碼中無硬編 non-loopback address；publication scanner 另拒絕 absolute home path 與 private provenance
+    metric: 硬編主機/路徑的數量
+    acceptance: = 0
+    failure_mode: 換一台機器就必須修改多個原始碼檔，造成部署漂移與不可重現設定
+    known_limitation: 只約束公開 repo 自己的程式碼；Windows 不在 support matrix
+    implementation_status: shipped
+
+  - id: scalability
+    name: Scalability
+    mechanism: global admission 與每-plugin per-run/concurrency limits 在 adapter 建構前預估 points×shots、points×2^qubits、points×qubits×histogram bins；SSE/history/JSONL/bridge request-response-event-poll 全部有界；共享資源以併發閘序列化
+    source_evidence: [service.live_point_sse, device.capability_admission, compiler.schedule_roundtrip_verifier, registry.execution_plugin_platform, service.operational_observability]
+    public_demo: [D1]
+    automated_test_status: current
+    automated_test_paths: [tests/unit/test_plugin_runtime.py, tests/unit/test_pipeline_work_guard.py, tests/unit/test_subprocess_script_adapter.py, tests/unit/test_remote_bridge_adapter.py, tests/unit/test_broker.py]
+    automated_test: 斷言 global/plugin work 與 concurrency 超限在執行前明確拒絕，並驗證 LivePoint、histogram、subprocess、bridge 與 queue 的有界資源
+    metric: execution path 無界成長的資料結構數；未被 admission 的宣告 limit 數
+    acceptance: 兩者皆 = 0
+    failure_mode: 長時間掃描把記憶體吃光，或超長電路把即時路徑塞爆
+    known_limitation: control/evidence plane 仍是單機 reference；dense outcome 目前最多 12 qubits，更多 qubits 必須採 sparse/chunked representation 與外部 artifact store；remote worker 水平擴展由 gateway 提供
+    implementation_status: shipped
+
+  - id: configuration_management
+    name: Configuration management
+    mechanism: PluginDescriptor v1 與 device/profile schema 是資料單一來源；PyQt 由 schema 產生 controls，server canonicalize/default/validate 後才 hash/prepare/execute；hardware START 重驗 canonical config 與 plugin identity
+    source_evidence: [service.profile_store, service.parameter_workspace, compiler.sequence_block_registry, registry.execution_plugin_platform]
+    public_demo: [D1, D11]
+    automated_test_status: current
+    automated_test_paths: [tests/contracts/test_plugin_descriptor.py, tests/unit/test_plugin_runtime.py, tests/unit/test_scan_plan_state.py, tests/contracts/test_parameter_workspace_http.py]
+    automated_test: schema default/type/bound/step/unknown-field 與 encoded-size fail-closed；GUI 提交同一 canonical plugin_parameters；hardware plan 拒絕 identity/config drift
+    metric: 未經 schema 驗證即進入執行路徑的設定欄位數
+    acceptance: = 0
+    failure_mode: 設定漂移導致「明明同一個 profile 卻跑出不同結果」
+    known_limitation: schema migration 尚無跨 major 自動轉換器；不相容變更必須以新 contract/plugin version rollout
+    implementation_status: shipped
+
+  - id: security
+    name: Security
+    mechanism: 公開版只由 case-insensitive allowlisted fresh-history snapshot 產生並掃描每個 blob；scanner 拒絕 secret config、key/token/JWT/Basic/Bearer/database-URL credential、internal hostname 與 non-loopback numeric IP；physical control 受注入 RBAC/capability 保護；subprocess command/cwd/env 與 bridge endpoint/token 由 server-owned spec/config 決定
+    source_evidence: [device.capability_admission, security.physical_control_authorization, hardware.control_boundary]
+    public_demo: [D12]
+    automated_test_status: current
+    automated_test_paths: [tests/unit/test_publication_tools.py, tests/contracts/test_hardware_control_http.py, tests/unit/test_subprocess_script_adapter.py, tests/unit/test_remote_bridge_adapter.py]
+    automated_test: CI 建立 fresh-history allowlisted snapshot，對 tree 與每個 Git blob 跑 strict adversarial scanner；另測 physical RBAC、server-owned script/bridge config 與 credential redaction
+    metric: 公開 snapshot tree 與完整 one-root history 中的敏感 finding 數
+    acceptance: = 0
+    failure_mode: 私有開發歷史可能保留已刪除的敏感檔案，因此公開 repo 必須由 sanitized tree 建立全新歷史
+    known_limitation: pattern scanner 不能證明 authorship/IP permission，exact manifest 仍需人工 sign-off；installed plugin/subprocess 是 trusted code，不是 OS sandbox；bundled server 沒有 TLS、production credential lifecycle、完整 rate limit，remote gateway network policy/interlock 由部署負責
+    implementation_status: shipped
+
+  - id: ci_cd
+    name: CI/CD
+    mechanism: 每次 push 跑 lint + 全測試 + SSOT 一致性 + strict secret scan；GitHub Actions 以 commit SHA、build backend 以 exact version 固定，sanitized snapshot/source tar/core+plugin wheels 雙建置逐 byte 比對；skip 數納入 gate（skip 不得靜默）
+    source_evidence: [service.doc_stat_guard, compiler.schedule_roundtrip_verifier]
+    public_demo: []
+    automated_test_status: current
+    automated_test_paths: [.github/workflows/ci.yml, tests/contracts/test_ssot.py, tests/unit/test_publication_tools.py, tests/architecture/test_release_versions.py]
+    automated_test: Ubuntu CPython 3.11–3.14 full suite、3.14 lint/type/coverage、macOS 3.11/3.14 smoke、wheel/plugin conformance、SSOT、strict fresh-history publication gate與 deterministic double-build comparison
+    metric: 被靜默跳過的測試數
+    acceptance: = 0（所有 skip 必須在摘要中顯示並有理由）
+    failure_mode: >
+      marker 或預設選項把相容性測試靜默取消選取，使「測試通過」與「根本沒執行」
+      在 CI 摘要中無法區分。公開 repository 必須預設收集所有測試，並將任何 skip
+      顯示且視為需要明確處置的結果。
+    known_limitation: 公開 repo 的 CI 無硬體，硬體相關檢查永遠在 CI 之外
+    implementation_status: shipped
+
+  - id: deployment
+    name: Deployment
+    mechanism: 單一安裝入口（可 pip 安裝）；demo 全部可在乾淨環境從零跑起
+    source_evidence: [service.frontend_backend_split, registry.execution_plugin_platform]
+    public_demo: [D1, D2]
+    automated_test_status: current
+    automated_test_paths: [.github/workflows/ci.yml, tests/integration/test_external_plugin_examples.py, tests/integration/test_shipped_demos.py]
+    automated_test: CI build wheel、乾淨 venv install、pip check、plugin discovery/conformance 並執行所有 demo entry points
+    metric: 從 clone 到跑出第一個 demo 所需指令數
+    acceptance: <= 3
+    failure_mode: README 說能跑，別人 clone 下來跑不動
+    known_limitation: bundled deployment 是 loopback/synthetic reference；沒有 production TLS/Auth lifecycle 或已 commissioned 硬體 lane
+    implementation_status: shipped
+
+  - id: operability
+    name: Operability
+    mechanism: 每個失敗都有分類、使用者可讀訊息與建議動作；狀態查詢單一入口
+    source_evidence: [calib.retry_classification, service.http_api]
+    public_demo: [D8]
+    automated_test_status: planned
+    automated_test_paths: []
+    automated_test: tests/test_error_messages.py —— 斷言每個錯誤類別都有非空的 user_message 與 suggested_action
+    metric: 只有 stack trace 沒有可讀訊息的失敗路徑數
+    acceptance: = 0
+    failure_mode: 操作員看到 traceback 只能找開發者
+    known_limitation: 訊息品質無法自動化評估，只能保證存在
+    implementation_status: planned
+
+  - id: documentation_quality
+    name: Documentation quality
+    mechanism: 所有數字由 SSOT 生成；每個能力標 claim level；每份證據標「不能證明什麼」
+    source_evidence: [service.doc_stat_guard, evidence.record_verification]
+    public_demo: [D7, D10]
+    automated_test_status: planned
+    automated_test_paths: []
+    automated_test: python tools/render_ssot.py --check + tests/unit/test_evidence_contract.py（斷言每個 evidence 的 does_not_prove 非空）
+    metric: 未標 claim level 的宣稱數；does_not_prove 為空的證據數
+    acceptance: 皆 = 0
+    failure_mode: 讀者把 synthetic fit、fidelity proxy 或 coherence model 誤當成硬體量測結果
+    known_limitation: 無法防止讀者只看標題
+    implementation_status: planned
+
+  - id: team_onboarding
+    name: Team onboarding
+    mechanism: 模組所有權表 + 介面契約 + Definition of Done + 第一個 issue 模板
+    source_evidence: []
+    public_demo: [D5, D11]
+    automated_test_status: planned
+    automated_test_paths: []
+    automated_test: planned：新增正式 OWNERS/CODEOWNERS 後，CI 檢查每個 platform 子模組都有對應 owner；目前尚無此 gate
+    metric: 新人從 clone 到提交第一個有意義 PR 所需時間
+    acceptance: <= 1 個工作天（以 D5「新增一個 adapter」作為標準入門任務）
+    failure_mode: 只有原作者能改，專案隨作者離開而死
+    known_limitation: 這個指標在 solo 專案中無法真實驗證，只能設計成可驗證的形式
+    implementation_status: planned
