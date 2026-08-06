@@ -1,0 +1,67 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install
+        run: pip install -e ".[dev]"
+
+      # -ra 讓每一個 skip 都在摘要中出現。
+      # 靜默跳過的測試會讓「CI 全綠」這句話失去意義——那是一個真實踩過的坑。
+      - name: Tests
+        run: pytest -ra
+
+      - name: No silently skipped tests
+        run: |
+          pytest -ra -q 2>&1 | tee /tmp/pytest.out
+          if grep -qE "^SKIPPED|skipped" /tmp/pytest.out; then
+            echo "::error::tests were skipped; every skip must be justified in the summary"
+            grep -E "^SKIPPED|skipped" /tmp/pytest.out
+            exit 1
+          fi
+
+      - name: SSOT is in sync with its generated files
+        run: python tools/render_ssot.py --check
+
+      - name: Demos actually run
+        run: |
+          python demos/d01_live_point/run.py
+          python demos/d02_software_sim/run.py
+
+      - name: CLI entry points
+        run: |
+          python -m tisl.cli devices
+          python -m tisl.cli faultlab
+          python -m tisl.cli run --seed 20260806 --out /tmp/ev
+          python -m tisl.cli replay /tmp/ev/*[0-9a-f].json
+          python -m tisl.cli trace /tmp/ev/*[0-9a-f].json
+
+  publication-readiness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0        # 需要完整歷史才能檢查歷史裡有沒有殘留
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[tools]"
+
+      # --report：目前 repo 仍為 private，規劃文件本身會命中組織識別字樣。
+      # 轉為公開之前，這一步必須改成不帶 --report 的嚴格模式。
+      - name: Publication readiness (report only until the repo goes public)
+        run: python tools/check_publication.py --report

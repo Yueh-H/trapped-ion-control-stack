@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tisl"
+version = "0.2.0"
+description = "Trapped-ion systems engineering: a reference control/verification platform that refuses to let software green pass for physical evidence"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Jen-Yueh Hsiao" }]
+
+# 執行期零第三方相依。HTTP/SSE 用 stdlib http.server 實作。
+# 這不是潔癖：它讓「clone 之後三個指令內跑出第一個 demo」成為可驗證的事實，
+# 也讓測試不會因為缺套件而被靜默跳過（見 quality_attributes.yaml: ci_cd）。
+dependencies = []
+
+[project.optional-dependencies]
+# 只有 SSOT 生成工具需要 YAML。核心與 demo 不需要。
+tools = ["pyyaml>=6.0"]
+dev = ["pyyaml>=6.0", "pytest>=8.0"]
+
+[project.scripts]
+tisl = "tisl.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# 沒有預設排除的 marker。任何 skip 都必須在摘要中可見（見 CI 的 -ra）。
+addopts = "-ra --strict-markers"

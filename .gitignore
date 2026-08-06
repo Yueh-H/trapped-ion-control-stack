@@ -1,0 +1,18 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# demo 執行產生的證據包（範例證據以 evidence/ 下的 committed 檔案為準）
+demos/**/out/
+.tisl/
+
+# 本 repo 明確禁止 .bak 檔（見 TEAM_BUILDING_PLAYBOOK.md）。
+# 這行不是為了忽略它們，是為了讓「不小心產生」時不會被 commit。
+*.bak
+*.bak-*
+*.bak.*

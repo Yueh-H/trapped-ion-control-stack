@@ -1,0 +1,42 @@
+"""Core 對外界的 port（介面），由 adapters 實作。
+
+方向很重要：**port 定義在 core，實作在 adapters**。
+
+如果反過來（core import adapters 取得型別），core 就會依賴具體實作，
+「同一個 core、不同 adapter」這個結構保證就只是口號。
+架構測試 A2 會檢查 core 沒有 import 任何具體 adapter。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Protocol, runtime_checkable
+
+from ..contracts import AdapterCapability, LivePoint, RunConfig, RunId
+
+#: 執行端每完成一個點就呼叫一次。回傳 False 代表請求停止（取消）。
+PointSink = Callable[[LivePoint], bool]
+
+
+@runtime_checkable
+class ExecutionAdapter(Protocol):
+    """一條執行 lane。
+
+    ``capability.max_claim_level`` 是這個 lane 的**型別層上限**：
+    證據包在建構時會檢查 claim level 不超過它。所以模擬器在型別上
+    不可能產生電氣層級的證據——這不需要靠 code review 抓。
+    """
+
+    name: str
+
+    @property
+    def capability(self) -> AdapterCapability:
+        ...
+
+    def execute(self, cfg: RunConfig, run_id: RunId, sink: PointSink) -> None:
+        """執行掃描，逐點呼叫 ``sink``。
+
+        實作必須在 ``sink`` 回傳 False 時盡快、乾淨地停止——
+        取消不是「殺掉」，是「停在一個能留下 partial 證據的地方」。
+        """
+        ...

@@ -1,0 +1,51 @@
+import math
+
+import pytest
+
+from tisl.analysis import get, names
+
+
+def test_registry_lists_known_fitters():
+    assert set(names()) >= {"rabi", "exponential_decay", "linear"}
+
+
+def test_unknown_fitter_fails_loudly():
+    with pytest.raises(KeyError, match="unknown fitter"):
+        get("magic")
+
+
+def test_rabi_recovers_the_period_it_was_given():
+    t_pi = 4.2
+    xs = [i * 0.4 for i in range(30)]
+    ys = [math.sin(math.pi * x / (2 * t_pi)) ** 2 for x in xs]
+    fit = get("rabi")(xs, ys)
+    assert fit["r_squared"] > 0.999
+    assert abs(fit["t_pi"] - t_pi) < 0.1
+
+
+def test_rabi_reports_low_quality_on_noise_rather_than_inventing_a_period():
+    xs = [i * 0.4 for i in range(30)]
+    ys = [0.5, 0.1, 0.9, 0.2, 0.8] * 6
+    fit = get("rabi")(xs, ys)
+    assert fit["r_squared"] < 0.5
+
+
+def test_decay_recovers_tau():
+    tau = 3.0
+    xs = [i * 0.5 for i in range(25)]
+    ys = [math.exp(-x / tau) for x in xs]
+    fit = get("exponential_decay")(xs, ys)
+    assert fit["r_squared"] > 0.999
+    assert abs(fit["tau"] - tau) < 0.1
+
+
+def test_fits_are_deterministic():
+    """同樣的輸入必須得到逐位元相同的輸出——這是 replay 能比對 hash 的前提。"""
+    xs = [i * 0.4 for i in range(20)]
+    ys = [math.sin(math.pi * x / 8.4) ** 2 for x in xs]
+    assert get("rabi")(xs, ys) == get("rabi")(xs, ys)
+
+
+def test_too_few_points_is_an_error_not_a_guess():
+    with pytest.raises(ValueError, match="at least 3"):
+        get("rabi")([0.0, 1.0], [0.0, 1.0])

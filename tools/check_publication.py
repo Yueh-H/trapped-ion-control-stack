@@ -1,0 +1,411 @@
+#!/usr/bin/env python3
+"""Fail-closed publication scanner for the current tree and every Git blob.
+
+Run this in the fresh-history snapshot produced by ``build_public_snapshot.py``.
+``--report`` is available only for auditing the private development repository;
+strict mode never turns an unreadable file, missing dependency, or Git error into
+a pass.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ipaddress
+import json
+import re
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Iterable
+
+ROOT = Path(__file__).resolve().parents[1]
+MAX_TEXT_BYTES = 2 * 1024 * 1024
+TEXT_SUFFIXES = {
+    ".cfg", ".css", ".html", ".ini", ".js", ".json", ".md", ".py",
+    ".qasm", ".sh", ".toml", ".txt", ".yaml", ".yml",
+}
+SKIP_DIRS = {".git", ".hypothesis", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".venv", "build", "dist", "__pycache__"}
+# Split private identifiers so the scanner source is not its own match.
+PRIVATE_IDENTIFIERS = tuple(
+    re.compile(value, re.IGNORECASE)
+    for value in (
+        "artiq" + "controller",
+        "trappedion" + "fullstacksystem",
+        "fox" + "conn",
+        "hon" + r"\s*" + "hai",
+        "h" + "hri",
+        "鴻" + "海",
+        "來源" + "系統",
+        "legacy_" + "scan_reference",
+        "legacy_" + "fullstack_reference",
+        "internal-" + "reference",
+        "source" + r"[\s_-]*" + "system" + r"[\s_-]*" + "inventory",
+    )
+)
+ABSOLUTE_HOME = re.compile(
+    r"(?<![A-Za-z0-9_])(?:/"
+    r"Users/[^/\s]+|/"
+    r"home/[^/\s]+|[A-Za-z]:\\"
+    r"Users\\[^\\\s]+)"
+)
+PRIVATE_KEY = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
+ASSIGNED_SECRET = re.compile(
+    r"(?i)(?<![A-Za-z0-9_-])['\"]?([A-Za-z_][A-Za-z0-9_-]*)"
+    r"['\"]?\s*[=:]\s*(?:['\"]([^'\"\r\n]+)['\"]|"
+    r"([A-Za-z0-9][A-Za-z0-9_./:@+\-]{7,})(?=\s*(?:[,}\]]|#.*)?$))"
+)
+URL_USERINFO = re.compile(
+    r"(?i)(?:https?|postgres(?:ql)?|mysql|mariadb|redis|mongodb(?:\+srv)?|amqps?)"
+    r"://[^/\s:@]+:([^@\s/]+)@"
+)
+AUTHORIZATION_CREDENTIAL = re.compile(
+    r"(?i)\bauthorization\s*[:=]\s*['\"]?(?:basic|bearer)\s+"
+    r"([A-Za-z0-9._~+/=-]{8,})"
+)
+NETRC_PASSWORD = re.compile(r"(?i)(?:^|\s)password\s+([^\s#]+)")
+JWT_CREDENTIAL = re.compile(
+    r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b"
+)
+INTERNAL_HOSTNAME = re.compile(
+    r"(?<![A-Za-z0-9-])(?:[a-z0-9-]+\.)+(?:internal|local|lan)\b"
+)
+INTERNAL_HOSTNAME_CONTEXT = re.compile(
+    r"(?i)(?:\b[A-Za-z][A-Za-z0-9+.-]*://(?:[^@\s/]+@)?|"
+    r"\b(?:host|hostname|endpoint|server)\s*[:=]\s*['\"]?)"
+    r"(?:[A-Za-z0-9-]+\.)+(?:internal|local|lan)\b"
+)
+# Candidate extraction is intentionally broader than a validating IPv6 regex.
+# ``ipaddress`` is the authority; this expression only finds bracketed URL
+# hosts and plain colon-delimited tokens without trying to reimplement RFC 4291.
+IPV6_CANDIDATE = re.compile(
+    r"(?<![A-Za-z0-9])\[?([0-9A-Fa-f:.%]{2,})\]?(?![A-Za-z0-9])"
+)
+PRIVATE_WORK_ITEM = re.compile(r"(?i)\b(?:PR|pull request|issue)\s*#\d+\b")
+KNOWN_TOKEN = re.compile(
+    r"\b(?:AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9_]{30,}|github_pat_[A-Za-z0-9_]{20,})\b"
+)
+SAFE_FIXTURE = re.compile(
+    r"(?i)^(?:<[^>]+>|\$\{[^}]+\}|(?:bad|wrong)(?:\s+token)?|(?:test|dummy|example|operator|server|must-not|redacted|not-a-secret)[-_].*)$"
+)
+
+
+@dataclass(frozen=True)
+class Finding:
+    check: str
+    location: str
+    message: str
+
+    def render(self) -> str:
+        return f"{self.location}: {self.message} [{self.check}]"
+
+
+def _run_git(root: Path, *args: str) -> bytes:
+    process = subprocess.run(
+        ["git", *args], cwd=root, capture_output=True, check=False,
+    )
+    if process.returncode:
+        detail = process.stderr.decode("utf-8", "replace").strip()
+        raise RuntimeError(f"git {' '.join(args)} failed: {detail}")
+    return process.stdout
+
+
+def _is_declared_text_path(path: str) -> bool:
+    """Return whether a path is expected to contain UTF-8-ish source text.
+
+    Every tree file and Git blob is still read by the scanner.  This predicate is
+    only used to turn NUL bytes into an error for files that claim to be text;
+    opaque binary assets are inspected and then excluded from regex matching.
+    """
+
+    candidate = Path(path.rsplit(":", 1)[-1])
+    return (
+        candidate.suffix.lower() in TEXT_SUFFIXES
+        or not candidate.suffix
+        or candidate.name.startswith(".")
+    )
+
+
+def _candidate_paths(root: Path) -> list[Path]:
+    raw = _run_git(root, "ls-files", "--cached", "--others", "--exclude-standard", "-z")
+    return [root / value.decode("utf-8") for value in raw.split(b"\0") if value]
+
+
+def _tree_files(root: Path) -> Iterable[tuple[str, bytes]]:
+    for path in sorted(_candidate_paths(root)):
+        if not path.is_file() or path.is_symlink():
+            continue
+        relative = path.relative_to(root)
+        if SKIP_DIRS.intersection(relative.parts):
+            continue
+        yield relative.as_posix(), path.read_bytes()
+
+
+def _history_blobs(root: Path) -> Iterable[tuple[str, bytes]]:
+    commits = _run_git(root, "rev-list", "--all").decode().splitlines()
+    if not commits:
+        raise RuntimeError("repository has no commit history")
+
+    objects: dict[str, str] = {}
+    for commit in commits:
+        entries = _run_git(root, "ls-tree", "-r", "-z", "--full-tree", commit)
+        for entry in entries.split(b"\0"):
+            if not entry:
+                continue
+            metadata, raw_path = entry.split(b"\t", 1)
+            mode, kind, sha = metadata.decode().split()
+            path = raw_path.decode("utf-8", "replace")
+            if kind == "blob":
+                objects.setdefault(sha, path)
+
+    process = subprocess.Popen(
+        ["git", "cat-file", "--batch"],
+        cwd=root,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert process.stdin is not None and process.stdout is not None
+    stderr_output = b""
+    try:
+        for sha, path in objects.items():
+            process.stdin.write(f"{sha}\n".encode())
+            process.stdin.flush()
+            header = process.stdout.readline().decode("ascii", "replace").strip()
+            parts = header.split()
+            if len(parts) != 3 or parts[1] != "blob":
+                raise RuntimeError(f"cannot read Git blob {sha}: {header}")
+            size = int(parts[2])
+            data = process.stdout.read(size)
+            if process.stdout.read(1) != b"\n":
+                raise RuntimeError(f"truncated Git blob {sha}")
+            yield f"git:{sha[:12]}:{path}", data
+    finally:
+        process.stdin.close()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=10)
+            raise
+        finally:
+            process.stdout.close()
+            if process.stderr is not None:
+                stderr_output = process.stderr.read()
+                process.stderr.close()
+    if process.returncode:
+        detail = stderr_output.decode("utf-8", "replace")
+        raise RuntimeError(f"git cat-file failed: {detail.strip()}")
+
+
+def _content_findings(location: str, raw: bytes) -> list[Finding]:
+    findings: list[Finding] = []
+    if not _is_declared_text_path(location):
+        findings.append(Finding(
+            "unsupported-binary",
+            location,
+            "opaque file type has no publication sanitizer",
+        ))
+    if b"\0" in raw:
+        if _is_declared_text_path(location):
+            findings.append(Finding("text-format", location, "declared text file contains NUL bytes"))
+        # Binary markers must not disable credential scanning.  Decode the
+        # bounded byte sequence below as a conservative publication gate.
+    if len(raw) > MAX_TEXT_BYTES:
+        findings.append(Finding("bounded-text", location, f"file exceeds {MAX_TEXT_BYTES} bytes"))
+        return findings
+    text = raw.decode("utf-8", "replace")
+
+    for number, line in enumerate(text.splitlines(), 1):
+        where = f"{location}:{number}"
+        numeric_addresses: set[ipaddress.IPv4Address | ipaddress.IPv6Address] = set()
+        for hit in re.findall(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])", line):
+            try:
+                address = ipaddress.ip_address(hit)
+            except ValueError:
+                continue
+            numeric_addresses.add(address)
+        for match in IPV6_CANDIDATE.finditer(line):
+            hit = match.group(1)
+            if ":" not in hit:
+                continue
+            # Zone identifiers are local interface metadata and are never
+            # publishable. Strip them only so ipaddress can validate the host.
+            candidate = hit.split("%", 1)[0]
+            try:
+                address = ipaddress.ip_address(candidate)
+            except ValueError:
+                continue
+            if isinstance(address, ipaddress.IPv6Address):
+                numeric_addresses.add(address)
+        for address in numeric_addresses:
+            mapped_loopback = (
+                isinstance(address, ipaddress.IPv6Address)
+                and address.ipv4_mapped is not None
+                and address.ipv4_mapped.is_loopback
+            )
+            if not (address.is_loopback or address.is_unspecified or mapped_loopback):
+                findings.append(Finding(
+                    "network-address",
+                    where,
+                    "contains a non-loopback numeric IP address",
+                ))
+        if ABSOLUTE_HOME.search(line):
+            findings.append(Finding("absolute-home", where, "contains a user-specific absolute home path"))
+        if any(pattern.search(line) for pattern in PRIVATE_IDENTIFIERS):
+            findings.append(Finding("private-provenance", where, "contains a private provenance identifier"))
+        if PRIVATE_WORK_ITEM.search(line):
+            findings.append(Finding("private-provenance", where, "contains a private issue or pull-request identifier"))
+        if PRIVATE_KEY.search(line) or KNOWN_TOKEN.search(line):
+            findings.append(Finding("credential", where, "contains a credential-shaped value"))
+        if INTERNAL_HOSTNAME.search(line) or INTERNAL_HOSTNAME_CONTEXT.search(line):
+            findings.append(Finding(
+                "network-address",
+                where,
+                "contains an internal hostname",
+            ))
+    # Scan the complete bounded text rather than individual lines so formatted
+    # JSON/YAML cannot hide a value by placing it after a newline.
+    for match in ASSIGNED_SECRET.finditer(text):
+        key = match.group(1)
+        value = match.group(2) or match.group(3)
+        normalized_key = key.casefold().replace("-", "_")
+        sensitive_key = (
+            any(marker in normalized_key for marker in ("password", "token", "secret", "api_key", "apikey"))
+        )
+        if normalized_key in {"authorization", "bearer", "basic"}:
+            parts = value.split(None, 1)
+            if len(parts) != 2 or parts[0].casefold() not in {"basic", "bearer"}:
+                continue
+            value = parts[1]
+            sensitive_key = True
+        if not sensitive_key:
+            continue
+        same_as_key = value.casefold().replace("-", "_") == key.casefold().replace("-", "_")
+        if not same_as_key and not SAFE_FIXTURE.fullmatch(value):
+            number = text.count("\n", 0, match.start()) + 1
+            findings.append(Finding(
+                "credential",
+                f"{location}:{number}",
+                "contains an assigned secret-shaped value",
+            ))
+    for match in URL_USERINFO.finditer(text):
+        value = match.group(1)
+        if not SAFE_FIXTURE.fullmatch(value):
+            number = text.count("\n", 0, match.start()) + 1
+            findings.append(Finding(
+                "credential",
+                f"{location}:{number}",
+                "contains credential-shaped URL userinfo",
+            ))
+    for pattern, message in (
+        (AUTHORIZATION_CREDENTIAL, "contains an HTTP authorization credential"),
+        (NETRC_PASSWORD, "contains a netrc password"),
+    ):
+        for match in pattern.finditer(text):
+            value = match.group(1)
+            if SAFE_FIXTURE.fullmatch(value):
+                continue
+            number = text.count("\n", 0, match.start()) + 1
+            findings.append(Finding("credential", f"{location}:{number}", message))
+    for match in JWT_CREDENTIAL.finditer(text):
+        number = text.count("\n", 0, match.start()) + 1
+        findings.append(Finding(
+            "credential",
+            f"{location}:{number}",
+            "contains a standalone JWT-shaped credential",
+        ))
+    return findings
+
+
+def check_forbidden_paths(root: Path) -> list[Finding]:
+    findings: list[Finding] = []
+    candidates = _candidate_paths(root)
+    for path in candidates:
+        if not path.exists() and not path.is_symlink():
+            continue
+        relative = path.relative_to(root)
+        folded_parts = tuple(part.casefold() for part in relative.parts)
+        normalized_parts = tuple(
+            re.sub(r"[^a-z0-9]+", "_", part) for part in folded_parts
+        )
+        forbidden = any(
+            "inventory" in part
+            or "review_summary" in normalized
+            or part.endswith(".bak")
+            or part in {".env", ".netrc", ".npmrc", ".pypirc"}
+            or part.startswith(".env.")
+            for part, normalized in zip(folded_parts, normalized_parts)
+        )
+        if forbidden:
+            findings.append(Finding("forbidden-path", relative.as_posix(), "publication-forbidden path"))
+        if path.is_symlink():
+            findings.append(Finding("symlink", relative.as_posix(), "symlinks are not exported"))
+    return findings
+
+
+def check_fresh_history(root: Path) -> list[Finding]:
+    count = int(_run_git(root, "rev-list", "--count", "--all").decode().strip() or "0")
+    roots = _run_git(root, "rev-list", "--max-parents=0", "--all").decode().splitlines()
+    if count == 1 and len(roots) == 1:
+        return []
+    return [Finding("fresh-history", ".git", f"public snapshot must contain exactly one root commit; found {count} commits and {len(roots)} roots")]
+
+
+def check_claim_boundaries(root: Path) -> list[Finding]:
+    try:
+        import yaml
+    except ModuleNotFoundError as exc:
+        raise RuntimeError("PyYAML is required for claim-boundary validation") from exc
+    path = root / "capabilities.yaml"
+    payload = yaml.safe_load(path.read_text(encoding="utf-8"))
+    findings = []
+    for item in payload.get("evidence_items", []):
+        if not item.get("does_not_prove"):
+            findings.append(Finding("claim-boundary", "capabilities.yaml", f"evidence item {item.get('id', '<missing>')} has empty does_not_prove"))
+    return findings
+
+
+def run(root: Path = ROOT, *, include_history: bool = True) -> list[Finding]:
+    findings = check_forbidden_paths(root)
+    for location, raw in _tree_files(root):
+        findings.extend(_content_findings(location, raw))
+    if include_history:
+        findings.extend(check_fresh_history(root))
+        for location, raw in _history_blobs(root):
+            findings.extend(_content_findings(location, raw))
+    findings.extend(check_claim_boundaries(root))
+    unique = {(item.check, item.location, item.message): item for item in findings}
+    return sorted(unique.values(), key=lambda item: (item.check, item.location, item.message))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--report", action="store_true", help="report findings without a non-zero exit (private workspace audit only)")
+    parser.add_argument("--tree-only", action="store_true", help="scan the current tree without asserting fresh Git history")
+    parser.add_argument("--json", action="store_true", help="emit machine-readable JSON")
+    args = parser.parse_args()
+
+    try:
+        findings = run(include_history=not args.tree_only)
+    except Exception as exc:
+        findings = [Finding("scanner-error", "tools/check_publication.py", str(exc))]
+
+    if args.json:
+        print(json.dumps([item.__dict__ for item in findings], indent=2, sort_keys=True))
+    else:
+        if findings:
+            print(f"publication scan found {len(findings)} problem(s):")
+            for item in findings:
+                print(f"  - {item.render()}")
+        else:
+            scope = (
+                "current tree and claim boundaries"
+                if args.tree_only
+                else "tree, claim boundaries, and Git history"
+            )
+            print(f"publication scan passed ({scope})")
+    return 0 if not findings or args.report else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
