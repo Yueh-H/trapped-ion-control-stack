@@ -55,8 +55,8 @@ python demos/d14_laser_free_compiler/run.py # Raman vs MAGIC-inspired reference 
 | 故障目錄 | 9 | `len(FAILURE_CATALOG)` |
 | 擬合模型 | 5 | `len(analysis.names())` |
 | 證據等級 | 8 | `len(ClaimLevel)` |
-| 測試函式 | 474 | AST parse of `tests/**/*.py` |
-| 測試案例（參數化展開後） | 639 | `pytest --collect-only -q` |
+| 測試函式 | 478 | AST parse of `tests/**/*.py` |
+| 測試案例（參數化展開後） | 643 | `pytest --collect-only -q` |
 | 盤點的能力 | 61 | `capabilities.yaml` |
 | 規劃的 demo | 14 | `demos.yaml` |
 | 非功能性需求 | 20 | `quality_attributes.yaml` |

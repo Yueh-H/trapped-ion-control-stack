@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QSplitter,
     QTableWidget,
@@ -130,7 +131,13 @@ class FullstackTab(QWidget):
         self.automation_page.setObjectName("automationWorkspace")
         self.autocal_page = self._autocalibration_page()
         self.autocal_page.setObjectName("autocalWorkspace")
-        root.addWidget(self.sections)
+        self.sections_scroll = QScrollArea()
+        self.sections_scroll.setObjectName("fullstackSectionsScroll")
+        self.sections_scroll.setWidgetResizable(True)
+        self.sections_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.sections_scroll.setWidget(self.sections)
+        self.sections_scroll.setMinimumHeight(300)
+        root.addWidget(self.sections_scroll, 1)
 
     def _profile_changed(self) -> None:
         self._load_profile_inputs()
@@ -418,7 +425,13 @@ class FullstackTab(QWidget):
         self.automation_input_page = input_page
         self.automation_sections.setCurrentWidget(input_page)
         automation_layout.addWidget(self.automation_result, 1)
-        layout.addWidget(automation)
+        self.automation_workspace_scroll = QScrollArea()
+        self.automation_workspace_scroll.setObjectName("automationWorkspaceScroll")
+        self.automation_workspace_scroll.setWidgetResizable(True)
+        self.automation_workspace_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.automation_workspace_scroll.setWidget(automation)
+        self.automation_workspace_scroll.setMinimumHeight(300)
+        layout.addWidget(self.automation_workspace_scroll, 1)
         return page
 
     def _autocalibration_page(self) -> QWidget:
@@ -458,7 +471,13 @@ class FullstackTab(QWidget):
         self.autocal_input_page = input_page
         self.autocal_sections.setCurrentWidget(input_page)
         autocal_layout.addWidget(self.autocal_result, 1)
-        layout.addWidget(autocal)
+        self.autocal_workspace_scroll = QScrollArea()
+        self.autocal_workspace_scroll.setObjectName("autocalWorkspaceScroll")
+        self.autocal_workspace_scroll.setWidgetResizable(True)
+        self.autocal_workspace_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.autocal_workspace_scroll.setWidget(autocal)
+        self.autocal_workspace_scroll.setMinimumHeight(300)
+        layout.addWidget(self.autocal_workspace_scroll, 1)
         return page
 
     def set_catalog(self, payload: dict[str, Any]) -> None:

@@ -15,7 +15,11 @@ from PyQt6.QtWidgets import QApplication, QCheckBox, QComboBox, QDoubleSpinBox, 
 from tisl.contracts import PARAMETER_WORKSPACE_REFERENCE_FIELD
 from tisl.contracts.workspace_keys import WorkspaceSelection as S, WorkspaceValue as V
 from tisl.gui.api_client import ApiClient
-from tisl.gui.main_window import ControlStudio
+from tisl.gui.main_window import (
+    DEFAULT_WINDOW_HEIGHT,
+    DEFAULT_WINDOW_WIDTH,
+    ControlStudio,
+)
 from tisl.service import RunManager, make_server
 
 
@@ -65,6 +69,13 @@ def test_desktop_bootstraps_both_native_workspaces_from_the_api(application, api
         window.show()
         wait_for_workspace(application, window)
         wait_until(application, window.start_button.isEnabled)
+        assert window.width() == DEFAULT_WINDOW_WIDTH
+        assert window.height() == DEFAULT_WINDOW_HEIGHT
+        for workspace_index in range(window.tabs.count()):
+            window.tabs.setCurrentIndex(workspace_index)
+            application.processEvents()
+            assert window.height() == DEFAULT_WINDOW_HEIGHT
+        window.tabs.setCurrentWidget(window.scan)
         assert window.start_button.text() == "START"
         assert window.start_button.objectName() == "globalStartButton"
         assert window.start_button.isEnabled()
@@ -82,6 +93,8 @@ def test_desktop_bootstraps_both_native_workspaces_from_the_api(application, api
         assert window.tabs.widget(3) is window.fullstack.autocal_page
         assert window.parameter_manager.identity.text().startswith("schema tisl.parameter-workspace/v1")
         assert window.fullstack.sections.count() == 4
+        assert window.fullstack.sections_scroll.widget() is window.fullstack.sections
+        assert window.fullstack.sections_scroll.widgetResizable()
         assert [
             window.fullstack.sections.tabText(index) for index in range(4)
         ] == ["Input Parameters", "Circuit", "Optimization", "Device registry"]
@@ -99,6 +112,9 @@ def test_desktop_bootstraps_both_native_workspaces_from_the_api(application, api
             window.fullstack.automation_sections.currentWidget()
             is window.fullstack.automation_input_page
         )
+        assert window.fullstack.automation_workspace_scroll.widget().isAncestorOf(
+            window.fullstack.automation_sections
+        )
         assert [
             window.fullstack.autocal_sections.tabText(index)
             for index in range(window.fullstack.autocal_sections.count())
@@ -106,6 +122,10 @@ def test_desktop_bootstraps_both_native_workspaces_from_the_api(application, api
         assert (
             window.fullstack.autocal_sections.currentWidget()
             is window.fullstack.autocal_input_page
+        )
+        assert window.fullstack.autocal_workspace_scroll.widgetResizable()
+        assert window.fullstack.autocal_workspace_scroll.widget().isAncestorOf(
+            window.fullstack.autocal_sections
         )
         assert window.scan.lane.count() >= 4
         assert window.scan.template.count() >= 17
@@ -124,7 +144,22 @@ def test_desktop_bootstraps_both_native_workspaces_from_the_api(application, api
         assert window.scan.workspace_splitter.isCollapsible(0)
         assert not window.scan.workspace_splitter.isCollapsible(1)
         assert window.scan.workspace_splitter.isCollapsible(2)
-        assert window.scan.input_run_splitter.count() == 2
+        assert window.scan.workspace_splitter.widget(1) is window.scan.configure_scroll
+        assert window.scan.workspace_splitter.widget(2) is window.scan.livepoint_group
+        assert [
+            window.scan.livepoint.tabs.tabText(index)
+            for index in range(window.scan.livepoint.tabs.count())
+        ] == [
+            "Probability per qubit",
+            "Mean count per qubit",
+            "Photon histogram",
+            "Joint population",
+            "Parity",
+        ]
+        assert (
+            window.scan.livepoint.tabs.currentWidget()
+            is window.scan.livepoint.view("probability")
+        )
         assert window.scan.profile_details.topLevelItem(0).text(1) == "magic-reference"
         assert window.fullstack.profile_parameter_table.rowCount() > 20
         assert ("globals", "cool_us") in window.fullstack.profile_parameter_widgets
@@ -337,9 +372,14 @@ def test_scan_workspace_compiles_a_sequence_and_streams_evidence(application, ap
             timeout_s=20,
         )
         assert window.scan.points
-        assert window.scan.livepoint.tabs.count() == 3
+        assert window.scan.livepoint.tabs.count() == 5
+        assert window.scan.livepoint.tabs.widget(0) is window.scan.livepoint.view(
+            "probability"
+        )
         assert set(window.scan.livepoint.statistics()) == {0, 1}
-        assert window.scan.livepoint.mean_table.rowCount() == 2
+        assert set(window.scan.livepoint.mean_count_chart._series) == {"q0", "q1"}
+        assert window.scan.livepoint.joint_population_chart._series
+        assert window.scan.livepoint.parity_chart._series
         first_point_event = next(
             json.loads(line.split(": ", 1)[1])
             for line in window.scan.events.toPlainText().splitlines()

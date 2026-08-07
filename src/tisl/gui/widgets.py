@@ -10,6 +10,14 @@ from PyQt6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import QTreeWidget, QTreeWidgetItem, QWidget
 
 
+def safe_integer_text(value: int) -> str:
+    """Format an int without tripping Python's decimal conversion safety limit."""
+    try:
+        return str(value)
+    except ValueError:
+        return f"<{value.bit_length()}-bit non-negative integer>"
+
+
 class ProfileSummaryView(QTreeWidget):
     """Human-readable registered-profile summary without exposing raw JSON."""
 
@@ -85,11 +93,17 @@ class CurveChart(QWidget):
         *,
         empty_text: str = "No curve yet",
         fixed_y_range: tuple[float, float] | None = None,
+        connect_points: bool = True,
+        show_points: bool = False,
     ) -> None:
         super().__init__(parent)
+        if not connect_points and not show_points:
+            raise ValueError("a curve chart must draw lines, points, or both")
         self._series: dict[str, list[dict[str, float]]] = {}
         self._empty_text = empty_text
         self._fixed_y_range = fixed_y_range
+        self._connect_points = connect_points
+        self._show_points = show_points
         self.setMinimumHeight(220)
         self.setAccessibleName("Simulation curve")
 
@@ -97,16 +111,66 @@ class CurveChart(QWidget):
         self._series = series or {}
         self.update()
 
+    @staticmethod
+    def _wrapped_legend_positions(
+        item_widths: list[float],
+        *,
+        left: float,
+        right: float,
+        row_height: float = 18.0,
+    ) -> list[tuple[float, float]]:
+        """Pack legend items into visible rows without knowing their labels."""
+        positions: list[tuple[float, float]] = []
+        x = left
+        y = 0.0
+        for item_width in item_widths:
+            if positions and x > left and x + item_width > right:
+                x = left
+                y += row_height
+            positions.append((x, y))
+            x += item_width
+        return positions
+
     def paintEvent(self, _event) -> None:  # noqa: N802
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.fillRect(self.rect(), QColor("#ffffff"))
-        plot = QRectF(54.0, 18.0, max(10.0, self.width() - 72.0), max(10.0, self.height() - 54.0))
         points = [point for values in self._series.values() for point in values]
         if not points:
             painter.setPen(QColor("#64748b"))
             painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self._empty_text)
             return
+
+        font = painter.font()
+        font.setPointSize(9)
+        painter.setFont(font)
+        series_items = [
+            (
+                series_index,
+                name,
+                values,
+                self.COLORS.get(
+                    name, self.PALETTE[series_index % len(self.PALETTE)]
+                ),
+                max(42.0, painter.fontMetrics().horizontalAdvance(name) + 24.0),
+            )
+            for series_index, (name, values) in enumerate(self._series.items())
+            if values
+        ]
+        legend_positions = self._wrapped_legend_positions(
+            [label_width + 18.0 for *_, label_width in series_items],
+            left=54.0,
+            right=max(64.0, self.width() - 18.0),
+        )
+        legend_height = max(
+            (y + 18.0 for _x, y in legend_positions), default=18.0
+        )
+        plot = QRectF(
+            54.0,
+            legend_height,
+            max(10.0, self.width() - 72.0),
+            max(10.0, self.height() - legend_height - 36.0),
+        )
 
         xs = [float(point["x"]) for point in points]
         ys = [float(point["y"]) for point in points]
@@ -125,9 +189,6 @@ class CurveChart(QWidget):
             y = plot.bottom() - (float(point["y"]) - y0) / (y1 - y0) * plot.height()
             return QPointF(x, y)
 
-        font = painter.font()
-        font.setPointSize(9)
-        painter.setFont(font)
         for fraction in (0.0, 0.5, 1.0):
             y = plot.bottom() - fraction * plot.height()
             painter.setPen(QPen(QColor("#e2e8f0"), 1.0))
@@ -136,22 +197,34 @@ class CurveChart(QWidget):
             painter.drawText(QRectF(2.0, y - 9.0, 48.0, 18.0), Qt.AlignmentFlag.AlignRight,
                              f"{y0 + fraction * (y1 - y0):.4g}")
 
-        legend_x = plot.left()
-        for series_index, (name, values) in enumerate(self._series.items()):
-            if not values:
-                continue
-            color = self.COLORS.get(name, self.PALETTE[series_index % len(self.PALETTE)])
-            path = QPainterPath(mapped(values[0]))
-            for point in values[1:]:
-                path.lineTo(mapped(point))
-            painter.setPen(QPen(color, 2.2))
-            painter.drawPath(path)
-            painter.setPen(QPen(color, 3.0))
-            painter.drawLine(QPointF(legend_x, 9.0), QPointF(legend_x + 14.0, 9.0))
+        for (
+            (_series_index, name, values, color, label_width),
+            (legend_x, legend_y),
+        ) in zip(series_items, legend_positions, strict=True):
+            if self._connect_points:
+                path = QPainterPath(mapped(values[0]))
+                for point in values[1:]:
+                    path.lineTo(mapped(point))
+                painter.setPen(QPen(color, 2.2))
+                painter.drawPath(path)
+                painter.setPen(QPen(color, 3.0))
+                painter.drawLine(
+                    QPointF(legend_x, legend_y + 9.0),
+                    QPointF(legend_x + 14.0, legend_y + 9.0),
+                )
+            if self._show_points:
+                painter.setPen(QPen(color, 1.0))
+                painter.setBrush(color)
+                for point in values:
+                    painter.drawEllipse(mapped(point), 3.6, 3.6)
+                painter.drawEllipse(
+                    QPointF(legend_x + 7.0, legend_y + 9.0), 3.6, 3.6
+                )
+                painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.setPen(QColor("#475569"))
-            width = max(42.0, painter.fontMetrics().horizontalAdvance(name) + 24.0)
-            painter.drawText(QRectF(legend_x + 18.0, 0.0, width, 18.0), name)
-            legend_x += width + 18.0
+            painter.drawText(
+                QRectF(legend_x + 18.0, legend_y, label_width, 18.0), name
+            )
 
         painter.setPen(QColor("#64748b"))
         painter.drawText(QRectF(plot.left(), plot.bottom() + 8.0, plot.width(), 20.0),
@@ -211,15 +284,17 @@ class BarChart(QWidget):
 
 
 class HistogramChart(QWidget):
-    """Numeric histogram with a shared x axis and one color per series.
+    """Numeric grouped-bar histogram with a shared photon-count x axis.
 
     ``BarChart`` is deliberately categorical and prints every category label.
     Photon counts are numeric bins, so treating ``q0:12`` as a category makes
     dense telemetry unreadable.  This widget keeps photon count on one shared
-    axis and groups qubit bars within each numeric bin.
+    axis and draws one bar per populated qubit/bin pair from the zero baseline.
     """
 
     PALETTE = CurveChart.PALETTE
+    DARK_COLOR = QColor("#2563eb")
+    BRIGHT_COLOR = QColor("#dc2626")
 
     def __init__(
         self,
@@ -229,6 +304,9 @@ class HistogramChart(QWidget):
     ) -> None:
         super().__init__(parent)
         self._histograms: dict[str, dict[int, float]] = {}
+        self._threshold: int | None = None
+        self._render_mode = "bars"
+        self._bar_order_text = ""
         self._empty_text = empty_text
         self.setMinimumHeight(220)
         self.setAccessibleName("Per-qubit photon-count histogram")
@@ -238,7 +316,51 @@ class HistogramChart(QWidget):
         values: dict[str, dict[int, float]] | None,
     ) -> None:
         self._histograms = values or {}
+        self._bar_order_text = (
+            "Bar order within each photon bin: "
+            + " → ".join(self._histograms)
+            + " (left to right)"
+            if len(self._histograms) > 1
+            else ""
+        )
+        self.setToolTip(self._bar_order_text)
+        self.setAccessibleDescription(self._bar_order_text)
         self.update()
+
+    def set_threshold(self, threshold: int | None) -> None:
+        self._threshold = threshold
+        self.update()
+
+    @staticmethod
+    def _bar_geometry(
+        plot_left: float,
+        plot_bottom: float,
+        plot_height: float,
+        slot: float,
+        bin_index: int,
+        series_index: int,
+        series_count: int,
+        frequency: float,
+        maximum: float,
+    ) -> QRectF:
+        group_width = slot * 0.82
+        gap = min(1.5, slot * 0.04)
+        available_width = group_width - gap * max(0, series_count - 1)
+        if available_width <= 0.0:
+            gap = 0.0
+            available_width = group_width
+        bar_width = available_width / max(1, series_count)
+        group_left = (
+            plot_left + bin_index * slot + (slot - group_width) / 2.0
+        )
+        left = group_left + series_index * (bar_width + gap)
+        height = frequency / maximum * plot_height if maximum > 0.0 else 0.0
+        return QRectF(left, plot_bottom - height, bar_width, height)
+
+    def _bar_color(self, photon_bin: int, series_index: int) -> QColor:
+        if self._threshold is None:
+            return self.PALETTE[series_index % len(self.PALETTE)]
+        return self.DARK_COLOR if photon_bin < self._threshold else self.BRIGHT_COLOR
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         painter = QPainter(self)
@@ -265,9 +387,15 @@ class HistogramChart(QWidget):
             frequency for histogram in populated.values()
             for frequency in histogram.values()
         ) or 1.0
+        series_count = len(populated)
+        shows_bar_order = self._threshold is not None and series_count > 1
+        # With multiple series the header carries three distinct semantics:
+        # threshold colors, left-to-right qubit order, and the threshold line
+        # label.  Reserve separate rows so no label can overwrite another.
+        plot_top = 66.0 if shows_bar_order else 30.0
         plot = QRectF(
-            48.0, 30.0, max(10.0, self.width() - 62.0),
-            max(10.0, self.height() - 76.0),
+            48.0, plot_top, max(10.0, self.width() - 62.0),
+            max(10.0, self.height() - plot_top - 46.0),
         )
 
         font = painter.font()
@@ -285,27 +413,33 @@ class HistogramChart(QWidget):
             )
 
         slot = plot.width() / max(1, bin_count)
-        series_count = len(populated)
-        group_width = min(slot * 0.82, 44.0)
-        bar_width = max(1.0, group_width / series_count)
         for series_index, (_name, histogram) in enumerate(populated.items()):
-            color = self.PALETTE[series_index % len(self.PALETTE)]
             for photon_bin in range(first_bin, last_bin + 1):
                 frequency = float(histogram.get(photon_bin, 0.0))
                 if frequency <= 0.0:
                     continue
-                height = frequency / maximum * plot.height()
-                group_left = (
-                    plot.left() + (photon_bin - first_bin) * slot
-                    + (slot - group_width) / 2.0
+                color = self._bar_color(photon_bin, series_index)
+                bar = self._bar_geometry(
+                    plot.left(), plot.bottom(), plot.height(), slot,
+                    photon_bin - first_bin, series_index, series_count,
+                    frequency, maximum,
                 )
-                rect = QRectF(
-                    group_left + series_index * bar_width,
-                    plot.bottom() - height,
-                    bar_width,
-                    height,
-                )
-                painter.fillRect(rect, color)
+                painter.fillRect(bar, color)
+                painter.setPen(QPen(color.darker(112), 0.8))
+                painter.drawRect(bar)
+
+        if self._threshold is not None and first_bin <= self._threshold <= last_bin + 1:
+            threshold_x = plot.left() + (self._threshold - first_bin) * slot
+            painter.setPen(QPen(QColor("#dc2626"), 1.5, Qt.PenStyle.DashLine))
+            painter.drawLine(
+                QPointF(threshold_x, plot.top()), QPointF(threshold_x, plot.bottom())
+            )
+            painter.setPen(QColor("#b91c1c"))
+            painter.drawText(
+                QRectF(max(plot.left(), threshold_x - 58.0), plot.top() - 23.0, 116.0, 18.0),
+                Qt.AlignmentFlag.AlignCenter,
+                f"bright ≥ {safe_integer_text(self._threshold)}",
+            )
 
         painter.setPen(QPen(QColor("#94a3b8"), 1.0))
         painter.drawLine(plot.bottomLeft(), plot.bottomRight())
@@ -326,13 +460,38 @@ class HistogramChart(QWidget):
         )
 
         legend_x = plot.left()
-        for series_index, name in enumerate(populated):
-            color = self.PALETTE[series_index % len(self.PALETTE)]
-            painter.fillRect(QRectF(legend_x, 8.0, 11.0, 11.0), color)
+        legend = (
+            ((self.DARK_COLOR, f"dark < {safe_integer_text(self._threshold)}"),
+             (self.BRIGHT_COLOR, f"bright ≥ {safe_integer_text(self._threshold)}"))
+            if self._threshold is not None
+            else tuple(
+                (self.PALETTE[index % len(self.PALETTE)], name)
+                for index, name in enumerate(populated)
+            )
+        )
+        for color, name in legend:
+            swatch = QRectF(legend_x + 1.5, 9.5, 9.0, 9.0)
+            painter.fillRect(swatch, color)
+            painter.setPen(QPen(color.darker(112), 0.8))
+            painter.drawRect(swatch)
             painter.setPen(QColor("#475569"))
             label_width = painter.fontMetrics().horizontalAdvance(name) + 8.0
             painter.drawText(QRectF(legend_x + 15.0, 4.0, label_width, 18.0), name)
             legend_x += 15.0 + label_width + 12.0
 
+        if shows_bar_order:
+            painter.setPen(QColor("#475569"))
+            order_text = painter.fontMetrics().elidedText(
+                self._bar_order_text,
+                Qt.TextElideMode.ElideRight,
+                max(10, int(plot.width())),
+            )
+            painter.drawText(
+                QRectF(plot.left(), 23.0, plot.width(), 18.0), order_text
+            )
 
-__all__ = ["BarChart", "CurveChart", "HistogramChart", "ProfileSummaryView"]
+
+__all__ = [
+    "BarChart", "CurveChart", "HistogramChart", "ProfileSummaryView",
+    "safe_integer_text",
+]

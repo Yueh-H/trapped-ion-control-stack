@@ -30,6 +30,7 @@ from PyQt6.QtWidgets import (
     QWidget,
     QProgressBar,
     QScrollArea,
+    QSizePolicy,
     QDialog,
     QDialogButtonBox,
 )
@@ -43,7 +44,7 @@ from .structured_views import (
     StructuredContractView,
     compact_value,
 )
-from .widgets import CurveChart, ProfileSummaryView
+from .widgets import ProfileSummaryView
 
 DEFAULT_QASM = (
     "qubit[2] q;\n"
@@ -158,6 +159,22 @@ class ScanTab(QWidget):
         pane_controls.addWidget(self.livepoint_toggle)
         input_layout.addLayout(pane_controls)
 
+        self.run_status_group = QGroupBox("Run status")
+        self.run_status_group.setObjectName("runStatusGroup")
+        self.run_status_group.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum
+        )
+        status_layout = QFormLayout(self.run_status_group)
+        self.run_state = QLabel("Ready")
+        self.run_id = QLabel("—")
+        self.progress = QProgressBar(); self.progress.setRange(0, 1); self.progress.setValue(0)
+        self.fit = QLabel("—"); self.fit.setWordWrap(True)
+        status_layout.addRow("State", self.run_state)
+        status_layout.addRow("Run ID", self.run_id)
+        status_layout.addRow("Progress", self.progress)
+        status_layout.addRow("Fit", self.fit)
+        input_layout.addWidget(self.run_status_group)
+
         self.workspace_splitter = QSplitter(Qt.Orientation.Horizontal)
         self.workspace_splitter.setObjectName("scanWorkspaceSplitter")
         self.workspace_splitter.setHandleWidth(7)
@@ -166,8 +183,7 @@ class ScanTab(QWidget):
         input_layout.addWidget(self.workspace_splitter)
 
         profile_pane = QWidget()
-        profile_pane.setObjectName("experimentSetupPane")
-        self.setup_pane = profile_pane
+        profile_pane.setObjectName("experimentSetupContent")
         profile_layout = QVBoxLayout(profile_pane)
 
         setup_group = QGroupBox("Experiment Setup")
@@ -228,7 +244,13 @@ class ScanTab(QWidget):
         profile_scope.setWordWrap(True)
         profile_scope.setObjectName("analysisNotice")
         profile_layout.addWidget(profile_scope)
-        profile_pane.setMinimumWidth(260)
+        self.setup_pane = QScrollArea()
+        self.setup_pane.setObjectName("experimentSetupPane")
+        self.setup_pane.setWidgetResizable(True)
+        self.setup_pane.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.setup_pane.setWidget(profile_pane)
+        self.setup_pane.setMinimumWidth(260)
+        self.setup_pane.setMinimumHeight(300)
 
         configure = QWidget()
         configure_layout = QVBoxLayout(configure)
@@ -336,24 +358,8 @@ class ScanTab(QWidget):
         configure_layout.addLayout(controls)
         configure_layout.addStretch()
 
-        results = QWidget()
-        results_layout = QVBoxLayout(results)
-        status_group = QGroupBox("Run status")
-        status_layout = QFormLayout(status_group)
-        self.run_state = QLabel("Ready")
-        self.run_id = QLabel("—")
-        self.progress = QProgressBar(); self.progress.setRange(0, 1); self.progress.setValue(0)
-        self.fit = QLabel("—"); self.fit.setWordWrap(True)
-        status_layout.addRow("State", self.run_state)
-        status_layout.addRow("Run ID", self.run_id)
-        status_layout.addRow("Progress", self.progress)
-        status_layout.addRow("Fit", self.fit)
-        results_layout.addWidget(status_group)
-        self.chart = CurveChart()
-        self.chart.setAccessibleName("Primary scan curve")
-        results_layout.addWidget(self.chart, 1)
-        livepoint_group = QGroupBox("LivePoint analysis")
-        livepoint_layout = QVBoxLayout(livepoint_group)
+        self.livepoint_group = QGroupBox("LivePoint analysis")
+        livepoint_layout = QVBoxLayout(self.livepoint_group)
         self.livepoint = LivePointPanel()
         livepoint_layout.addWidget(self.livepoint)
         details = QTabWidget()
@@ -364,28 +370,16 @@ class ScanTab(QWidget):
         details.addTab(self.evidence, "Evidence && limitations")
         details.addTab(self.events, "Live events")
 
-        configure_scroll = QScrollArea()
-        configure_scroll.setWidgetResizable(True)
-        configure_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        configure_scroll.setWidget(configure)
-        configure_scroll.setMinimumWidth(540)
-        configure_scroll.setMinimumHeight(300)
-        results.setMinimumWidth(310)
-        results.setMinimumHeight(240)
+        self.configure_scroll = QScrollArea()
+        self.configure_scroll.setWidgetResizable(True)
+        self.configure_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.configure_scroll.setWidget(configure)
+        self.configure_scroll.setMinimumWidth(540)
+        self.configure_scroll.setMinimumHeight(300)
 
-        self.input_run_splitter = QSplitter(Qt.Orientation.Vertical)
-        self.input_run_splitter.setObjectName("scanInputRunSplitter")
-        self.input_run_splitter.setHandleWidth(7)
-        self.input_run_splitter.setChildrenCollapsible(False)
-        self.input_run_splitter.addWidget(configure_scroll)
-        self.input_run_splitter.addWidget(results)
-        self.input_run_splitter.setCollapsible(0, False)
-        self.input_run_splitter.setCollapsible(1, False)
-        self.input_run_splitter.setSizes([720, 300])
-
-        self.workspace_splitter.addWidget(profile_pane)
-        self.workspace_splitter.addWidget(self.input_run_splitter)
-        self.workspace_splitter.addWidget(livepoint_group)
+        self.workspace_splitter.addWidget(self.setup_pane)
+        self.workspace_splitter.addWidget(self.configure_scroll)
+        self.workspace_splitter.addWidget(self.livepoint_group)
         self.workspace_splitter.setCollapsible(0, True)
         self.workspace_splitter.setCollapsible(1, False)
         self.workspace_splitter.setCollapsible(2, True)
@@ -410,6 +404,16 @@ class ScanTab(QWidget):
         self._last_profile_width = 320
         self._last_livepoint_width = 610
         self._restore_splitter_sizes()
+
+    @property
+    def chart(self):
+        """Compatibility alias for the primary scan projection.
+
+        The separate aggregate Scan curve was retired in favor of the typed
+        per-qubit probability view; callers that previously selected ``chart``
+        now receive that primary projection.
+        """
+        return self.livepoint.probability_chart
 
     def _restore_splitter_sizes(self) -> None:
         self._last_profile_width = self._saved_pane_width(
@@ -1543,7 +1547,6 @@ class ScanTab(QWidget):
         if event == "point":
             self.points.append({"x": float(payload["x"]), "y": float(payload["y"])})
             self.progress.setValue(len(self.points))
-            self.chart.set_series({"scan": self.points})
             self.livepoint.add_point(payload)
         elif event == "terminal":
             self.run_terminal.emit(run_id)
@@ -1581,7 +1584,6 @@ class ScanTab(QWidget):
         self.run_id.setText("—")
         self.fit.setText("—")
         self.progress.setRange(0, 1); self.progress.setValue(0)
-        self.chart.set_series(None)
         self.livepoint.reset()
         self.evidence.setPlainText("Evidence will appear after a run settles.")
         self.events.setPlainText("Lifecycle and point events will appear here.")
