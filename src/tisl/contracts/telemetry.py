@@ -58,6 +58,12 @@ class LivePoint:
     """掃描過程中的一個資料點。
 
     ``run_id`` 是必填的第一個欄位，這不是風格選擇。
+    ``counts`` 依 computational-basis outcome index 排列；單 qubit 因此固定為
+    ``(count_0/dark, count_1/bright)``。每顆 qubit 的 marginal 則由
+    ``per_qubit_counts`` 明確攜帶，不允許 consumer 從 aggregate ``y`` 猜測。
+    ``per_qubit_photon_histograms`` 是另一種獨立 telemetry：tuple index 是
+    photon count、值是落在該 bin 的 shot 數。0/1 outcome histogram 絕不能
+    被 presentation layer 改名後冒充 photon histogram。
     """
 
     run_id: RunId
@@ -66,6 +72,10 @@ class LivePoint:
     y: float
     shots: int
     counts: tuple[int, ...] = ()
+    readout_qubits: tuple[int, ...] = ()
+    per_qubit_counts: tuple[tuple[int, int], ...] = ()
+    per_qubit_photon_histograms: tuple[tuple[int, ...], ...] = ()
+    photon_count_threshold: int | None = None
 
     def __post_init__(self) -> None:
         if self.index < 0:
@@ -75,8 +85,93 @@ class LivePoint:
         if self.counts and sum(self.counts) != self.shots:
             # count-sum gate：讀出的總數對不上請求的 shots，就是資料有問題。
             raise ValueError(f"count sum {sum(self.counts)} != shots {self.shots}")
+        if self.counts and len(self.counts) & (len(self.counts) - 1):
+            raise ValueError("outcome counts must contain 2**n computational-basis bins")
+        if any(count < 0 for count in self.counts):
+            raise ValueError("outcome counts must be non-negative")
+        if bool(self.readout_qubits) != bool(self.per_qubit_counts):
+            raise ValueError("readout_qubits and per_qubit_counts must be provided together")
+        if len(self.readout_qubits) != len(self.per_qubit_counts):
+            raise ValueError("one per_qubit_counts pair is required for every readout qubit")
+        if self.per_qubit_photon_histograms and not self.readout_qubits:
+            raise ValueError("photon histograms require typed readout qubits")
+        if self.per_qubit_photon_histograms and (
+            len(self.per_qubit_photon_histograms) != len(self.readout_qubits)
+        ):
+            raise ValueError("one photon histogram is required for every readout qubit")
+        if self.photon_count_threshold is not None:
+            if (isinstance(self.photon_count_threshold, bool)
+                    or not isinstance(self.photon_count_threshold, int)
+                    or self.photon_count_threshold < 0):
+                raise ValueError("photon count threshold must be a non-negative integer")
+            if not self.per_qubit_photon_histograms:
+                raise ValueError("photon count threshold requires photon histograms")
+        if len(set(self.readout_qubits)) != len(self.readout_qubits):
+            raise ValueError("readout qubits must be unique")
+        if self.counts and self.readout_qubits:
+            expected_bins = 1 << len(self.readout_qubits)
+            if len(self.counts) != expected_bins:
+                raise ValueError(
+                    f"raw outcome bin count {len(self.counts)} != 2**"
+                    f"{len(self.readout_qubits)} ({expected_bins}) readout bins"
+                )
+        if any(qubit < 0 for qubit in self.readout_qubits):
+            raise ValueError("readout qubits must be non-negative")
+        for qubit, histogram in zip(
+            self.readout_qubits, self.per_qubit_counts, strict=True,
+        ):
+            if len(histogram) != 2:
+                raise ValueError(f"qubit {qubit}: histogram must contain outcomes 0 and 1")
+            dark, bright = histogram
+            if dark < 0 or bright < 0:
+                raise ValueError(f"qubit {qubit}: histogram counts must be non-negative")
+            if dark + bright != self.shots:
+                raise ValueError(
+                    f"qubit {qubit}: marginal count sum {dark + bright} != shots {self.shots}"
+                )
+        if self.per_qubit_photon_histograms:
+            for qubit, histogram in zip(
+                self.readout_qubits, self.per_qubit_photon_histograms, strict=True,
+            ):
+                if not histogram:
+                    raise ValueError(f"qubit {qubit}: photon histogram must not be empty")
+                if len(histogram) > 4096:
+                    raise ValueError(f"qubit {qubit}: photon histogram exceeds 4096 bins")
+                if any(isinstance(value, bool) or not isinstance(value, int) or value < 0
+                       for value in histogram):
+                    raise ValueError(
+                        f"qubit {qubit}: photon histogram counts must be non-negative integers"
+                    )
+                if sum(histogram) != self.shots:
+                    raise ValueError(
+                        f"qubit {qubit}: photon histogram sum {sum(histogram)} "
+                        f"!= shots {self.shots}"
+                    )
 
     def to_event(self) -> dict[str, Any]:
+        per_qubit: list[dict[str, Any]] = []
+        for position, (qubit, (dark, bright)) in enumerate(zip(
+            self.readout_qubits, self.per_qubit_counts, strict=True,
+        )):
+            item: dict[str, Any] = {
+                "qubit": qubit,
+                "bright_count": bright,
+                "probability": bright / self.shots,
+                "histogram": {"0": dark, "1": bright},
+            }
+            if self.per_qubit_photon_histograms:
+                photon_histogram = self.per_qubit_photon_histograms[position]
+                item["mean_count"] = sum(
+                    photon_count * frequency
+                    for photon_count, frequency in enumerate(photon_histogram)
+                ) / self.shots
+                item["photon_histogram"] = {
+                    str(photon_count): frequency
+                    for photon_count, frequency in enumerate(photon_histogram)
+                    if frequency
+                }
+            per_qubit.append(item)
+
         return {
             "type": "point",
             "run_id": str(self.run_id),
@@ -84,6 +179,10 @@ class LivePoint:
             "x": self.x,
             "y": self.y,
             "shots": self.shots,
+            "counts": list(self.counts),
+            "readout_qubits": list(self.readout_qubits),
+            "photon_count_threshold": self.photon_count_threshold,
+            "per_qubit": per_qubit,
         }
 
 

@@ -49,14 +49,41 @@ class RunContext:
     preflight: dict[str, object] = field(default_factory=dict)
 
 
+#: 擬合品質下限。
+R_SQUARED_FLOOR = 0.90
+
+#: 對比下限。低於這個值的「曲線」沒有可擬合的結構。
+AMPLITUDE_FLOOR = 0.05
+
+
 def _default_acceptance(fit: dict[str, float]) -> Acceptance:
+    """R² 不是唯一的閘。
+
+    第二條規則來自一個真的踩到的情形：一條**完全平**的曲線
+    （例如讀出鏈與量子態無關時）會讓 R² = 1.0——因為殘差是零，
+    而總變異也是零。單看 R²，「資料裡什麼都沒有」與「擬得非常好」
+    長得一模一樣，然後結果會被標成 accepted。
+
+    所以擬合模型只要報了 ``amplitude``，它就必須通過對比下限。
+    這是 fail-closed：報不出對比的擬合不算通過，不是「暫時通過」。
+    """
+    reasons: list[str] = []
+
     r2 = fit.get("r_squared", 0.0)
-    ok = r2 >= 0.90
+    if r2 < R_SQUARED_FLOOR:
+        reasons.append(f"fit r_squared {r2:.4f} below floor {R_SQUARED_FLOOR}")
+
+    if "amplitude" in fit and abs(fit["amplitude"]) < AMPLITUDE_FLOOR:
+        reasons.append(
+            f"fit is degenerate: amplitude {fit['amplitude']:.4f} below floor "
+            f"{AMPLITUDE_FLOOR} (a flat curve fits any model perfectly)"
+        )
+
     return Acceptance(
         rule_id="fit_quality_v1",
-        rule_version=1,
-        accepted=ok,
-        reasons=() if ok else (f"fit r_squared {r2:.4f} below floor 0.90",),
+        rule_version=2,
+        accepted=not reasons,
+        reasons=tuple(reasons),
     )
 
 
@@ -164,7 +191,7 @@ class Pipeline:
 
         acceptance = self._acceptance_rule(fit) if fit else Acceptance(
             rule_id="fit_quality_v1",
-            rule_version=1,
+            rule_version=2,
             accepted=False,
             reasons=(fault.user_message if fault else "no fit was produced",),
         )
@@ -200,6 +227,9 @@ class Pipeline:
                 "total_points": float(cfg.total_points),
                 **{k: float(v) for k, v in fit.items()},
             },
+            # lane 自己宣告的盲點。core 不知道也不該知道有哪些 lane，
+            # 但它可以把 lane 帶來的限制原樣接進證據包。
+            extra_limits=cap.extra_limits,
         )
         return RunResult(
             run_id=run_id,

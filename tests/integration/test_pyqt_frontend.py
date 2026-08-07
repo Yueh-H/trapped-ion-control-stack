@@ -1,0 +1,452 @@
+"""Offscreen smoke tests for the native PyQt workspaces."""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest
+from PyQt6.QtWidgets import QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QLineEdit
+
+from tisl.contracts import PARAMETER_WORKSPACE_REFERENCE_FIELD
+from tisl.contracts.workspace_keys import WorkspaceSelection as S, WorkspaceValue as V
+from tisl.gui.api_client import ApiClient
+from tisl.gui.main_window import ControlStudio
+from tisl.service import RunManager, make_server
+
+
+@pytest.fixture(scope="module")
+def application():
+    app = QApplication.instance() or QApplication([])
+    yield app
+
+
+@pytest.fixture()
+def api_server():
+    server = make_server(RunManager(source_commit="qt-test"), host="127.0.0.1", port=0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}"
+    finally:
+        server.shutdown(); server.server_close(); thread.join(timeout=2)
+
+
+def wait_until(application: QApplication, condition, *, timeout_s: float = 15.0) -> None:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        application.processEvents()
+        if condition():
+            return
+        time.sleep(0.01)
+    raise AssertionError("condition did not become true before timeout")
+
+
+def wait_for_workspace(application: QApplication, window: ControlStudio) -> None:
+    wait_until(
+        application,
+        lambda: (
+            window.api_status.text() == "Connected"
+            and window.parameter_manager.snapshot is not None
+            and window.parameter_manager.snapshot["revision"] > 0
+            and not window._workspace_save_in_flight
+        ),
+    )
+
+
+def test_desktop_bootstraps_both_native_workspaces_from_the_api(application, api_server):
+    window = ControlStudio(ApiClient(api_server))
+    saved_splitter = window.scan.settings.value("scan/workspace_splitter_sizes")
+    try:
+        window.show()
+        wait_for_workspace(application, window)
+        wait_until(application, window.start_button.isEnabled)
+        assert window.start_button.text() == "START"
+        assert window.start_button.objectName() == "globalStartButton"
+        assert window.start_button.isEnabled()
+        assert window.emergency_stop_button.text() == "EMERGENCY STOP"
+        assert window.emergency_stop_button.objectName() == "emergencyStopButton"
+        assert window.emergency_stop_button.isEnabled()
+        assert "not a physical interlock" in window.emergency_stop_button.toolTip()
+        assert window.control_status.text() == "READY"
+        assert window.tabs.count() == 5
+        assert [window.tabs.tabText(index).split(" · ", 1)[0] for index in range(5)] == [
+            "Parameters", "Scan", "Automation", "AutoCal", "Quantum Fullstack",
+        ]
+        assert window.tabs.widget(0) is window.parameter_manager
+        assert window.tabs.widget(2) is window.fullstack.automation_page
+        assert window.tabs.widget(3) is window.fullstack.autocal_page
+        assert window.parameter_manager.identity.text().startswith("schema tisl.parameter-workspace/v1")
+        assert window.fullstack.sections.count() == 4
+        assert [
+            window.fullstack.sections.tabText(index) for index in range(4)
+        ] == ["Input Parameters", "Circuit", "Optimization", "Device registry"]
+        assert window.fullstack.sections.currentWidget() is window.fullstack.input_parameters_page
+        assert [
+            window.scan.sections.tabText(index) for index in range(window.scan.sections.count())
+        ] == ["Input / Run / LivePoint", "Evidence"]
+        assert window.scan.sections.currentWidget() is window.scan.input_parameters_page
+        assert window.scan.input_parameters_page is window.scan.run_monitor_page
+        assert [
+            window.fullstack.automation_sections.tabText(index)
+            for index in range(window.fullstack.automation_sections.count())
+        ] == ["Input Parameters", "Profile Plan", "Compiled Plan", "Execution Trace"]
+        assert (
+            window.fullstack.automation_sections.currentWidget()
+            is window.fullstack.automation_input_page
+        )
+        assert [
+            window.fullstack.autocal_sections.tabText(index)
+            for index in range(window.fullstack.autocal_sections.count())
+        ] == ["Input Parameters", "Dependency Graph", "Candidate Preview"]
+        assert (
+            window.fullstack.autocal_sections.currentWidget()
+            is window.fullstack.autocal_input_page
+        )
+        assert window.scan.lane.count() >= 4
+        assert window.scan.template.count() >= 17
+        assert window.scan.profile_search.placeholderText().startswith("Quick Open")
+        assert {window.scan.analysis.itemText(index) for index in range(window.scan.analysis.count())} >= {
+            "rabi", "ramsey", "lorentzian", "exponential_decay",
+        }
+        assert window.scan.workspace_splitter.widget(0) is window.scan.setup_pane
+        assert window.scan.setup_pane.isAncestorOf(window.scan.template)
+        assert window.scan.setup_pane.isAncestorOf(window.scan.profile)
+        assert window.scan.sequence_table.rowCount() >= 5
+        assert window.fullstack.profile.count() == 2
+        assert window.fullstack.optimizer.count() == 2
+        assert window.fullstack.device.count() >= 3
+        assert window.scan.workspace_splitter.count() == 3
+        assert window.scan.workspace_splitter.isCollapsible(0)
+        assert not window.scan.workspace_splitter.isCollapsible(1)
+        assert window.scan.workspace_splitter.isCollapsible(2)
+        assert window.scan.input_run_splitter.count() == 2
+        assert window.scan.profile_details.topLevelItem(0).text(1) == "magic-reference"
+        assert window.fullstack.profile_parameter_table.rowCount() > 20
+        assert ("globals", "cool_us") in window.fullstack.profile_parameter_widgets
+
+        if window.scan.workspace_splitter.sizes()[0] == 0:
+            window.scan.toggle_profile_pane()
+        assert window.scan.workspace_splitter.sizes()[0] > 0
+        window.scan.toggle_profile_pane()
+        assert window.scan.workspace_splitter.sizes()[0] == 0
+        window.scan.toggle_profile_pane()
+        assert window.scan.workspace_splitter.sizes()[0] > 0
+
+        if window.scan.workspace_splitter.sizes()[2] == 0:
+            window.scan.toggle_livepoint_pane()
+        window.scan.toggle_livepoint_pane()
+        assert window.scan.workspace_splitter.sizes()[2] == 0
+        window.scan.toggle_livepoint_pane()
+        assert window.scan.workspace_splitter.sizes()[2] > 0
+    finally:
+        if saved_splitter is None:
+            window.scan.settings.remove("scan/workspace_splitter_sizes")
+        else:
+            window.scan.settings.setValue("scan/workspace_splitter_sizes", saved_splitter)
+        window.close()
+        window.pool.waitForDone(5000)
+
+
+def test_one_parameter_edit_updates_the_server_manager_scan_and_fullstack(
+    application, api_server,
+):
+    window = ControlStudio(ApiClient(api_server))
+    try:
+        wait_for_workspace(application, window)
+        before = window.parameter_manager.snapshot["revision"]
+        editor = window.fullstack.profile_parameter_widgets[("globals", "cool_us")]
+        assert isinstance(editor, QDoubleSpinBox)
+        expected = editor.value() + 1.0
+        editor.setValue(expected)
+
+        wait_until(
+            application,
+            lambda: (
+                window.parameter_manager.snapshot is not None
+                and window.parameter_manager.snapshot["revision"] > before
+                and not window._workspace_save_in_flight
+            ),
+        )
+        active = window.parameter_manager.snapshot
+        assert active is not None
+        assert active["values"][V.DEVICE_PROFILE]["globals"]["cool_us"] == expected
+        assert window.parameter_manager.draft_document()["values"][V.DEVICE_PROFILE][
+            "globals"
+        ]["cool_us"] == expected
+        profile_id = str(window.fullstack.profile.currentData())
+        assert window.fullstack.profile_drafts[profile_id]["globals"]["cool_us"] == expected
+        assert window.scan.profile_drafts[profile_id]["globals"]["cool_us"] == expected
+
+        server_snapshot = ApiClient(api_server).get("/parameters/workspace")
+        assert server_snapshot["revision"] == active["revision"]
+        assert server_snapshot["sha256"] == active["sha256"]
+        assert server_snapshot["values"][V.DEVICE_PROFILE]["globals"]["cool_us"] == expected
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
+def test_all_execution_requests_reference_one_active_workspace(application, api_server):
+    window = ControlStudio(ApiClient(api_server))
+    try:
+        wait_for_workspace(application, window)
+        window.fullstack.autocal_run_id.setText("completed-software-run")
+        wait_until(
+            application,
+            lambda: (
+                window.parameter_manager.snapshot is not None
+                and window.parameter_manager.snapshot["values"].get(V.AUTOCAL_RUN_ID)
+                == "completed-software-run"
+                and not window._workspace_save_in_flight
+                and not window._workspace_pending_values
+            ),
+        )
+        active = window.parameter_manager.snapshot
+        assert active is not None
+        identity = {
+            "schema_version": active["schema_version"],
+            "revision": active["revision"],
+            "sha256": active["sha256"],
+        }
+
+        bodies = [
+            window.fullstack._compile_body(),
+            window.fullstack._program_body(),
+            window.fullstack._automation_body(),
+            window.fullstack._control_body(),
+        ]
+        assert all(body is not None for body in bodies)
+        assert all(
+            body[PARAMETER_WORKSPACE_REFERENCE_FIELD] == identity
+            for body in bodies
+            if body is not None
+        )
+
+        autocal: list[dict] = []
+        window.fullstack.preview_autocalibration_requested.disconnect()
+        window.fullstack.preview_autocalibration_requested.connect(autocal.append)
+        window.fullstack._preview_autocalibration()
+        assert autocal[0][PARAMETER_WORKSPACE_REFERENCE_FIELD] == identity
+
+        runs: list[dict] = []
+        window.scan.submit_requested.disconnect()
+        window.scan.submit_requested.connect(runs.append)
+        window.scan.request_run()
+        assert runs[0][PARAMETER_WORKSPACE_REFERENCE_FIELD] == identity
+
+        sequence: list[dict] = []
+        window.scan.compile_sequence_requested.disconnect()
+        window.scan.compile_sequence_requested.connect(sequence.append)
+        window.scan.request_sequence_compile()
+        assert sequence[0][PARAMETER_WORKSPACE_REFERENCE_FIELD] == identity
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
+def test_fullstack_compiles_and_runs_both_control_optimizers_offscreen(application, api_server):
+    window = ControlStudio(ApiClient(api_server))
+    try:
+        wait_for_workspace(application, window)
+        assert window.fullstack.auto_compile.isChecked()
+        wait_until(application, lambda: "scan-safe addresses" in window.fullstack.compile_summary.text())
+        assert [
+            window.fullstack.circuit_views.tabText(index) for index in range(3)
+        ] == ["Abstract Circuit", "Primitive Circuit", "Pulse Schedule"]
+        assert window.fullstack.abstract_circuit.rowCount() == 4
+        assert window.fullstack.primitive_circuit.rowCount() > window.fullstack.abstract_circuit.rowCount()
+        assert window.fullstack.abstract_svg_view.canvas.renderer().isValid()
+        assert window.fullstack.primitive_svg_view.canvas.renderer().isValid()
+        assert b">CX<" not in window.fullstack.abstract_svg_view.svg_bytes
+        assert b">XX<" in window.fullstack.primitive_svg_view.svg_bytes
+        assert window.fullstack.timing.rowCount() > 0
+
+        window.fullstack.optimizer.setCurrentIndex(0)
+        window.fullstack._optimize_control()
+        wait_until(application, lambda: window.fullstack.optimizer_state.text() == "Complete")
+        assert "best_parameters" in window.fullstack.control_result.toPlainText()
+        assert window.fullstack.apply_control_to_scan.isEnabled()
+        window.fullstack.apply_control_to_scan.click()
+        assert window.tabs.currentWidget() is window.scan
+        gate_block = next(
+            block for block in window.scan.sequence_document()["blocks"]
+            if block["block_id"] == "gate_operation" and block["enabled"]
+        )
+        assert gate_block["parameters"]["duration_us"] > 0.0
+        assert 0.05 <= gate_block["parameters"]["amplitude"] <= 1.0
+        assert window.scan.read_axes()[0]["block"] == "block:gate_operation"
+        assert window.scan.read_axes()[0]["param"] == "duration_us"
+        assert window.scan.sequence_status.text().startswith("Applied rabi_pi_pulse")
+
+        raman = window.fullstack.profile.findData("raman-reference")
+        ms = next(
+            index for index in range(window.fullstack.optimizer.count())
+            if "MS" in window.fullstack.optimizer.itemText(index)
+        )
+        window.fullstack.profile.setCurrentIndex(raman)
+        window.fullstack.optimizer.setCurrentIndex(ms)
+        wait_until(
+            application,
+            lambda: (
+                window.parameter_manager.snapshot is not None
+                and window.parameter_manager.snapshot["selection"].get(
+                    S.DEVICE_PROFILE
+                ) == "raman-reference"
+                and window.parameter_manager.snapshot["selection"].get(
+                    S.CONTROL_OPTIMIZER
+                ) == window.fullstack.optimizer.currentData()
+                and not window._workspace_save_in_flight
+                and not window._workspace_pending_selection
+            ),
+        )
+        assert window.fullstack.run_control.isEnabled()
+        window.fullstack._optimize_control()
+        wait_until(application, lambda: window.fullstack.optimizer_state.text() == "Complete", timeout_s=30)
+        assert "phase_turns" in window.fullstack.control_result.toPlainText()
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
+def test_scan_workspace_compiles_a_sequence_and_streams_evidence(application, api_server):
+    window = ControlStudio(ApiClient(api_server))
+    try:
+        wait_for_workspace(application, window)
+        window.scan.request_sequence_compile()
+        wait_until(application, lambda: window.scan.compiled_sequence is not None)
+        assert window.scan.sequence_status.text().startswith("Ready")
+
+        sim = window.scan.lane.findData("sim")
+        window.scan.lane.setCurrentIndex(sim)
+        window.tabs.setCurrentWidget(window.fullstack)
+        window.start_button.click()
+        assert window.tabs.currentWidget() is window.scan
+        window.start_button.click()  # locked submission: must not create a second run
+        wait_until(application, lambda: window.scan.current_run_id is not None)
+        wait_until(
+            application,
+            lambda: (
+                window.scan.run_button.isEnabled()
+                and "claim_level:" in window.scan.evidence.toPlainText()
+            ),
+            timeout_s=20,
+        )
+        assert window.scan.points
+        assert window.scan.livepoint.tabs.count() == 3
+        assert set(window.scan.livepoint.statistics()) == {0, 1}
+        assert window.scan.livepoint.mean_table.rowCount() == 2
+        first_point_event = next(
+            json.loads(line.split(": ", 1)[1])
+            for line in window.scan.events.toPlainText().splitlines()
+            if line.startswith("point: ")
+        )
+        assert len(first_point_event["counts"]) == 4
+        assert first_point_event["readout_qubits"] == [0, 1]
+        assert "does_not_prove" in window.scan.evidence.toPlainText()
+        assert "Summary" in window.scan.evidence.section_names
+        assert "Does not prove" in window.scan.evidence.section_names
+        assert len(ApiClient(api_server).get("/runs")) == 1
+        point_count = len(window.scan.points)
+        window.scan.handle_stream_event("stale-run", "point", {"x": 99, "y": 99})
+        assert len(window.scan.points) == point_count
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
+def test_global_emergency_stop_targets_the_active_scan_without_hardware_claim(
+    application, api_server,
+):
+    window = ControlStudio(ApiClient(api_server))
+    requested: list[str] = []
+    try:
+        wait_for_workspace(application, window)
+        window.scan.terminate_requested.disconnect(window._terminate_run)
+        window.scan.terminate_requested.connect(requested.append)
+        window.scan.current_run_id = "software-run"
+        window.scan.stop_button.setEnabled(True)
+        window.scan._refresh_run_button_state()
+
+        window.emergency_stop_button.click()
+
+        assert requested == ["software-run"]
+        assert window._emergency_stop_latched
+        assert window.control_status.text() == "STOP REQUESTED"
+        assert not window.start_button.isEnabled()
+        assert "point boundary" in window.scan.run_state.text()
+        assert "not a physical interlock" in window.emergency_stop_button.toolTip()
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
+def test_optimizer_form_supports_extensible_schema_kinds_and_fails_unknown_closed(
+    application, api_server,
+):
+    window = ControlStudio(ApiClient(api_server))
+    try:
+        wait_for_workspace(application, window)
+        synthetic = {
+            "optimizer_id": "schema-test",
+            "label": "Schema test",
+            "description": "UI contract only",
+            "compatible_modalities": ["microwave_nearfield"],
+            "parameters": [
+                {"parameter_id": "enabled", "label": "Enabled", "kind": "bool", "default": True},
+                {"parameter_id": "label", "label": "Label", "kind": "string", "default": "demo"},
+                {"parameter_id": "mode", "label": "Mode", "kind": "string",
+                 "default": "safe", "choices": ["safe", "fast"]},
+            ],
+        }
+        window.fullstack.optimizers.append(synthetic)
+        window.fullstack.optimizer.addItem(synthetic["label"], synthetic["optimizer_id"])
+        window.fullstack.optimizer.setCurrentIndex(window.fullstack.optimizer.count() - 1)
+        assert isinstance(window.fullstack.parameter_widgets["enabled"], QCheckBox)
+        assert isinstance(window.fullstack.parameter_widgets["label"], QLineEdit)
+        assert isinstance(window.fullstack.parameter_widgets["mode"], QComboBox)
+        wait_until(
+            application,
+            lambda: (
+                window.parameter_manager.snapshot is not None
+                and window.parameter_manager.snapshot["selection"].get(
+                    S.CONTROL_OPTIMIZER
+                ) == "schema-test"
+                and not window._workspace_save_in_flight
+                and not window._workspace_pending_selection
+                and window.fullstack.run_control.isEnabled()
+            ),
+        )
+        assert window.fullstack.run_control.isEnabled()
+
+        captured = []
+        window.fullstack.optimize_control_requested.connect(
+            lambda body, fingerprint, request_id: captured.append(
+                (body, fingerprint, request_id)
+            )
+        )
+        window.fullstack._optimize_control()
+        assert captured[0][0]["parameters"] == {
+            "enabled": True, "label": "demo", "mode": "safe",
+        }
+        assert len(captured[0][1]) == 64
+        assert captured[0][2] > 0
+
+        unsupported = {
+            **synthetic,
+            "optimizer_id": "unsupported-test",
+            "label": "Unsupported test",
+            "parameters": [{"parameter_id": "payload", "label": "Payload", "kind": "object"}],
+        }
+        window.fullstack.optimizers.append(unsupported)
+        window.fullstack.optimizer.addItem(unsupported["label"], unsupported["optimizer_id"])
+        window.fullstack.optimizer.setCurrentIndex(window.fullstack.optimizer.count() - 1)
+        assert not window.fullstack.run_control.isEnabled()
+        assert window.fullstack.optimizer_state.text() == "Unsupported schema"
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)

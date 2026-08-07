@@ -15,6 +15,7 @@ from ..contracts import AdapterCapability, ClaimLevel, LivePoint, RunConfig, Run
 from ..core.faults import Fault, FaultKind
 from ..core.ports import PointSink
 from ..registry import AdapterDescriptor
+from ..simulation import PHOTON_COUNT_THRESHOLD, synthetic_photon_histograms
 
 #: failure lab 的完整目錄。每一項都必須有：偵測點、分類、terminal state、使用者訊息。
 FAILURE_CATALOG: tuple[str, ...] = (
@@ -105,14 +106,33 @@ class FakeHardwareAdapter:
                 if self._inject == "all_dark_counts":
                     # 全暗不是「執行失敗」，是「執行成功但資料不可用」——
                     # 兩者的處理方式不同，所以先送出點再判定。
-                    sink(LivePoint(run_id=run_id, index=index, x=coords[0], y=0.0,
-                                   shots=cfg.shots, counts=(0, cfg.shots)))
+                    marginal = ((cfg.shots, 0),)
+                    sink(LivePoint(
+                        run_id=run_id, index=index, x=coords[0], y=0.0,
+                        shots=cfg.shots, counts=(cfg.shots, 0),
+                        readout_qubits=(cfg.qubits[0],),
+                        per_qubit_counts=marginal,
+                        per_qubit_photon_histograms=synthetic_photon_histograms(
+                            marginal, seed=cfg.seed or 0, point_index=index,
+                        ),
+                        photon_count_threshold=PHOTON_COUNT_THRESHOLD,
+                    ))
                 raise _FAULTS[self._inject]
             if self._inject == "stale_dataset" and index > 0:
                 # 陳舊資料：每個點都回傳跟第一個點一樣的值。
                 coords = (grids[0][0],) + tuple(coords[1:])
-            if not sink(LivePoint(run_id=run_id, index=index, x=coords[0], y=0.5,
-                                  shots=cfg.shots, counts=(cfg.shots // 2, cfg.shots - cfg.shots // 2))):
+            bright = cfg.shots // 2
+            marginal = ((cfg.shots - bright, bright),)
+            if not sink(LivePoint(
+                run_id=run_id, index=index, x=coords[0], y=0.5,
+                shots=cfg.shots, counts=(cfg.shots - bright, bright),
+                readout_qubits=(cfg.qubits[0],),
+                per_qubit_counts=marginal,
+                per_qubit_photon_histograms=synthetic_photon_histograms(
+                    marginal, seed=cfg.seed or 0, point_index=index,
+                ),
+                photon_count_threshold=PHOTON_COUNT_THRESHOLD,
+            )):
                 return
 
 

@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TISL Clean-room Control Stack</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #081117;
+      --panel: #0f1c24;
+      --panel-2: #132631;
+      --ink: #e7f4f4;
+      --muted: #9ab0b6;
+      --cyan: #57d3d0;
+      --amber: #f4c76b;
+      --red: #ff817a;
+      --line: #29414b;
+      --good: #83d6a1;
+      --max: 1160px;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background:
+        radial-gradient(circle at 90% 0%, rgba(87, 211, 208, .12), transparent 32rem),
+        linear-gradient(180deg, #081117, #0a141b 40%, #071015);
+      color: var(--ink);
+      font: 16px/1.65 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    a { color: var(--cyan); text-underline-offset: .18em; }
+    code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    code { color: #b9efed; }
+    pre {
+      overflow: auto;
+      padding: 1rem 1.1rem;
+      border: 1px solid var(--line);
+      border-radius: .8rem;
+      background: #071015;
+      color: #d7ecec;
+      font-size: .88rem;
+    }
+    header, main, footer { width: min(var(--max), calc(100% - 2rem)); margin-inline: auto; }
+    header { padding: 5rem 0 2.8rem; }
+    .eyebrow { color: var(--cyan); letter-spacing: .16em; text-transform: uppercase; font-weight: 700; }
+    h1 { max-width: 900px; margin: .25rem 0 .8rem; font-size: clamp(2.5rem, 7vw, 5rem); line-height: .98; }
+    h2 { margin: 0 0 1rem; font-size: clamp(1.6rem, 3vw, 2.3rem); }
+    h3 { margin: 1.4rem 0 .4rem; color: var(--amber); }
+    p { max-width: 78ch; }
+    .lede { color: var(--muted); font-size: 1.16rem; max-width: 74ch; }
+    .truth-grid, .cards, .extend-grid { display: grid; gap: 1rem; }
+    .truth-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 2rem; }
+    .truth, .card, section {
+      border: 1px solid var(--line);
+      background: linear-gradient(145deg, rgba(19, 38, 49, .92), rgba(13, 27, 35, .94));
+      border-radius: 1rem;
+    }
+    .truth { padding: 1rem; }
+    .truth strong { display: block; color: var(--good); font-size: 1.05rem; }
+    .truth span { color: var(--muted); font-size: .9rem; }
+    nav {
+      position: sticky; top: 0; z-index: 5;
+      border-block: 1px solid var(--line);
+      background: rgba(8, 17, 23, .92);
+      backdrop-filter: blur(12px);
+    }
+    nav div { width: min(var(--max), calc(100% - 2rem)); margin: auto; display: flex; gap: 1rem; overflow-x: auto; }
+    nav a { padding: .8rem 0; white-space: nowrap; color: var(--muted); text-decoration: none; }
+    nav a:hover { color: var(--cyan); }
+    main { padding: 2rem 0 4rem; }
+    section { margin: 1rem 0; padding: clamp(1.1rem, 3vw, 2rem); scroll-margin-top: 4rem; }
+    .notice { border-left: .28rem solid var(--amber); padding: .8rem 1rem; background: rgba(244, 199, 107, .08); }
+    .danger { border-left-color: var(--red); background: rgba(255, 129, 122, .08); }
+    .arch { display: grid; gap: .65rem; margin: 1.5rem 0; }
+    .layer { padding: 1rem; border: 1px solid var(--line); border-radius: .7rem; background: #0a171e; }
+    .layer b { color: var(--cyan); }
+    .layer span { color: var(--muted); }
+    .down { text-align: center; color: var(--amber); font-size: 1.3rem; line-height: 1; }
+    .branch { display: grid; grid-template-columns: repeat(4, 1fr); gap: .65rem; }
+    table { width: 100%; border-collapse: collapse; font-size: .94rem; }
+    th, td { padding: .75rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { color: var(--cyan); }
+    td:first-child { color: var(--amber); font-weight: 650; }
+    .flow { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); align-items: center; gap: .35rem; }
+    .flow b { padding: .8rem .45rem; text-align: center; border: 1px solid var(--line); border-radius: .6rem; background: #09151c; }
+    .flow i { color: var(--amber); text-align: center; font-style: normal; }
+    .cards { grid-template-columns: repeat(2, 1fr); }
+    .card { padding: 1rem; }
+    .card h3 { margin-top: 0; }
+    ul, ol { padding-left: 1.25rem; }
+    li + li { margin-top: .35rem; }
+    .tag { display: inline-block; margin: .15rem; padding: .18rem .5rem; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: .78rem; }
+    footer { padding: 1rem 0 4rem; color: var(--muted); }
+    @media (max-width: 850px) {
+      .truth-grid, .branch, .cards { grid-template-columns: 1fr 1fr; }
+      .flow { grid-template-columns: 1fr; }
+      .flow i { transform: rotate(90deg); }
+    }
+    @media (max-width: 560px) { .truth-grid, .branch, .cards { grid-template-columns: 1fr; } }
+    @media print {
+      body { background: white; color: #111; }
+      nav { display: none; }
+      section, .truth, .card, .layer { background: white; border-color: #bbb; break-inside: avoid; }
+      code, a, h3, th, .layer b { color: #075f66; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="eyebrow">TISL / clean-room control stack</div>
+    <h1>ARTIQ-like workflow,<br>independent runtime.</h1>
+    <p class="lede">一套以 typed contracts、strict device database、deterministic optimization、ideal simulation、版本化 HTTP/SSE API 與 optional PyQt6 desktop GUI 組成的 trapped-ion control reference stack。</p>
+    <div class="truth-grid" aria-label="scope summary">
+      <div class="truth"><strong>0 ARTIQ imports</strong><span>不是 wrapper、fork 或 runtime dependency</span></div>
+      <div class="truth"><strong>Strict JSON SSOT</strong><span>設定不執行 Python，也不解析 module path</span></div>
+      <div class="truth"><strong>Ideal simulation</strong><span>驗證軟體語意，不代表 hardware fidelity</span></div>
+      <div class="truth"><strong>Reference only</strong><span>MAGIC-inspired、非 eleQtron vendor-certified</span></div>
+    </div>
+  </header>
+
+  <nav><div>
+    <a href="#quickstart">Quickstart</a><a href="#architecture">Architecture</a>
+    <a href="#comparison">ARTIQ 對標</a><a href="#devices">Device DB</a><a href="#automation">Automation</a>
+    <a href="#experiment">Experiment</a><a href="#vertical">Vertical slice</a>
+    <a href="#extend">擴充</a><a href="#security">Security</a><a href="#limits">限制</a>
+  </div></nav>
+
+  <main>
+    <section id="quickstart">
+      <h2>Quickstart</h2>
+      <p>Python 3.11+，repository root 執行；核心與 headless API 沒有第三方 runtime dependency，desktop GUI 以 optional extra 安裝。</p>
+      <pre><code>PYTHONPATH=src python -m tisl.cli device-db validate
+PYTHONPATH=src python examples/cleanroom_experiment.py
+python -m pip install -e '.[gui]'
+PYTHONPATH=src python -m tisl.cli gui --start-server
+
+# 或拆開部署：terminal 1 跑 tisl serve，terminal 2 跑 tisl gui</code></pre>
+      <p>先讀 <a href="../examples/cleanroom_experiment.py">可執行 Experiment</a>、
+        <a href="../src/tisl/device_db/magic-reference.json">device database SSOT</a> 與
+        <a href="../DECISIONS.md">design decisions</a>。</p>
+    </section>
+
+    <section id="architecture">
+      <h2>分層與依賴方向</h2>
+      <div class="arch" role="img" aria-label="contracts flow into core, then compiler optimization simulation, then adapters and service">
+        <div class="layer"><b>contracts</b> <span>— Run、telemetry、evidence、device method schema、JSON-safe values</span></div>
+        <div class="down">↓</div>
+        <div class="layer"><b>core</b> <span>— registry、device-db validation、Experiment runtime、lifecycle、pipeline、broker；不做 filesystem I/O</span></div>
+        <div class="down">↓</div>
+        <div class="branch">
+          <div class="layer"><b>automation</b><br><span>profile → locked device actions</span></div>
+          <div class="layer"><b>optimization</b><br><span>deterministic passes + semantic gate</span></div>
+          <div class="layer"><b>simulation</b><br><span>ideal statevector + sampling</span></div>
+          <div class="layer"><b>registry</b><br><span>execution lane discovery</span></div>
+        </div>
+        <div class="down">↓</div>
+        <div class="branch">
+          <div class="layer"><b>adapters</b><br><span>ExecutionAdapter boundary</span></div>
+          <div class="layer"><b>service</b><br><span>stdlib HTTP/SSE composition</span></div>
+          <div class="layer"><b>PyQt6 GUI</b><br><span>optional desktop, versioned API only</span></div>
+          <div class="layer"><b>records</b><br><span>evidence + replay</span></div>
+        </div>
+      </div>
+      <div class="notice">依賴只往下層契約走。Core 不 import concrete adapter；service 不實作 compiler、optimization 或 lifecycle business rules。</div>
+    </section>
+
+    <section id="comparison">
+      <h2>ARTIQ-like 對標，不宣稱 drop-in compatibility</h2>
+      <table>
+        <thead><tr><th>公開 ARTIQ 概念</th><th>TISL 對應</th><th>刻意不同</th></tr></thead>
+        <tbody>
+          <tr><td><code>device_db.py</code></td><td><code>tisl.device-db/v1</code> JSON、device names、driver ids、arguments、aliases</td><td>JSON 不可執行；factory 必須由 composition root 明示注入</td></tr>
+          <tr><td><code>get_device()</code> / <code>setattr_device()</code></td><td><code>DeviceRegistry</code> 與 <code>Experiment</code> 同名能力</td><td>只可呼叫 schema allowlist methods，輸入輸出需 JSON-safe</td></tr>
+          <tr><td>Experiment environment</td><td><code>build → prepare → run → analyze</code>，產生 stage trace 與 canonical lifecycle events</td><td>host-side Python；沒有 ARTIQ kernel compiler 或 kernel invariants</td></tr>
+          <tr><td>Device/controller driver</td><td>local、remote、simulated <code>DeviceTransport</code> + opaque driver id</td><td>不實作 SiPyCo RPC、controller manager 或 vendor protocol</td></tr>
+          <tr><td>Master/dashboard</td><td>headless stdlib HTTP/SSE API、run manager、PyQt6 desktop</td><td>沒有 ARTIQ scheduler wire compatibility 或 dataset DB</td></tr>
+          <tr><td>RTIO timeline</td><td>pulse schedule 與 deterministic host simulation</td><td>沒有 gateware deadline、underflow、DMA 或 real-time guarantee</td></tr>
+        </tbody>
+      </table>
+      <p>對標來源：M-Labs 的 <a href="https://m-labs.hk/artiq/manual/environment.html">Environment / device database</a>、
+        <a href="https://m-labs.hk/artiq/manual/core_language_reference.html">core language and environment API</a> 與
+        <a href="https://m-labs.hk/artiq/manual/getting_started_core.html">first core-device experiment</a>。</p>
+    </section>
+
+    <section id="devices">
+      <h2>Device database：資料與程式分離</h2>
+      <p>Bundled reference database 是 package resource；service、CLI 與 examples 讀同一份 JSON。</p>
+      <pre><code>{
+  "schema_version": "tisl.device-db/v1",
+  "profile": {
+    "name": "magic-reference",
+    "simulated": true,
+    "reference": true,
+    "vendor_certified": false
+  },
+  "devices": [{
+    "name": "microwave0",
+    "driver": "reference.microwave",
+    "transport": "simulated",
+    "arguments": {"modality": "microwave_nearfield"},
+    "methods": [{
+      "name": "pulse",
+      "parameters": [{"name": "duration_us", "type": "float", "required": true}],
+      "returns": "json",
+      "summary": "Advance simulated time by one microwave pulse."
+    }],
+    "summary": "Deterministic reference microwave source."
+  }],
+  "aliases": {"mw0": "microwave0"}
+}</code></pre>
+      <h3>安全 factory composition</h3>
+      <pre><code>from importlib.resources import files
+from tisl.core import load_device_database
+
+database = load_device_database(
+    files("tisl.device_db").joinpath("magic-reference.json").read_text(encoding="utf-8")
+)
+registry = database.create_registry({
+    "reference.microwave": lambda spec: MyExplicitDriver(spec.config),
+})</code></pre>
+      <p>Loader 會拒絕 unknown fields、wrong types、duplicate JSON keys/device names、alias cycles、unknown targets、NaN/Infinity。它永遠不 import JSON 指定的 Python module。</p>
+    </section>
+
+    <section id="automation">
+      <h2>Device-as-block automation 與 AutoCalibration</h2>
+      <div class="flow" aria-label="automation transaction">
+        <b>Automation profile</b><i>→</i><b>zero-I/O preflight</b><i>→</i><b>canonical plan hash</b><i>→</i>
+        <b>resource locks</b><i>→</i><b>prepare / run / finalize</b><i>→</i><b>trace or compensation</b>
+      </div>
+      <p>Device 與 block 是兩個不同概念：device 是需要序列化存取的 resource；每一個 allowlisted device method 則自動成為
+        <code>device:&lt;device_id&gt;.&lt;method&gt;</code> block。Profile 只引用 block 與 typed parameter，不能 import driver，也不能執行 Python。
+        <code>TISL_AUTOMATION_PROFILE_DIR</code> 可新增 JSON profile；bundled profile 不允許被外部檔案靜默覆寫，profile 與 plan 都有 canonical SHA-256。</p>
+      <div class="cards">
+        <div class="card"><h3>RF reference</h3><p>Frequency、normalized amplitude、phase、output、pulse 與 status；所有 range 在 driver 建立前 preflight。</p></div>
+        <div class="card"><h3>DC supply</h3><p>四通道 voltage/current compliance、output、measurement 與全通道 <code>safe_state</code>；compliance interlock fail-closed。</p></div>
+        <div class="card"><h3>Segmented AWG</h3><p>1–32 段 bounded JSON waveform，逐段 duration/amplitude/phase/frequency validation、總長度上限、waveform hash、arm/trigger/abort。</p></div>
+        <div class="card"><h3>Transaction safety</h3><p>Compile 不建 driver、不做 I/O；execute 必須回傳同一份 <code>plan_sha256</code>，並一次鎖住 canonical resource groups。失敗時在鎖內逆序 compensation；若同步 driver 超出 bounded return budget，結果標為 <code>indeterminate</code>、不宣稱 compensation，受影響 resource quarantine 到 operator 確認 safe state 並重啟 controller。未授權 physical transport 連 compile/execute 都拒絕。</p></div>
+      </div>
+      <p>AutoCalibration 提供 schema-versioned Rabi π-time 與 MS phase recipe、fit-quality gate、TTL/upstream-hash dependency DAG 與 dependency-first recalibration plan。
+        Preview 只從 server 已完成 run 取 fit/evidence；client payload 不能自稱 real。這個 reference service 沒有 trusted-real provider，所以 synthetic candidate 永遠不可寫入 baseline，commit endpoint 明確回 409。</p>
+      <p>PyQt 的 <strong>Automation &amp;&amp; AutoCal</strong> workspace 直接由上述 API schema 建立 numeric/boolean/JSON controls；Scan 的 Profile、QASM、qubits、block 或 axis 一變，舊 compiled acknowledgement 立即失效，late response 也不能覆寫較新的 plan。左右 Profile selector 雙向同步；Scan 最左 Profile pane 與最右 LivePoint pane 都可用 splitter 拖曳縮放或一鍵收合，尺寸存入 QSettings。LivePoint 只使用 server typed telemetry，分成 <code>per_qubit_mean_count</code>、<code>per_qubit_histogram</code>、<code>per_qubit_probability</code> 三個視圖。</p>
+    </section>
+
+    <section id="experiment">
+      <h2>Experiment lifecycle</h2>
+      <pre><code>class Demo(Experiment):
+    def build(self):
+        self.setattr_device("core")
+        self.setattr_device("mw0", "microwave")
+
+    def prepare(self):
+        self.core.reset()
+        self.microwave.set_amplitude(value=0.8)
+
+    def run(self):
+        self.microwave.pulse(duration_us=12.0)
+
+    def analyze(self):
+        return {"kind": "synthetic_reference"}
+
+result = ExperimentRuntime(registry, now=clock).execute(Demo())</code></pre>
+      <p><code>RunLifecycle</code> 仍是唯一狀態機：created → preparing → prepared → running → finalizing → finalized。Hook trace 只是可觀測紀錄，不是第二套 lifecycle。任一 hook 失敗都收斂到 failed outcome，未執行 hooks 標為 skipped。</p>
+    </section>
+
+    <section id="vertical">
+      <h2>Compile → optimize → simulate → Desktop</h2>
+      <div class="flow" aria-label="vertical control flow">
+        <b>OpenQASM</b><i>→</i><b>NativeProgram</b><i>→</i><b>PulseSchedule</b><i>→</i>
+        <b>Pass pipeline</b><i>→</i><b>Ideal fidelity gate</b><i>→</i><b>JSON result</b><i>→</i><b>PyQt GUI</b>
+      </div>
+      <p><code>compile_optimize_simulate(qasm, profile, seed, passes)</code> 在每個 deterministic pass 後重新做 ideal statevector simulation；fidelity 低於門檻即 fail-closed。結果帶 schema version、profile hash、pass trace、before/after metrics、probabilities 與 <code>does_not_prove</code>。</p>
+      <p><code>optimize_control(optimizer_id, profile, parameters)</code> 則處理控制參數：Rabi π pulse 在宣告的不確定範圍內，以 2001 個等距 detuning probes 與三個 amplitude-error probes 最佳化 sampled worst-case population transfer；MS gate 重用同一套 phase-space model，最佳化分段相位的最差 closure error。兩者都回傳 objective trace、initial/optimized robustness curves、best parameters 與證據限制，不執行硬體；sampled objective 也不宣稱涵蓋取樣點之間的連續區間。</p>
+      <p>HTTP surface 由 <code>service.api.ROUTES</code> 單一表產生 router、descriptor 與 route count。穩定入口是 <code>GET /api/v1</code>；前端不應硬編未版本化路徑或複製 response schema。</p>
+      <p>PyQt GUI 分成兩個責任邊界：<strong>Scan</strong> 組合可掃描的 experiment blocks、訂閱 SSE 並呈現 evidence；<strong>Quantum Fullstack</strong> 才處理 device registry、QASM、optimizer 與 pulse timing。兩個 workspace 都由 API schema 生成選項，不複製 backend registry。</p>
+    </section>
+
+    <section id="extend">
+      <h2>擴充指南</h2>
+      <div class="cards">
+        <div class="card"><h3>新增 experiment block</h3><ol><li>在 <code>tisl/compiler/blocks/</code> 新增一個 module。</li><li>以 module-level <code>BLOCK</code> 實作 <code>SequenceBlock</code> protocol。</li><li>用 <code>BlockSpec</code> 宣告 frequency、duration、phase、amplitude schema 與所需 channel role。</li><li>Registry、compiler、API、Scan GUI 與 block scan address 會自動發現；不修改既有清單。</li></ol></div>
+        <div class="card"><h3>新增 device driver</h3><ol><li>在 JSON 加 device/method schema。</li><li>在 composition root 實作 driver。</li><li>以 opaque driver id 明示註冊 factory。</li><li>加 type、allowlist、failure 測試。</li></ol></div>
+        <div class="card"><h3>新增 automation profile</h3><ol><li>新增 <code>tisl.automation-profile/v1</code> JSON。</li><li>每個 step 只引用 catalog 中的 device block。</li><li>以 parameter schema 宣告 default、unit 與 bounds。</li><li>放入 <code>TISL_AUTOMATION_PROFILE_DIR</code>；不用改 registry 或 GUI。</li></ol></div>
+        <div class="card"><h3>新增 optimizer pass</h3><ol><li>實作 <code>pass_id</code> 與 <code>apply(program, context)</code>。</li><li>保持 deterministic，隨機性只讀 context seed。</li><li>加入 allowlisted pass collection。</li><li>用 ideal fidelity regression test 守語意。</li></ol></div>
+        <div class="card"><h3>新增 control optimizer</h3><ol><li>在 <code>optimization/control.py</code> 宣告 optimizer schema 與 deterministic runner。</li><li>直接重用 compiler/simulator 的物理模型，不複製公式。</li><li>回傳共用的 objective、trace、curves、best parameters contract。</li><li>對每一個結果明列 <code>does_not_prove</code>，不得把 model score 稱為 measured fidelity。</li></ol></div>
+        <div class="card"><h3>新增 execution backend</h3><ol><li>實作 <code>ExecutionAdapter</code> protocol。</li><li>宣告 capability 與誠實的 evidence ceiling。</li><li>新增 adapter module descriptor。</li><li>通過 architecture/extensibility tests。</li></ol></div>
+        <div class="card"><h3>新增 desktop workflow</h3><ol><li>先在 <code>service.api.ROUTES</code> 宣告穩定 API contract。</li><li>transport mapping 留在 service，business rule 留在 core/compiler/optimization。</li><li>PyQt screen 只呼叫 <code>gui.ApiClient</code>。</li><li>以 <code>QT_QPA_PLATFORM=offscreen</code> 加 integration test。</li></ol></div>
+      </div>
+    </section>
+
+    <section id="security">
+      <h2>Security boundaries</h2>
+      <div class="cards">
+        <div class="card"><h3>設定不是程式</h3><p>Device JSON 禁止 executable config；沒有 <code>eval</code>、<code>exec</code>、<code>importlib</code> 或 <code>__import__</code> 路徑。</p></div>
+        <div class="card"><h3>Method allowlist</h3><p>Proxy 只暴露 schema 宣告的 method；parameter/return type 與 JSON safety 在 driver boundary 驗證。</p></div>
+        <div class="card"><h3>Evidence ceiling</h3><p>Simulated lane 無法產生 electrical/physical claim。Result 需列出 <code>does_not_prove</code>。</p></div>
+        <div class="card"><h3>API boundary</h3><p>Reference server 沒有 authentication；預設只綁 localhost，不得直接暴露公網或接實驗硬體 write path。</p></div>
+        <div class="card"><h3>Physical write refusal</h3><p>Raw device-call route 只接受 simulated transport。Physical automation 預設也拒絕；production executor 必須另行提供 authentication、authorization、interlock 與 trusted evidence provider。</p></div>
+      </div>
+    </section>
+
+    <section id="testing">
+      <h2>Testing & packaging</h2>
+      <pre><code>PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python -m pytest -p no:cacheprovider -q \
+  tests/unit/test_device_database.py \
+  tests/unit/test_device_runtime.py \
+  tests/unit/test_optimization_pipeline.py \
+  tests/contracts/test_service_http.py \
+  tests/architecture</code></pre>
+      <ul>
+        <li><code>tisl.device_db/magic-reference.json</code> 與 <code>tisl.automation_profiles/*.json</code> 必須列入 wheel package-data。</li>
+        <li>Architecture tests 守 contracts dependency、core no-I/O、service no-business-rules、frontend/API split。</li>
+        <li>任何新的 public JSON result 都要有 schema/version 或由 API descriptor 自我描述。</li>
+        <li>測試成功只代表對應 evidence level；沒有硬體量測不得寫成 hardware verification。</li>
+      </ul>
+    </section>
+
+    <section id="limits">
+      <h2>Known limitations</h2>
+      <div class="notice danger"><strong>目前不是 eleQtron control software。</strong> 它是依公開 MAGIC 概念建立的 simulated reference architecture；沒有 eleQtron 私有 API、protocol、timing、calibration 或 vendor certification。</div>
+      <ul>
+        <li>Ideal statevector 不模擬 decoherence、crosstalk、SPAM、drift、readout discrimination 或 analog electronics。</li>
+        <li>沒有 hard real-time core、RTIO、FPGA gateware、DMA、distributed scheduler 或 controller manager。</li>
+        <li>Remote transport 是契約類型，不等於已提供 production RPC/security implementation。</li>
+        <li>AutoCalibration 的 synthetic preview、DAG 與 write gate 已實作；沒有 trusted-real provider，因此不宣稱已完成真實設備校正寫回。</li>
+        <li>stdlib HTTP server 適合 reference/local development，不是 production internet deployment。</li>
+        <li>MAGIC reference numbers/profile 必須由實際 lab characterization 取代，才能進入受控硬體路徑。</li>
+      </ul>
+      <p>背景來源：eleQtron 官方 <a href="https://eleqtron.com/en/product/">MAGIC product overview</a>；DLR QCI 官方 <a href="https://qci.dlr.de/en/qsea-ii/">QSea II project</a>。這些連結只支持公開技術背景，不代表本 repo 受其認證或與其私有系統相容。</p>
+      <div>
+        <span class="tag">clean-room</span><span class="tag">Apache-2.0</span>
+        <span class="tag">ideal simulation</span><span class="tag">reference-only</span>
+        <span class="tag">non-vendor-certified</span>
+      </div>
+    </section>
+  </main>
+
+  <footer>Generated as a self-contained engineering guide. No CDN, external script, font, image, or stylesheet dependency.</footer>
+</body>
+</html>

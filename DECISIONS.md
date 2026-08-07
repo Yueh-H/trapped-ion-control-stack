@@ -1,0 +1,97 @@
+# Control stack decisions
+
+本檔給維護者與 agent 使用。公開導覽見 [`docs/CONTROL_STACK.html`](docs/CONTROL_STACK.html)。
+
+## 2026-08-06 — `eleqctron` 解讀為 eleQtron
+
+- 使用者原文的 `eleqctron` 視為德國 trapped-ion 公司 **eleQtron** 的拼寫變體。
+- 公開資料顯示 eleQtron 以 MAGIC（Magnetic Gradient Induced Coupling）和 microwave/radio-frequency control 描述其 trapped-ion 路線：<https://eleqtron.com/en/product/>。
+- DLR QCI 的 QSea II 公開頁也描述 eleQtron 提供 MAGIC quantum processor hardware：<https://qci.dlr.de/en/qsea-ii/>。
+- 本 repo 只據此選擇 `microwave_nearfield` modality 與 MAGIC reference profile；沒有使用、推測或聲稱相容任何 eleQtron 私有 protocol、firmware、校正資料或硬體介面。
+
+## 2026-08-06 — ARTIQ-like ergonomics，不是 ARTIQ compatibility layer
+
+- 保留可比較的概念：declarative device database、aliases、`get_device()`、`setattr_device()`、`build → prepare → run → analyze`、lifecycle events、headless service 與 GUI。
+- 不保留 ARTIQ runtime、kernel language、RTIO compiler、scheduler wire protocol、dataset database、device drivers 或 binary compatibility。
+- `src/tisl` 與新測試的接受條件是零 ARTIQ/DAX import。這是 clean-room design，不是 fork、wrapper 或 drop-in replacement。
+- 對標依據是公開 ARTIQ manual 的 environment/device database 與 experiment API：<https://m-labs.hk/artiq/manual/environment.html>、<https://m-labs.hk/artiq/manual/core_language_reference.html>。
+
+## 2026-08-06 — Device database 是 strict JSON SSOT
+
+- 唯一 bundled reference database 是 package resource `src/tisl/device_db/magic-reference.json`。
+- JSON 只含資料；禁止 `eval`、`exec`、module/class import path resolution。
+- Core loader fail-closed 驗證 schema version、unknown fields、types、duplicates、aliases 與 JSON safety。
+- Composition root 必須以 Python mapping 明示注入 driver factories。JSON 中的 driver id 只是 opaque key。
+- Service、CLI、examples 都讀同一 resource；不得再維護第二份 programmatic `DeviceSpec` 清單。
+
+## 2026-08-06 — stdlib API、optional PyQt 與零核心 runtime dependencies
+
+- HTTP/SSE 使用標準函式庫；API 路由由 `service.api.ROUTES` 單一表驅動。Service 不 mount browser frontend，也不 import Qt。
+- 操作介面是 optional PyQt6 desktop，只能透過版本化 `/api/v1` 存取 backend；headless runtime 仍維持零第三方 dependency。
+- 優點：clone 後可直接執行、供應鏈面小、離線環境一致。
+- 取捨：沒有 framework middleware、OpenAPI generator、authentication/session layer 或 production-grade async server。
+- 因此 bundled service 預設只適合 localhost/reference use；真實 lab write path 必須另加 authentication、authorization、TLS、audit 與 hardware interlock。
+
+## 2026-08-06 — Device 是 resource，method 才是 automation block
+
+- 每個 `DeviceSpec` 是需要鎖住的 resource；每個 allowlisted method 自動映射成 `device:<device>.<method>` block。這避免把有狀態的 instrument instance 誤當成可任意複製的 workflow node。
+- `tisl.automation-profile/v1` 是純 JSON composition：typed parameters、ordered prepare/run/finalize steps、optional compensation。外部 profile 用 `TISL_AUTOMATION_PROFILE_DIR` 加入；禁止覆寫 bundled id，符合 Open/Closed Principle 並維持 plan identity。
+- Compile 必須在 driver factory 建立前完成 alias canonicalization、method allowlist、scalar bounds 與 bounded JSON schema validation。Plan hash涵蓋完整 action/compensation，execution 一次鎖住所有 resources；failure 在鎖內逆序補償。
+- Execute request 必須帶 compile 回傳的 exact `plan_sha256`；profile 或 parameter 改變即拒絕。每個 action timeout 上限 300 秒、整份 plan return budget 上限 1800 秒；同步 driver 無法被 Python 安全終止，逾時後只能回報 `indeterminate`、保留 lock 並 quarantine 共用 resource group，不得聲稱補償成功。
+- Raw HTTP device call 只允許 simulated transport；physical/local/remote transport 必須另接經授權、interlocked executor。`allow_physical` 是 composition-root capability，不可由 HTTP payload 指定。
+
+## 2026-08-06 — Dense readout 與 GUI terminal 的有界邊界
+
+- Reference lanes 的 joint outcome 是 dense `2**n` tuple，因此 `RunConfig` 在 worker 建立前硬性限制最多 12 qubits；這是記憶體安全界線，不是物理能力宣稱。
+- Pipeline 先完成 evidence 再由 `RunManager` 發布 terminal-outcome lifecycle；SSE terminal 因此保證對應的 `GET /runs/{id}` 已是 `done: true`，避免 GUI 把尚未完成的 evidence 誤標為 Done。
+- Scan workspace 將 input、run monitor 與 LivePoint 合併在 `Input / Run / LivePoint`：外層 QSplitter 左側是整合 Experiment template 與 Registered device profile 的 Experiment Setup，中間是可垂直調整的剩餘 inputs/run，右側是 LivePoint。Setup 與 LivePoint 都可收合、拖曳縮放並持久化尺寸。LivePoint 三個視圖只讀 typed per-qubit marginals，不從 aggregate curve 猜 qubit readout。
+
+## 2026-08-06 — AutoCalibration preview 與真實 writeback 分權
+
+- Recipe/DAG 可以在 synthetic lane 上測試 candidate extraction、fit-quality gate、TTL、upstream hash propagation 與 recalibration ordering。
+- Calibration baseline writeback 是較高權限：只接受 server-side `TrustedEvidence` capability object且資料來源必須是真實量測。Client JSON 不能把自己升級成 `real`。
+- Bundled service 沒有 trusted-real provider，因此公開 API 的 preview 可用、commit 固定 fail-closed。這不是未處理的例外，而是避免 synthetic calibration 污染 baseline 的安全邊界。
+
+## 2026-08-06 — Optimization 與 simulation 的證據邊界
+
+- `compile_optimize_simulate()` 使用 deterministic passes，逐 pass 以 ideal statevector fidelity 拒絕語意退化。
+- Ideal simulation 不包含 decoherence、crosstalk、calibration drift、readout discrimination、electrical timing 或 hardware fidelity。
+- MAGIC profile 和 reference devices 都是 simulated reference，且明示 `vendor_certified: false`。
+- 軟體結果不得提升為 physical/electrical claim；證據等級仍由既有 `EvidenceBundle` 規則控制。
+
+## 2026-08-07 — GUI workspace 與 compiler representations 分層
+
+- Automation 與 AutoCal 是頂層 workspace；它們沿用同一個 API-backed controller lifecycle，但不再藏在 Quantum Fullstack 的內部分頁。
+- 四個 operator workspace 的第一個子分頁都由 inputs 開始。Scan 使用整合的 `Input / Run / LivePoint`，Evidence 獨立；Automation 與 AutoCal 的第一頁是 `Input Parameters`；Quantum Fullstack 的第一頁是包含 QASM 與 profile controls 的 `Input Parameters`。
+- Quantum Fullstack 預設落在 `Input Parameters`；QASM 與 device profile session overrides 都在此管理。API catalog bootstrap 完成後會自動 compile 預設 QASM，QASM 或 profile 改變後以 400 ms single-shot debounce 再 compile。手動 `Compile now` 保留，且自動與手動路徑共用相同的 fingerprint/request-id stale-response 防護。
+- Fullstack 的 `Input Parameters` 是結構化 session-override workspace：identity/routing/notes 唯讀，globals、channel numeric controls、per-qubit calibration 與 QASM 可編輯。它不提供虛假的 Save；registered baseline 不變，Reset 可回復。修改後同一份完整 profile snapshot 與 hash 會供 Fullstack compile/program/control、Scan sequence compile 與 run 使用，並使所有舊 preview/plan 失效。
+- Scan 的 Profile pane 只顯示 effective profile 的結構化摘要，不再把 registry JSON 當 UI。Profile detail 由既有 versioned API 讀取；session override 不會被提升為 trusted calibration writeback。
+- Circuit compile response 明示 `abstract_circuit`、`primitive_circuit`、pulse schedule 三層。這是本 repository 的公開 contract；實作與測試只引用本 repository 內可重現的來源，沒有依賴私有程式碼。
+- Abstract/Primitive 頁面以 bounded static SVG 畫 qubit wires、control/target、native rotation、XXPhase 與 measurement；禁止 script、external resource 與 `foreignObject`。SVG 可縮放，operation table 保留作可存取、可稽核的精確 read-back。
+- Control optimizer registry 擁有 `scan_bindings` contract。Optimizer 決定結果欄位對應哪個 registered sequence block parameter、是 axis 還是 setpoint，以及建議 sweep range；GUI 不用名稱相似度猜 mapping。
+- Compile 與 control-optimization request 都綁定 canonical input fingerprint 與 monotonic request id；QASM、profile、optimizer 或 parameter 改變後，晚到的 response 不得覆蓋新狀態。Optimization response 還必須匹配 registry profile hash。
+- 套用 optimization 會在 Scan 邊界再次驗 profile id/hash，再原子更新 sequence setpoints、替換 Scan axes 並使舊 compile plan 失效。Rabi 的 duration 是 axis、amplitude 是 setpoint；MS 只把 duration 作 axis。Segmented MS phases 仍不冒充單一 scalar gate parameter。
+
+## 2026-08-07 — Structured contract UI 與單一 presentation source
+
+- 一般 operator workflow 不顯示 raw JSON。唯一允許的文字 DSL 是 QASM；Scan block parameters、Device arguments 與 nested AWG segments 都由 server-owned schema 產生 typed controls 或 record table。
+- `src/tisl/gui/structured_views.py` 是唯一 presentation primitive source，負責 Summary、record table、tree、limitations/list、event timeline 與 schema form。各 workspace 只負責 request identity、state wiring 與 domain layout，不複製 defaults、bounds、required 或 nested schema。
+- API payload/contract 仍是唯一資料來源；`StructuredContractView` 保存完整 detached payload，再投影所有已知與未知欄位。畫面不靠 rendered strings 重建 request，也不維護第二份不完整 schema。
+- Automation 將 Profile、Compiled Plan、Execution Trace 保存為三份同頁 snapshot；AutoCal 將 Dependency Graph 與 Candidate Preview 並存。後續 response 不得覆蓋建立它所需的上下文。
+- Evidence 缺失或缺必要欄位時 fail closed 顯示 contract violation，不得拿一般 run info 冒充 evidence。Live events 使用 table-backed timeline；canonical event export 僅供測試/匯出，不是 primary UI。
+
+## 2026-08-07 — Global START 與 EMERGENCY STOP
+
+- PyQt header 提供全域 `START` 與 `EMERGENCY STOP`，操作模型對齊 ARTIQ dashboard 的 submit/schedule/request-termination lifecycle；不 import ARTIQ，也不聲稱 binary、gateware 或 protocol 相容。
+- `START` 只提交目前 Scan 的 API-owned request，並服從既有 compile freshness 與 submission lock。它會切回 Scan workspace，不能繞過 disabled Run scan。
+- `EMERGENCY STOP` 對 active run 請求 terminate；若 submission 尚未取得 run id，先鎖住 START，等 run id 回來立即 terminate。終止在 point boundary 發生並保留 partial evidence。
+- 這是 software termination，不是實體 interlock、斷電、RF inhibit 或 hardware safe-state 保證；GUI tooltip 與狀態列必須明示此邊界。
+
+## 2026-08-08 — Versioned Plugin Platform 與不相容 runtime 隔離
+
+- 新 execution backend 以 `tisl.execution_adapters` Python entry point 發布 `PluginDescriptor v1`；registry 以單一鎖定 snapshot 原子 discovery。重複 ID、載入錯誤或 malformed descriptor 使整次 refresh fail closed，不保留半套 catalog。
+- descriptor 是 GUI 與 server 的共同 schema SSOT。PyQt 只負責提早提示；server 一律 canonicalize、套用 default、檢查 type/bound/step/encoded size，並在 adapter 建構前執行 global 與 per-plugin work/concurrency admission。
+- catalog 只含 bounded JSON-safe data，不含 factory。runtime evidence 保存 plugin implementation version 與 descriptor+source `identity_sha256`；hardware PREPARE/START 將 identity 視為 approval boundary，變更即要求重新 prepare。
+- 已審核的客製 Python 走 `SubprocessScriptAdapter`：argv/cwd/env 由 server 固定、`shell=False`、bounded JSONL、process-group cleanup、silent cancel、side-effect-sensitive no pre-point retry。這是 trusted code boundary，不是 OS sandbox，也不提供任意 code upload。
+- ARTIQ／vendor dependency 走獨立部署的 `RemoteBridgeAdapter`。TISL client 不 import ARTIQ/DAX/vendor runtime；gateway 擁有 allowlist、scheduler/device admission、credential、TLS、interlock 與 physical acceptance。client integration success 不提升成 ARTIQ compiler、RTIO、gateware 或 physical-ion evidence。
+- 現有 dense result 仍受 12-qubit admission boundary；更多 qubits 必須先採 sparse/marginal/chunked artifact 與 streaming analysis，不得只提高 `2**n` 常數。

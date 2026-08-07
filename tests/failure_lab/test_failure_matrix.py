@@ -79,7 +79,7 @@ def test_all_dark_still_emits_the_point_before_failing():
     )
     p.run(cfg())
     assert points, "全暗的那個點本身是證據，不該被丟掉"
-    assert points[-1].counts == (0, 20)
+    assert points[-1].counts == (20, 0)
 
 
 def test_fake_hardware_can_never_claim_electrical_verification():

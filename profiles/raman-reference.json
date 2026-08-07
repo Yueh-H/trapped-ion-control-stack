@@ -1,0 +1,89 @@
+{
+  "_generated_by": "tools/render_profiles.py — DO NOT EDIT BY HAND; copy it to make your own",
+  "device_id": "raman-reference",
+  "modality": "raman_laser",
+  "addressing": "spatial",
+  "laser_free_scope": "none",
+  "channels": [
+    {
+      "name": "precooling",
+      "role": "cooling",
+      "carrier_hz": 0.0,
+      "max_amplitude": 1.0,
+      "device": "ttl_cooling"
+    },
+    {
+      "name": "doppler_cooling",
+      "role": "cooling",
+      "carrier_hz": 0.0,
+      "max_amplitude": 1.0,
+      "device": "ttl_cooling"
+    },
+    {
+      "name": "initialization",
+      "role": "preparation",
+      "carrier_hz": 0.0,
+      "max_amplitude": 1.0,
+      "device": "dds_raman"
+    },
+    {
+      "name": "raman_global",
+      "role": "drive",
+      "carrier_hz": 200000000.0,
+      "max_amplitude": 1.0,
+      "device": "dds_raman"
+    },
+    {
+      "name": "raman_ind_0",
+      "role": "drive",
+      "carrier_hz": 200000000.0,
+      "max_amplitude": 1.0,
+      "device": ""
+    },
+    {
+      "name": "raman_ind_1",
+      "role": "drive",
+      "carrier_hz": 200000000.0,
+      "max_amplitude": 1.0,
+      "device": ""
+    },
+    {
+      "name": "detection",
+      "role": "readout",
+      "carrier_hz": 0.0,
+      "max_amplitude": 1.0,
+      "device": "pmt0_counter"
+    }
+  ],
+  "qubits": [
+    {
+      "qubit": 0,
+      "values": {
+        "aod_x_mhz": 200.0,
+        "aod_y_mhz": 200.0,
+        "drive_amplitude": 0.4,
+        "t_pi_us": 4.2
+      }
+    },
+    {
+      "qubit": 1,
+      "values": {
+        "aod_x_mhz": 201.5,
+        "aod_y_mhz": 200.0,
+        "drive_amplitude": 0.4,
+        "t_pi_us": 4.2
+      }
+    }
+  ],
+  "globals": {
+    "cool_us": 200.0,
+    "detect_us": 400.0,
+    "lamb_dicke_eta": 0.1,
+    "motional_mode_khz": 1000.0,
+    "ms_detuning_khz": 5.0,
+    "xx_gate_us": 200.0
+  },
+  "notes": [
+    "reference profile of typical magnitude; no value here was measured by this platform"
+  ]
+}

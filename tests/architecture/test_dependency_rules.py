@@ -109,7 +109,8 @@ def test_a5_no_hardcoded_hosts_or_addresses():
     ipv4 = re.compile(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b")
     allowed = {"127.0.0.1", "0.0.0.0"}
     root = Path(__file__).resolve().parents[2]
-    targets = [p for p in root.rglob("*.py") if ".git" not in p.parts and "build" not in p.parts]
+    excluded = {".git", ".venv", "build", "site-packages"}
+    targets = [p for p in root.rglob("*.py") if excluded.isdisjoint(p.parts)]
     targets += [p for p in (root / "src").rglob("*.html")]
     for path in targets:
         for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):

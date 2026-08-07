@@ -101,6 +101,105 @@ def fit_linear(xs: list[float], ys: list[float]) -> dict[str, float]:
     return {"slope": slope, "intercept": intercept, "r_squared": _r_squared(ys, model)}
 
 
+def fit_ramsey(xs: list[float], ys: list[float]) -> dict[str, float]:
+    """Fit ``offset + a·cos(2πfx) + b·sin(2πfx)`` by frequency grid search."""
+    if len(xs) < 5:
+        raise ValueError("ramsey fit needs at least 5 points")
+    ordered = sorted(set(xs))
+    span = ordered[-1] - ordered[0]
+    if span <= 0.0:
+        raise ValueError("ramsey fit needs a non-degenerate x range")
+    spacings = [right - left for left, right in zip(ordered, ordered[1:])]
+    min_spacing = min(spacing for spacing in spacings if spacing > 0.0)
+    lo = 0.25 / span
+    hi = min(0.5 / min_spacing, 8.0 / span)
+    best: tuple[float, float, float, float, float] | None = None
+    for index in range(601):
+        frequency = lo + (hi - lo) * index / 600
+        cosine = [math.cos(2.0 * math.pi * frequency * x) for x in xs]
+        sine = [math.sin(2.0 * math.pi * frequency * x) for x in xs]
+        a, b, offset = _sinusoid_least_squares(cosine, sine, ys)
+        model = [
+            offset + a * cos_value + b * sin_value
+            for cos_value, sin_value in zip(cosine, sine, strict=True)
+        ]
+        r2 = _r_squared(ys, model)
+        if best is None or r2 > best[0]:
+            best = (r2, frequency, a, b, offset)
+    assert best is not None
+    r2, frequency, a, b, offset = best
+    return {
+        "frequency": frequency,
+        "period": 1.0 / frequency,
+        "amplitude": math.hypot(a, b),
+        "phase_rad": math.atan2(b, a),
+        "offset": offset,
+        "r_squared": r2,
+    }
+
+
+def fit_lorentzian(xs: list[float], ys: list[float]) -> dict[str, float]:
+    """Fit ``offset + amplitude/(1 + ((x-center)/half_width)^2)``."""
+    if len(xs) < 5:
+        raise ValueError("lorentzian fit needs at least 5 points")
+    left, right = min(xs), max(xs)
+    span = right - left
+    if span <= 0.0:
+        raise ValueError("lorentzian fit needs a non-degenerate x range")
+    unique = sorted(set(xs))
+    min_spacing = min(
+        (b - a for a, b in zip(unique, unique[1:]) if b > a),
+        default=span / 10.0,
+    )
+    width_lo = max(min_spacing * 0.35, span / 400.0)
+    width_hi = span
+    best: tuple[float, float, float, float, float] | None = None
+    for center_index in range(121):
+        center = left + span * center_index / 120
+        for width_index in range(101):
+            fraction = width_index / 100
+            half_width = width_lo * (width_hi / width_lo) ** fraction
+            basis = [1.0 / (1.0 + ((x - center) / half_width) ** 2) for x in xs]
+            amplitude, offset = _linear_least_squares(basis, ys)
+            model = [offset + amplitude * value for value in basis]
+            r2 = _r_squared(ys, model)
+            if best is None or r2 > best[0]:
+                best = (r2, center, half_width, amplitude, offset)
+    assert best is not None
+    r2, center, half_width, amplitude, offset = best
+    return {
+        "center": center,
+        "half_width": half_width,
+        "fwhm": 2.0 * half_width,
+        "amplitude": amplitude,
+        "offset": offset,
+        "r_squared": r2,
+    }
+
+
+def _sinusoid_least_squares(
+    cosine: list[float], sine: list[float], ys: list[float],
+) -> tuple[float, float, float]:
+    mean_c = sum(cosine) / len(cosine)
+    mean_s = sum(sine) / len(sine)
+    mean_y = sum(ys) / len(ys)
+    centered_c = [value - mean_c for value in cosine]
+    centered_s = [value - mean_s for value in sine]
+    centered_y = [value - mean_y for value in ys]
+    cc = sum(value * value for value in centered_c)
+    ss = sum(value * value for value in centered_s)
+    cs = sum(a * b for a, b in zip(centered_c, centered_s, strict=True))
+    cy = sum(a * b for a, b in zip(centered_c, centered_y, strict=True))
+    sy = sum(a * b for a, b in zip(centered_s, centered_y, strict=True))
+    determinant = cc * ss - cs * cs
+    if abs(determinant) < 1e-15:
+        return 0.0, 0.0, mean_y
+    a = (cy * ss - sy * cs) / determinant
+    b = (sy * cc - cy * cs) / determinant
+    offset = mean_y - a * mean_c - b * mean_s
+    return a, b, offset
+
+
 def _linear_least_squares(xs: list[float], ys: list[float]) -> tuple[float, float]:
     n = len(xs)
     sx = sum(xs)
@@ -117,4 +216,6 @@ def _linear_least_squares(xs: list[float], ys: list[float]) -> tuple[float, floa
 
 register("rabi", fit_rabi)
 register("exponential_decay", fit_exponential_decay)
+register("lorentzian", fit_lorentzian)
+register("ramsey", fit_ramsey)
 register("linear", fit_linear)

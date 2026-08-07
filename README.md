@@ -17,6 +17,9 @@
 `EvidenceBundle` 的 `claim_level` 與 `does_not_prove` 都是必填，缺一在建構時就拋例外。
 沒有「之後再補」的路徑。這條規則由 `tests/architecture/test_dependency_rules.py::test_a6_*` 強制。
 
+完整架構、clean-room ARTIQ-like compatibility、device-db schema、擴充指南、安全邊界與已知限制：
+**[Control Stack Guide](docs/CONTROL_STACK.html)**。
+
 ## 三個指令跑起來
 
 ```bash
@@ -25,30 +28,64 @@ python demos/d01_live_point/run.py      # live point + 四種故障注入
 python demos/d02_software_sim/run.py    # 確定性、可重播、拒絕污染校正基準
 ```
 
-執行期**零第三方相依**（HTTP/SSE 用標準函式庫實作）。
-這讓上面那句「三個指令」是可驗證的事實，也讓測試不會因為缺套件而被靜默跳過。
+**核心與 demos 的執行期零第三方相依**（HTTP/SSE 用標準函式庫實作）。
+這讓上面那句「三個指令」是可驗證的事實。
+
+`artiq_sim`、`artiq_program` 與 D13/D14 的舊名稱為 migration compatibility 保留；
+它們現在是獨立實作的 **clean-room ARTIQ-like compatibility lanes**，只對齊公開的
+experiment/device API shape 與遷移工作流，不 import ARTIQ/DAX，也不宣稱 binary、
+compiler、gateware 或任何 vendor-private protocol compatibility。
+
+```bash
+python demos/d13_artiq_daxsim/run.py        # clean-room API-shape compatibility lane
+python demos/d14_laser_free_compiler/run.py # Raman vs MAGIC-inspired reference compiler
+```
+
+兩支 demo 都在 vanilla Python 上執行 deterministic synthetic reference runtime；
+輸出只能支持 `software_simulated`，不是 ARTIQ compiler 或硬體驗證。
 
 ## 目前的規模（全部由 `tools/render_ssot.py` 實際量出）
 
 | 項目 | 數量 | 怎麼量的 |
 |---|---|---|
-| 執行 lane | 2 | `len(registry.all_descriptors())` |
-| HTTP 路由（**自己寫的**） | 9 | `tisl.service.ROUTE_COUNT`，由測試斷言 |
+| 執行 lane | 4 | `len(registry.all_descriptors())` |
+| 閘的物理機制（modality） | 2 | `len(compiler.modality_ids())` |
+| 內建裝置設定檔 | 2 | `len(profile_store.builtin())` |
+| HTTP 路由（**自己寫的**） | 34 | `len(service.ROUTES)`——其中 34 個是 API |
 | 故障目錄 | 9 | `len(FAILURE_CATALOG)` |
-| 擬合模型 | 3 | `len(analysis.names())` |
+| 擬合模型 | 5 | `len(analysis.names())` |
 | 證據等級 | 8 | `len(ClaimLevel)` |
-| 測試函式 | 113 | `grep -c '^def test_' tests/` |
-| 測試案例（參數化展開後） | 149 | `pytest --collect-only -q` |
-| 盤點的能力 | 50 | `capabilities.yaml` |
-| 規劃的 demo | 12 | `demos.yaml` |
+| 測試函式 | 558 | `grep -c '^def test_' tests/` |
+| 測試案例（參數化展開後） | 636 | `pytest --collect-only -q` |
+| 盤點的能力 | 61 | `capabilities.yaml` |
+| 規劃的 demo | 14 | `demos.yaml` |
 | 非功能性需求 | 20 | `quality_attributes.yaml` |
 
-兩行值得說明：
+三行值得說明：
 
 * **HTTP 路由**只算自己寫的 handler，框架自動產生的文件頁不計入。
   把它們算成自己實作的 API 是很常見的灌水，而且差額通常剛好讓數字看起來更好。
+  這個數字現在是 `len(ROUTES)` 量出來的；在此之前它是一個手寫的常數，
+  由一個斷言「常數等於同一個常數」的測試「保護」著——那證明不了伺服器真的有幾個路由。
 * **測試函式 vs 測試案例**是兩件事：前者是寫了幾個測試，後者是參數化展開後實際跑幾次。
   只報後者會讓工作量看起來比較大。兩個都報，讀者自己判斷。
+* **內建設定檔**是參考值，不是任何機器的校正值。要接自己的機器，
+  複製 `profiles/*.json` 改成自己的，並設 `TISL_PROFILE_DIR`。
+
+## 前後端分離
+
+```
+GET /api/v1          ← API 自我描述，與路由器讀同一張表
+src/tisl/service/api.py  ← 契約（一張表：路由器 + 文件 + 計數）
+src/tisl/gui/            ← optional PyQt6 desktop，只透過 /api/v1 說話
+```
+
+後端是純 HTTP/SSE API，不掛載 HTML/CSS/JS，也不 import Qt。PyQt6 前端只有
+`gui/api_client.py` 可以開網路連線；screens 不能繞過它。架構測試會在封鎖 PyQt import
+的情況下實際建立 API server，並以 offscreen Qt 啟動 Scan 與 Quantum Fullstack 兩個 workspace。
+安裝 PyQt dependency：`python -m pip install -e '.[gui]'`。之後在 repo 根目錄只需執行
+`./start_pyqt.sh`；腳本固定使用 repo 自己的 `.venv`，不會混用目前啟用的 conda env。
+第一次會自動建立 `.venv` 並安裝 PyQt6；已有 API 就沿用，否則一併啟動。
 
 ## 證據等級
 
@@ -85,6 +122,8 @@ python demos/d02_software_sim/run.py    # 確定性、可重播、拒絕污染�
 | D10 | Traceable Evidence — 任一結果都能追回源頭 | traceability, reproducibility, fail_closed, observability | planned |
 | D11 | Maintainability — schema 演進的影響面 | maintainability, extensibility, correctness, documentation_quality | planned |
 | D12 | Background Automation Agent | automation, safety, security, operability | planned |
+| D13 | Clean-room ARTIQ-like compatibility lane — deterministic reference execution | correctness, testability, fail_closed, reproducibility | ✅ shipped |
+| D14 | Laser-Free Compiler — 同一個電路，兩種物理機制 | extensibility, correctness, fail_closed, documentation_quality | ✅ shipped |
 
 ## 非功能性能力
 
@@ -121,7 +160,7 @@ python demos/d02_software_sim/run.py    # 確定性、可重播、拒絕污染�
 | [EVIDENCE_MODEL.md](docs/EVIDENCE_MODEL.md) | 證據等級與十環節溯源鏈 |
 | [ARCHITECTURE_OPTIONS.md](docs/ARCHITECTURE_OPTIONS.md) | 三個架構方案與選型理由 |
 | [REPOSITORY_BLUEPRINT.md](docs/REPOSITORY_BLUEPRINT.md) | 模組責任與依賴邊界 |
-| [DEMO_CATALOG.md](docs/DEMO_CATALOG.md) | 12 個 demo 的完整規格 |
+| [DEMO_CATALOG.md](docs/DEMO_CATALOG.md) | 14 個 demo 的完整規格 |
 | [QUALITY_ATTRIBUTES.md](docs/QUALITY_ATTRIBUTES.md) | 20 項非功能性能力 |
 | [PUBLICATION_BOUNDARY.md](docs/PUBLICATION_BOUNDARY.md) | 可以說什麼、不可以說什麼 |
 | [TEAM_BUILDING_PLAYBOOK.md](docs/TEAM_BUILDING_PLAYBOOK.md) | 模組所有權、DoD、貢獻流程 |

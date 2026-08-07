@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
@@ -63,6 +64,95 @@ def cmd_devices(_args: argparse.Namespace) -> int:
     for bid, d in sorted(registry.all_descriptors().items()):
         cap = d.capability
         print(f"{bid:<16} max_claim={cap.max_claim_level.value:<20} synthetic={str(cap.synthetic):<5} {d.summary}")
+    return 0
+
+
+def _device_database(args: argparse.Namespace):
+    from .core import DeviceDatabaseError, load_device_database
+
+    try:
+        text = args.path.read_text(encoding="utf-8")
+        return load_device_database(text)
+    except (OSError, DeviceDatabaseError) as exc:
+        print(
+            json.dumps(
+                {"valid": False, "path": str(args.path), "error": str(exc)},
+                ensure_ascii=False,
+                sort_keys=True,
+            ),
+            file=sys.stderr,
+        )
+        return None
+
+
+def _print_json(payload: object) -> None:
+    print(json.dumps(payload, ensure_ascii=False, allow_nan=False, indent=2, sort_keys=True))
+
+
+def cmd_device_db_validate(args: argparse.Namespace) -> int:
+    database = _device_database(args)
+    if database is None:
+        return 2
+    _print_json(
+        {
+            "valid": True,
+            "path": str(args.path),
+            "schema_version": database.schema_version,
+            "profile": database.profile,
+            "device_count": len(database.device_specs()),
+            "alias_count": len(database.aliases),
+        }
+    )
+    return 0
+
+
+def cmd_device_db_list(args: argparse.Namespace) -> int:
+    database = _device_database(args)
+    if database is None:
+        return 2
+    _print_json(database.to_dict())
+    return 0
+
+
+def cmd_device_db_describe(args: argparse.Namespace) -> int:
+    from .core import DeviceDatabaseError
+
+    database = _device_database(args)
+    if database is None:
+        return 2
+    try:
+        payload = database.describe(args.name)
+    except DeviceDatabaseError as exc:
+        print(json.dumps({"error": str(exc)}, ensure_ascii=False, sort_keys=True), file=sys.stderr)
+        return 2
+    _print_json(payload)
+    return 0
+
+
+def cmd_profiles(args: argparse.Namespace) -> int:
+    """列出裝置設定檔。與 ``GET /api/v1/profiles`` 讀同一個 store——
+
+    CLI 與 HTTP 看到不同的 profile 清單，會是一個非常難查的問題。
+    """
+    from .compiler import profile_store
+
+    try:
+        profiles = profile_store.available()
+    except profile_store.ProfileStoreError as exc:
+        print(f"error: {exc}")
+        return 2
+
+    for device_id, profile in sorted(profiles.items()):
+        origin = "builtin" if device_id in profile_store.builtin() else "file"
+        print(f"{device_id:<20} {profile.modality:<22} {profile.addressing:<9} "
+              f"laser_free={profile.laser_free_scope:<6} [{origin}] "
+              f"sha256={profile_store.sha256(profile)[:12]}")
+        if args.verbose:
+            for note in profile.notes:
+                print(f"    · {note}")
+    if not os.environ.get(profile_store.PROFILE_DIR_ENV):
+        print(f"\n（只有內建參考值。設 {profile_store.PROFILE_DIR_ENV} 指向你自己的 "
+              f"profile 目錄；profiles/*.json 是可以複製的範本。）")
     return 0
 
 
@@ -147,11 +237,57 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_gui(args: argparse.Namespace) -> int:
+    """Launch the optional PyQt6 client without importing Qt in headless commands."""
+    try:
+        from .gui.app import run_gui
+    except ModuleNotFoundError as exc:
+        if exc.name and exc.name.startswith("PyQt6"):
+            print(
+                "PyQt6 is not installed. Install the desktop extra with: "
+                "python -m pip install -e '.[gui]'",
+                file=sys.stderr,
+            )
+            return 2
+        raise
+    api_url = args.api_url or f"http://{args.host}:{args.port}"
+    try:
+        return run_gui(
+            api_url=api_url,
+            start_server=args.start_server,
+            server_host=args.host,
+            server_port=args.port,
+        )
+    except OSError as exc:
+        print(f"cannot start desktop API server: {exc}", file=sys.stderr)
+        return 2
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="tisl", description=__doc__)
     sub = p.add_subparsers(dest="command", required=True)
 
     sub.add_parser("devices", help="list execution lanes and their claim-level ceilings").set_defaults(fn=cmd_devices)
+
+    from importlib.resources import files
+
+    default_device_db = files("tisl.device_db").joinpath("magic-reference.json")
+    device_db = sub.add_parser("device-db", help="validate and inspect a declarative device database")
+    device_db_sub = device_db.add_subparsers(dest="device_db_command", required=True)
+    device_db_validate = device_db_sub.add_parser("validate", help="validate schema and aliases")
+    device_db_validate.add_argument("--path", type=Path, default=default_device_db)
+    device_db_validate.set_defaults(fn=cmd_device_db_validate)
+    device_db_list = device_db_sub.add_parser("list", help="list the normalized database as JSON")
+    device_db_list.add_argument("--path", type=Path, default=default_device_db)
+    device_db_list.set_defaults(fn=cmd_device_db_list)
+    device_db_describe = device_db_sub.add_parser("describe", help="describe one device or alias")
+    device_db_describe.add_argument("name")
+    device_db_describe.add_argument("--path", type=Path, default=default_device_db)
+    device_db_describe.set_defaults(fn=cmd_device_db_describe)
+
+    pf = sub.add_parser("profiles", help="list device profiles (built-in plus TISL_PROFILE_DIR)")
+    pf.add_argument("-v", "--verbose", action="store_true", help="also print each profile's notes")
+    pf.set_defaults(fn=cmd_profiles)
 
     run = sub.add_parser("run", help="run a scan on a lane")
     run.add_argument("--profile", default="rabi_time_scan")
@@ -182,6 +318,17 @@ def build_parser() -> argparse.ArgumentParser:
     sv.add_argument("--host", default="127.0.0.1")
     sv.add_argument("--port", type=int, default=8420)
     sv.set_defaults(fn=cmd_serve)
+
+    gui = sub.add_parser("gui", help="launch the PyQt6 desktop control studio")
+    gui.add_argument("--api-url", default=None,
+                     help="existing backend base URL (default: http://HOST:PORT)")
+    gui.add_argument("--start-server", action="store_true",
+                     help="also start an in-process local API server")
+    gui.add_argument("--host", default="127.0.0.1",
+                     help="host used by --start-server and the default API URL")
+    gui.add_argument("--port", type=int, default=8420,
+                     help="port used by --start-server and the default API URL")
+    gui.set_defaults(fn=cmd_gui)
 
     return p
 

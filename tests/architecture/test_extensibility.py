@@ -54,9 +54,14 @@ NEW_ADAPTER = textwrap.dedent(
 def temporary_adapter():
     path = ADAPTERS / "demo_awg.py"
     assert not path.exists(), "demo_awg.py should not be committed"
+    before = subprocess.run(
+        ["git", "status", "--porcelain", "--", "src/tisl"],
+        cwd=ROOT, capture_output=True, text=True, check=True,
+    ).stdout.splitlines()
+    modified_before = tuple(line for line in before if not line.startswith("??"))
     path.write_text(NEW_ADAPTER, encoding="utf-8")
     try:
-        yield path
+        yield path, modified_before
     finally:
         path.unlink(missing_ok=True)
         shutil.rmtree(ADAPTERS / "__pycache__", ignore_errors=True)
@@ -69,7 +74,11 @@ def test_adding_a_lane_modifies_zero_existing_files(temporary_adapter):
         cwd=ROOT, capture_output=True, text=True, check=True,
     ).stdout.splitlines()
     modified = [line for line in out if not line.startswith("??")]
-    assert modified == [], f"adding an adapter modified existing files: {modified}"
+    _path, modified_before = temporary_adapter
+    assert tuple(modified) == modified_before, (
+        "adding an adapter changed existing files beyond the pre-test worktree: "
+        f"before={list(modified_before)}, after={modified}"
+    )
 
 
 def test_the_new_lane_is_discovered_without_touching_the_registry(temporary_adapter):
