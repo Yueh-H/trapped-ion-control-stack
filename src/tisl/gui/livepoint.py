@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from ..analysis import computational_basis_parity, computational_basis_populations
 from .widgets import CurveChart, HistogramChart, safe_integer_text
 
 
@@ -109,8 +110,8 @@ class _LivePointState:
         if joint is not None:
             qubits, counts, shots = joint
             qubit_label = ",".join(str(qubit) for qubit in qubits)
-            parity = 0.0
-            for outcome, count in enumerate(counts):
+            populations = computational_basis_populations(counts, shots=shots)
+            for outcome, population in enumerate(populations):
                 # counts bit k belongs to readout_qubits[k] (LSB first).  The
                 # displayed state follows that declared qubit order so |10⟩ means
                 # the first declared readout qubit is bright and the second is dark.
@@ -118,11 +119,10 @@ class _LivePointState:
                     "1" if outcome & (1 << position) else "0"
                     for position in range(len(qubits))
                 )
-                population = count / shots
                 self._joint_populations.setdefault(
                     f"q[{qubit_label}] |{state}⟩", []
                 ).append((x, population))
-                parity += (-1.0 if outcome.bit_count() % 2 else 1.0) * population
+            parity = computational_basis_parity(counts, shots=shots)
             self._parities.setdefault(f"q[{qubit_label}]", []).append((x, parity))
         return self.snapshot()
 

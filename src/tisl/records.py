@@ -6,8 +6,9 @@
 
 from __future__ import annotations
 
+import copy
 import json
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -115,6 +116,56 @@ STATUS_NA = "n/a"
 STATUS_MISSING = "MISSING"
 
 
+@dataclass(frozen=True, slots=True)
+class RecordVerification:
+    """Fail-closed verification result for one persisted run record.
+
+    ``admitted`` is derived exclusively from ``reasons`` so consumers cannot
+    construct a contradictory result such as ``admitted=True`` with a bad hash.
+    """
+
+    missing_links: tuple[str, ...]
+    evidence_sha256_expected: str | None
+    evidence_sha256_actual: str | None
+    evidence_hash_match: bool
+    raw_artifact_status: str
+    raw_artifact_path: str | None
+    raw_sha256_expected: str | None
+    raw_sha256_actual: str | None
+    source_commit_expected: str | None
+    source_commit_actual: str | None
+    source_commit_match: bool | None
+    reasons: tuple[str, ...]
+
+    @property
+    def admitted(self) -> bool:
+        return not self.reasons
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "admitted": self.admitted,
+            "missing_links": list(self.missing_links),
+            "evidence": {
+                "expected_sha256": self.evidence_sha256_expected,
+                "actual_sha256": self.evidence_sha256_actual,
+                "match": self.evidence_hash_match,
+            },
+            "raw_artifact": {
+                "status": self.raw_artifact_status,
+                "path": self.raw_artifact_path,
+                "expected_sha256": self.raw_sha256_expected,
+                "actual_sha256": self.raw_sha256_actual,
+                "match": self.raw_artifact_status in {STATUS_OK, STATUS_NA},
+            },
+            "source_commit": {
+                "expected": self.source_commit_expected,
+                "actual": self.source_commit_actual,
+                "match": self.source_commit_match,
+            },
+            "reasons": list(self.reasons),
+        }
+
+
 def trace(payload: dict[str, Any]) -> list[dict[str, Any]]:
     ev = payload["evidence"]
     prov = ev["provenance"]
@@ -159,3 +210,138 @@ def trace(payload: dict[str, Any]) -> list[dict[str, Any]]:
 
 def missing_links(links: list[dict[str, Any]]) -> list[str]:
     return [x["link"] for x in links if x["status"] == STATUS_MISSING]
+
+
+def evidence_content_sha256(evidence: dict[str, Any]) -> str:
+    """Recompute the canonical content hash from persisted evidence JSON.
+
+    This mirrors :meth:`EvidenceBundle.content_sha256` without reconstructing a
+    typed bundle.  Identity/location fields are excluded, while artifact content
+    hashes remain covered.
+    """
+
+    payload = copy.deepcopy(evidence)
+    payload.pop("run_id", None)
+    provenance = payload.get("provenance")
+    if not isinstance(provenance, dict):
+        raise ValueError("evidence provenance must be an object")
+    provenance.pop("scheduler_rid", None)
+    artifacts = payload.get("artifacts") or []
+    if not isinstance(artifacts, list):
+        raise ValueError("evidence artifacts must be a list")
+    for artifact in artifacts:
+        if not isinstance(artifact, dict):
+            raise ValueError("each evidence artifact must be an object")
+        artifact.pop("path", None)
+    raw_data = payload.get("raw_data")
+    if raw_data is not None:
+        if not isinstance(raw_data, dict):
+            raise ValueError("evidence raw_data must be an object or null")
+        raw_data.pop("path", None)
+    return sha256_of(payload)
+
+
+def verify_record(
+    payload: dict[str, Any],
+    *,
+    artifact_root: Path,
+    expected_source_commit: str | None = None,
+) -> RecordVerification:
+    """Verify trace links, record hash, raw artifact, and deployment freshness.
+
+    The raw artifact path is resolved beneath ``artifact_root`` and path escape
+    is rejected.  ``expected_source_commit`` is supplied by the executing or
+    deployed side; a request body cannot self-approve its own deployment hash.
+    Every failed check contributes a reason and therefore makes ``admitted``
+    false.
+    """
+
+    reasons: list[str] = []
+    try:
+        missing = tuple(missing_links(trace(payload)))
+    except (KeyError, TypeError, ValueError) as exc:
+        missing = ("record_structure",)
+        reasons.append(f"record structure invalid: {exc}")
+    else:
+        reasons.extend(f"trace link missing: {link}" for link in missing)
+
+    expected_evidence = payload.get("evidence_sha256")
+    if not isinstance(expected_evidence, str) or not expected_evidence:
+        expected_evidence = None
+    evidence = payload.get("evidence")
+    actual_evidence: str | None = None
+    if isinstance(evidence, dict):
+        try:
+            actual_evidence = evidence_content_sha256(evidence)
+        except (TypeError, ValueError) as exc:
+            reasons.append(f"evidence content is invalid: {exc}")
+    else:
+        reasons.append("evidence object is missing")
+    evidence_match = (
+        expected_evidence is not None
+        and actual_evidence is not None
+        and expected_evidence == actual_evidence
+    )
+    if not evidence_match:
+        reasons.append("evidence content hash mismatch")
+
+    raw_status = STATUS_NA
+    raw_path_text: str | None = None
+    raw_expected: str | None = None
+    raw_actual: str | None = None
+    raw_ref = evidence.get("raw_data") if isinstance(evidence, dict) else None
+    if raw_ref is not None:
+        raw_status = STATUS_MISSING
+        if not isinstance(raw_ref, dict):
+            reasons.append("raw artifact reference is invalid")
+        else:
+            candidate_path = raw_ref.get("path")
+            candidate_hash = raw_ref.get("sha256")
+            raw_path_text = candidate_path if isinstance(candidate_path, str) else None
+            raw_expected = candidate_hash if isinstance(candidate_hash, str) else None
+            if not raw_path_text or not raw_expected:
+                reasons.append("raw artifact path or hash is missing")
+            else:
+                root = artifact_root.resolve()
+                raw_path = (root / raw_path_text).resolve()
+                if Path(raw_path_text).is_absolute() or not raw_path.is_relative_to(root):
+                    raw_status = "invalid_path"
+                    reasons.append("raw artifact path escapes artifact_root")
+                elif not raw_path.is_file():
+                    reasons.append("raw artifact file is missing")
+                else:
+                    try:
+                        raw_payload = json.loads(raw_path.read_text(encoding="utf-8"))
+                        raw_actual = sha256_of(raw_payload)
+                    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+                        raw_status = "invalid_json"
+                        reasons.append(f"raw artifact cannot be verified: {exc}")
+                    else:
+                        raw_status = STATUS_OK if raw_actual == raw_expected else "MISMATCH"
+                        if raw_status != STATUS_OK:
+                            reasons.append("raw artifact content hash mismatch")
+
+    provenance = evidence.get("provenance") if isinstance(evidence, dict) else None
+    actual_commit = provenance.get("source_commit") if isinstance(provenance, dict) else None
+    if not isinstance(actual_commit, str) or not actual_commit:
+        actual_commit = None
+    commit_match: bool | None = None
+    if expected_source_commit is not None:
+        commit_match = actual_commit == expected_source_commit
+        if not commit_match:
+            reasons.append("record source commit does not match deployed source commit")
+
+    return RecordVerification(
+        missing_links=missing,
+        evidence_sha256_expected=expected_evidence,
+        evidence_sha256_actual=actual_evidence,
+        evidence_hash_match=evidence_match,
+        raw_artifact_status=raw_status,
+        raw_artifact_path=raw_path_text,
+        raw_sha256_expected=raw_expected,
+        raw_sha256_actual=raw_actual,
+        source_commit_expected=expected_source_commit,
+        source_commit_actual=actual_commit,
+        source_commit_match=commit_match,
+        reasons=tuple(reasons),
+    )
