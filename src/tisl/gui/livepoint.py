@@ -1,130 +1,196 @@
-"""LivePoint presentation derived only from typed per-qubit telemetry."""
+"""Extensible LivePoint presentation over one typed, immutable snapshot."""
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
+    QCheckBox,
+    QHBoxLayout,
     QLabel,
-    QTableWidget,
-    QTableWidgetItem,
+    QLineEdit,
+    QSizePolicy,
     QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from .widgets import CurveChart, HistogramChart
+from ..analysis import computational_basis_parity, computational_basis_populations
+from .widgets import CurveChart, HistogramChart, safe_integer_text
 
 
 @dataclass(slots=True)
 class _QubitSeries:
     xs: list[float] = field(default_factory=list)
     probabilities: list[float] = field(default_factory=list)
+    mean_counts: list[float | None] = field(default_factory=list)
     photon_histogram: dict[int, int] = field(default_factory=dict)
     photon_points: int = 0
 
 
-class LivePointPanel(QWidget):
-    """Three projections of typed per-qubit outcome and photon telemetry."""
+@dataclass(frozen=True, slots=True)
+class QubitSeriesSnapshot:
+    """Immutable per-qubit data exposed to presentation providers."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self._series: dict[int, _QubitSeries] = {}
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+    qubit: int
+    xs: tuple[float, ...]
+    probabilities: tuple[float, ...]
+    mean_counts: tuple[float | None, ...]
+    photon_histogram: tuple[tuple[int, int], ...]
+    photon_points: int
 
-        self.notice = QLabel(
-            "Synthetic photon-count model only. These values are not measured by a "
-            "physical PMT, camera, or ion."
-        )
-        self.notice.setWordWrap(True)
-        self.notice.setObjectName("analysisNotice")
-        layout.addWidget(self.notice)
 
-        self.tabs = QTabWidget()
-        self.tabs.setAccessibleName("LivePoint per-qubit analysis")
+@dataclass(frozen=True, slots=True)
+class CurveSeriesSnapshot:
+    """One immutable named curve."""
 
-        mean_page = QWidget()
-        mean_layout = QVBoxLayout(mean_page)
-        mean_explanation = QLabel(
-            "Mean synthetic photon count per shot, aggregated over received LivePoints."
-        )
-        mean_explanation.setWordWrap(True)
-        mean_layout.addWidget(mean_explanation)
-        self.mean_table = QTableWidget(0, 4)
-        self.mean_table.setObjectName("per_qubit_mean_count")
-        self.mean_table.setAccessibleName("Per-qubit mean count")
-        self.mean_table.setHorizontalHeaderLabels(
-            ["Qubit", "Points", "Photon samples", "Mean count"]
-        )
-        self.mean_table.horizontalHeader().setStretchLastSection(True)
-        self.mean_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.mean_table.setMinimumHeight(150)
-        mean_layout.addWidget(self.mean_table)
-        self.tabs.addTab(mean_page, "Mean count")
+    name: str
+    points: tuple[tuple[float, float], ...]
 
-        histogram_page = QWidget()
-        histogram_layout = QVBoxLayout(histogram_page)
-        histogram_explanation = QLabel(
-            "Cumulative synthetic photon-count histogram across received LivePoints."
-        )
-        histogram_explanation.setWordWrap(True)
-        histogram_layout.addWidget(histogram_explanation)
-        self.histogram_chart = HistogramChart()
-        self.histogram_chart.setObjectName("per_qubit_histogram")
-        histogram_layout.addWidget(self.histogram_chart)
-        self.tabs.addTab(histogram_page, "Photon histogram")
 
-        probability_page = QWidget()
-        probability_layout = QVBoxLayout(probability_page)
-        probability_explanation = QLabel(
-            "Per-point bright probability from the declared software discriminator."
-        )
-        probability_explanation.setWordWrap(True)
-        probability_layout.addWidget(probability_explanation)
-        self.probability_chart = CurveChart(
-            empty_text="Waiting for per-qubit probabilities",
-            fixed_y_range=(0.0, 1.0),
-        )
-        self.probability_chart.setObjectName("per_qubit_probability")
-        self.probability_chart.setAccessibleName("Per-qubit probability")
-        probability_layout.addWidget(self.probability_chart)
-        self.tabs.addTab(probability_page, "Probability")
+@dataclass(frozen=True, slots=True)
+class LivePointSnapshot:
+    """Normalized data shared by every registered LivePoint view."""
 
-        layout.addWidget(self.tabs)
+    per_qubit: tuple[QubitSeriesSnapshot, ...]
+    joint_populations: tuple[CurveSeriesSnapshot, ...]
+    parities: tuple[CurveSeriesSnapshot, ...]
+    photon_count_threshold: int | None
 
-    def add_point(self, payload: dict[str, Any]) -> None:
-        """Consume typed fields only; never infer photon counts from outcome data."""
+
+class _LivePointState:
+    """The only reducer allowed to interpret transport-level point payloads."""
+
+    def __init__(self) -> None:
+        self._per_qubit: dict[int, _QubitSeries] = {}
+        self._joint_populations: dict[str, list[tuple[float, float]]] = {}
+        self._parities: dict[str, list[tuple[float, float]]] = {}
+        self._photon_count_thresholds: set[int | None] = set()
+
+    def add_point(self, payload: dict[str, Any]) -> LivePointSnapshot:
         x = float(payload["x"])
+        raw_threshold = payload.get("photon_count_threshold")
+        has_photon_histogram = False
         for item in payload.get("per_qubit") or []:
             qubit = int(item["qubit"])
             probability = float(item["probability"])
-            series = self._series.setdefault(qubit, _QubitSeries())
+            series = self._per_qubit.setdefault(qubit, _QubitSeries())
             series.xs.append(x)
             series.probabilities.append(probability)
             photon_histogram = item.get("photon_histogram")
+            point_mean_count: float | None = None
             if isinstance(photon_histogram, dict):
+                has_photon_histogram = True
+                point_samples = 0
+                point_weighted_counts = 0
                 for raw_bin, raw_frequency in photon_histogram.items():
                     photon_bin = int(raw_bin)
                     frequency = int(raw_frequency)
+                    point_samples += frequency
+                    point_weighted_counts += photon_bin * frequency
                     series.photon_histogram[photon_bin] = (
                         series.photon_histogram.get(photon_bin, 0) + frequency
                     )
                 series.photon_points += 1
-        self._refresh()
+                if point_samples:
+                    point_mean_count = point_weighted_counts / point_samples
+            series.mean_counts.append(point_mean_count)
+        if has_photon_histogram:
+            threshold = (
+                raw_threshold
+                if (not isinstance(raw_threshold, bool)
+                    and isinstance(raw_threshold, int) and raw_threshold >= 0)
+                else None
+            )
+            self._photon_count_thresholds.add(threshold)
 
-    def reset(self) -> None:
-        self._series.clear()
-        self.mean_table.setRowCount(0)
-        self.histogram_chart.set_histograms(None)
-        self.probability_chart.set_series(None)
+        joint = self._joint_readout(payload)
+        if joint is not None:
+            qubits, counts, shots = joint
+            qubit_label = ",".join(str(qubit) for qubit in qubits)
+            populations = computational_basis_populations(counts, shots=shots)
+            for outcome, population in enumerate(populations):
+                # counts bit k belongs to readout_qubits[k] (LSB first).  The
+                # displayed state follows that declared qubit order so |10⟩ means
+                # the first declared readout qubit is bright and the second is dark.
+                state = "".join(
+                    "1" if outcome & (1 << position) else "0"
+                    for position in range(len(qubits))
+                )
+                self._joint_populations.setdefault(
+                    f"q[{qubit_label}] |{state}⟩", []
+                ).append((x, population))
+            parity = computational_basis_parity(counts, shots=shots)
+            self._parities.setdefault(f"q[{qubit_label}]", []).append((x, parity))
+        return self.snapshot()
+
+    @staticmethod
+    def _joint_readout(
+        payload: dict[str, Any],
+    ) -> tuple[tuple[int, ...], tuple[int, ...], int] | None:
+        raw_qubits = payload.get("readout_qubits")
+        raw_counts = payload.get("counts")
+        raw_shots = payload.get("shots")
+        if not isinstance(raw_qubits, list) or len(raw_qubits) < 2:
+            return None
+        if not isinstance(raw_counts, list):
+            return None
+        if isinstance(raw_shots, bool) or not isinstance(raw_shots, int) or raw_shots <= 0:
+            return None
+        qubits = tuple(int(qubit) for qubit in raw_qubits)
+        if len(set(qubits)) != len(qubits) or len(raw_counts) != 1 << len(qubits):
+            return None
+        if any(isinstance(count, bool) or not isinstance(count, int) or count < 0
+               for count in raw_counts):
+            return None
+        counts = tuple(raw_counts)
+        if sum(counts) != raw_shots:
+            return None
+        return qubits, counts, raw_shots
+
+    def reset(self) -> LivePointSnapshot:
+        self._per_qubit.clear()
+        self._joint_populations.clear()
+        self._parities.clear()
+        self._photon_count_thresholds.clear()
+        return self.snapshot()
+
+    def snapshot(self) -> LivePointSnapshot:
+        return LivePointSnapshot(
+            per_qubit=tuple(
+                QubitSeriesSnapshot(
+                    qubit=qubit,
+                    xs=tuple(series.xs),
+                    probabilities=tuple(series.probabilities),
+                    mean_counts=tuple(series.mean_counts),
+                    photon_histogram=tuple(sorted(series.photon_histogram.items())),
+                    photon_points=series.photon_points,
+                )
+                for qubit, series in sorted(self._per_qubit.items())
+            ),
+            joint_populations=self._curve_snapshots(self._joint_populations),
+            parities=self._curve_snapshots(self._parities),
+            photon_count_threshold=(
+                next(iter(self._photon_count_thresholds))
+                if (len(self._photon_count_thresholds) == 1
+                    and None not in self._photon_count_thresholds) else None
+            ),
+        )
+
+    @staticmethod
+    def _curve_snapshots(
+        source: dict[str, list[tuple[float, float]]],
+    ) -> tuple[CurveSeriesSnapshot, ...]:
+        return tuple(
+            CurveSeriesSnapshot(name=name, points=tuple(points))
+            for name, points in sorted(source.items())
+        )
 
     def statistics(self) -> dict[int, dict[str, float | int | None]]:
-        """Stable, testable summary backing the three presentation tabs."""
         result: dict[int, dict[str, float | int | None]] = {}
-        for qubit, series in sorted(self._series.items()):
+        for qubit, series in sorted(self._per_qubit.items()):
             photon_samples = sum(series.photon_histogram.values())
             weighted_counts = sum(
                 photon_bin * frequency
@@ -139,36 +205,398 @@ class LivePointPanel(QWidget):
             }
         return result
 
-    def _refresh(self) -> None:
-        summary = self.statistics()
-        self.mean_table.setRowCount(len(summary))
-        for row, (qubit, values) in enumerate(summary.items()):
-            mean_count = values["mean_count"]
-            row_values = (
-                qubit,
-                values["points"],
-                values["photon_samples"] or "Unavailable",
-                f"{float(mean_count):.4f}" if mean_count is not None else "Unavailable",
-            )
-            for column, value in enumerate(row_values):
-                cell = QTableWidgetItem(str(value))
-                cell.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                self.mean_table.setItem(row, column, cell)
 
-        histograms: dict[str, dict[int, float]] = {}
-        probabilities: dict[str, list[dict[str, float]]] = {}
-        for qubit, series in sorted(self._series.items()):
-            histograms[f"q{qubit}"] = {
+class LivePointView(QWidget):
+    """Base contract for a registry-provided presentation view."""
+
+    def update_snapshot(self, snapshot: LivePointSnapshot) -> None:
+        raise NotImplementedError
+
+    def reset_view(self) -> None:
+        raise NotImplementedError
+
+
+@dataclass(frozen=True, slots=True)
+class LivePointViewSpec:
+    view_id: str
+    title: str
+    factory: Callable[[], LivePointView]
+
+
+class LivePointViewRegistry:
+    """Ordered, instance-scoped registry used as the OCP extension seam."""
+
+    def __init__(self, specs: Iterable[LivePointViewSpec] = ()) -> None:
+        self._specs: list[LivePointViewSpec] = []
+        self._ids: set[str] = set()
+        for spec in specs:
+            self.register(spec)
+
+    def register(self, spec: LivePointViewSpec) -> None:
+        if not spec.view_id or spec.view_id in self._ids:
+            raise ValueError(f"duplicate or empty LivePoint view id {spec.view_id!r}")
+        if not spec.title:
+            raise ValueError(f"LivePoint view {spec.view_id!r} needs a title")
+        self._ids.add(spec.view_id)
+        self._specs.append(spec)
+
+    def specs(self) -> tuple[LivePointViewSpec, ...]:
+        return tuple(self._specs)
+
+
+def _chart_series(
+    series: tuple[CurveSeriesSnapshot, ...],
+) -> dict[str, list[dict[str, float]]]:
+    return {
+        item.name: [{"x": x, "y": y} for x, y in item.points]
+        for item in series
+    }
+
+
+def _description(text: str) -> QLabel:
+    """Return a compact caption that never consumes the chart's spare height."""
+    label = QLabel(text)
+    label.setWordWrap(True)
+    label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+    return label
+
+
+def _add_responsive_chart(
+    layout: QVBoxLayout,
+    chart: CurveChart | HistogramChart,
+) -> None:
+    """Give plot space to the chart while keeping a useful compact minimum."""
+    chart.setMinimumHeight(160)
+    chart.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+    layout.addWidget(chart, 1)
+
+
+class _ProbabilityView(LivePointView):
+    def __init__(self) -> None:
+        super().__init__()
+        layout = QVBoxLayout(self)
+        explanation = _description(
+            "Per-qubit bright probability versus the declared scan axis. "
+            "This is the primary scan view."
+        )
+        layout.addWidget(explanation)
+        self.chart = CurveChart(
+            empty_text="Waiting for per-qubit probabilities",
+            fixed_y_range=(0.0, 1.0),
+            connect_points=False,
+            show_points=True,
+        )
+        self.chart.setObjectName("per_qubit_probability")
+        self.chart.setAccessibleName("Per-qubit probability")
+        _add_responsive_chart(layout, self.chart)
+
+    def update_snapshot(self, snapshot: LivePointSnapshot) -> None:
+        self.chart.set_series({
+            f"q{series.qubit}": [
+                {"x": x, "y": probability}
+                for x, probability in zip(
+                    series.xs, series.probabilities, strict=True,
+                )
+            ]
+            for series in snapshot.per_qubit
+        })
+
+    def reset_view(self) -> None:
+        self.chart.set_series(None)
+
+
+class _MeanCountView(LivePointView):
+    def __init__(self) -> None:
+        super().__init__()
+        layout = QVBoxLayout(self)
+        explanation = _description(
+            "Per-point mean synthetic photon count versus the declared scan axis."
+        )
+        layout.addWidget(explanation)
+        self.chart = CurveChart(
+            empty_text="Waiting for per-qubit photon-count means",
+            connect_points=False,
+            show_points=True,
+        )
+        self.chart.setObjectName("per_qubit_mean_count")
+        self.chart.setAccessibleName("Per-qubit mean photon count")
+        _add_responsive_chart(layout, self.chart)
+
+    def update_snapshot(self, snapshot: LivePointSnapshot) -> None:
+        self.chart.set_series({
+            f"q{series.qubit}": [
+                {"x": x, "y": mean_count}
+                for x, mean_count in zip(series.xs, series.mean_counts, strict=True)
+                if mean_count is not None
+            ]
+            for series in snapshot.per_qubit
+        })
+
+    def reset_view(self) -> None:
+        self.chart.set_series(None)
+
+
+class _PhotonHistogramView(LivePointView):
+    def __init__(self) -> None:
+        super().__init__()
+        self._run_threshold: int | None = None
+        layout = QVBoxLayout(self)
+        explanation = _description(
+            "Cumulative synthetic photon-count histogram across received LivePoints. "
+            "The dashed line is the typed discriminator threshold; bins at or above it "
+            "are classified bright."
+        )
+        layout.addWidget(explanation)
+        controls = QHBoxLayout()
+        self.follow_run_threshold = QCheckBox("Follow run threshold")
+        self.follow_run_threshold.setChecked(True)
+        self.follow_run_threshold.setAccessibleName("Follow typed run threshold")
+        self.threshold_input = QLineEdit("6")
+        self.threshold_input.setEnabled(False)
+        self.threshold_input.setMaximumWidth(120)
+        self.threshold_input.setAccessibleName("Photon-count display threshold")
+        self.threshold_input.setToolTip(
+            "Manual mode changes this histogram visualization only; it does not "
+            "reclassify backend data or change the fit."
+        )
+        self.threshold_status = QLabel("Run threshold unavailable")
+        controls.addWidget(self.follow_run_threshold)
+        controls.addWidget(QLabel("Threshold"))
+        controls.addWidget(self.threshold_input)
+        controls.addWidget(self.threshold_status)
+        controls.addStretch()
+        layout.addLayout(controls)
+        self.chart = HistogramChart()
+        self.chart.setObjectName("per_qubit_histogram")
+        _add_responsive_chart(layout, self.chart)
+        self.follow_run_threshold.toggled.connect(self._threshold_mode_changed)
+        self.threshold_input.textChanged.connect(self._manual_threshold_changed)
+
+    def _threshold_mode_changed(self, follow_run: bool) -> None:
+        self.threshold_input.setEnabled(not follow_run)
+        if follow_run:
+            self._apply_run_threshold()
+        else:
+            self._manual_threshold_changed(self.threshold_input.text())
+
+    def _manual_threshold_changed(self, text: str) -> None:
+        if self.follow_run_threshold.isChecked():
+            return
+        stripped = text.strip()
+        if not stripped.isdecimal():
+            self.threshold_status.setText("Enter a non-negative integer")
+            self.chart.set_threshold(None)
+            return
+        try:
+            threshold = int(stripped)
+        except ValueError:
+            self.threshold_status.setText("Threshold exceeds decimal input limit")
+            self.chart.set_threshold(None)
+            return
+        self.threshold_status.setText("Visualization only")
+        self.chart.set_threshold(threshold)
+
+    def _apply_run_threshold(self) -> None:
+        threshold = self._run_threshold
+        if threshold is None:
+            self.threshold_status.setText("Run threshold unavailable")
+            self.chart.set_threshold(None)
+            return
+        blocked = self.threshold_input.blockSignals(True)
+        display = safe_integer_text(threshold)
+        self.threshold_input.setText(display)
+        self.threshold_input.blockSignals(blocked)
+        self.threshold_status.setText(
+            "Typed run threshold" if display.isdecimal()
+            else "Typed run threshold · large integer"
+        )
+        self.chart.set_threshold(threshold)
+
+    def update_snapshot(self, snapshot: LivePointSnapshot) -> None:
+        self._run_threshold = snapshot.photon_count_threshold
+        if self.follow_run_threshold.isChecked():
+            self._apply_run_threshold()
+        self.chart.set_histograms({
+            f"q{series.qubit}": {
                 photon_bin: float(frequency)
-                for photon_bin, frequency in sorted(series.photon_histogram.items())
+                for photon_bin, frequency in series.photon_histogram
                 if frequency
             }
-            probabilities[f"q{qubit}"] = [
-                {"x": x, "y": probability}
-                for x, probability in zip(series.xs, series.probabilities, strict=True)
-            ]
-        self.histogram_chart.set_histograms(histograms)
-        self.probability_chart.set_series(probabilities)
+            for series in snapshot.per_qubit
+        })
+
+    def reset_view(self) -> None:
+        self._run_threshold = None
+        if self.follow_run_threshold.isChecked():
+            self._apply_run_threshold()
+        self.chart.set_histograms(None)
 
 
-__all__ = ["LivePointPanel"]
+class _JointPopulationView(LivePointView):
+    def __init__(self) -> None:
+        super().__init__()
+        layout = QVBoxLayout(self)
+        explanation = _description(
+            "Joint computational-basis populations from typed outcome counts. "
+            "State digits follow the displayed readout-qubit order."
+        )
+        layout.addWidget(explanation)
+        self.chart = CurveChart(
+            empty_text="Requires joint counts for at least two readout qubits",
+            fixed_y_range=(0.0, 1.0),
+            connect_points=False,
+            show_points=True,
+        )
+        self.chart.setObjectName("joint_population")
+        self.chart.setAccessibleName("Joint computational-basis populations")
+        _add_responsive_chart(layout, self.chart)
+
+    def update_snapshot(self, snapshot: LivePointSnapshot) -> None:
+        self.chart.set_series(_chart_series(snapshot.joint_populations))
+
+    def reset_view(self) -> None:
+        self.chart.set_series(None)
+
+
+class _ParityView(LivePointView):
+    def __init__(self) -> None:
+        super().__init__()
+        layout = QVBoxLayout(self)
+        explanation = _description(
+            "Computational-basis parity Σ(-1)^popcount P(state). A constant parity "
+            "does not demonstrate Bell coherence or physical gate fidelity."
+        )
+        layout.addWidget(explanation)
+        self.chart = CurveChart(
+            empty_text="Requires joint counts for at least two readout qubits",
+            fixed_y_range=(-1.0, 1.0),
+            connect_points=False,
+            show_points=True,
+        )
+        self.chart.setObjectName("joint_parity")
+        self.chart.setAccessibleName("Joint computational-basis parity")
+        _add_responsive_chart(layout, self.chart)
+
+    def update_snapshot(self, snapshot: LivePointSnapshot) -> None:
+        self.chart.set_series(_chart_series(snapshot.parities))
+
+    def reset_view(self) -> None:
+        self.chart.set_series(None)
+
+
+def default_livepoint_registry() -> LivePointViewRegistry:
+    """Return the default ordered views; callers may register more providers."""
+    return LivePointViewRegistry((
+        LivePointViewSpec("probability", "Probability per qubit", _ProbabilityView),
+        LivePointViewSpec("mean_count", "Mean count per qubit", _MeanCountView),
+        LivePointViewSpec("photon_histogram", "Photon histogram", _PhotonHistogramView),
+        LivePointViewSpec("joint_population", "Joint population", _JointPopulationView),
+        LivePointViewSpec("parity", "Parity", _ParityView),
+    ))
+
+
+class LivePointPanel(QWidget):
+    """Render one normalized LivePoint state through registered view providers."""
+
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        registry: LivePointViewRegistry | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._state = _LivePointState()
+        self._views: dict[str, LivePointView] = {}
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+
+        self.notice = QLabel(
+            "Synthetic readout model only. These values are not measured by a "
+            "physical PMT, camera, or ion."
+        )
+        self.notice.setWordWrap(True)
+        self.notice.setObjectName("analysisNotice")
+        self.notice.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum
+        )
+        layout.addWidget(self.notice)
+
+        self.tabs = QTabWidget()
+        self.tabs.setAccessibleName("LivePoint analysis views")
+        self.tabs.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+        )
+        for spec in (registry or default_livepoint_registry()).specs():
+            view = spec.factory()
+            if not isinstance(view, LivePointView):
+                raise TypeError(
+                    f"LivePoint view {spec.view_id!r} factory must return LivePointView"
+                )
+            self._views[spec.view_id] = view
+            self.tabs.addTab(view, spec.title)
+        layout.addWidget(self.tabs, 1)
+
+    def view(self, view_id: str) -> LivePointView:
+        try:
+            return self._views[view_id]
+        except KeyError:
+            raise KeyError(
+                f"unknown LivePoint view {view_id!r}; known: {sorted(self._views)}"
+            ) from None
+
+    def add_point(self, payload: dict[str, Any]) -> None:
+        snapshot = self._state.add_point(payload)
+        for view in self._views.values():
+            view.update_snapshot(snapshot)
+
+    def reset(self) -> None:
+        self._state.reset()
+        for view in self._views.values():
+            view.reset_view()
+
+    def statistics(self) -> dict[int, dict[str, float | int | None]]:
+        return self._state.statistics()
+
+    # Compatibility accessors for existing controllers and tests.  New views
+    # use view(view_id), so extending the registry never modifies this class.
+    @property
+    def mean_count_chart(self) -> CurveChart:
+        view = self.view("mean_count")
+        assert isinstance(view, _MeanCountView)
+        return view.chart
+
+    @property
+    def histogram_chart(self) -> HistogramChart:
+        view = self.view("photon_histogram")
+        assert isinstance(view, _PhotonHistogramView)
+        return view.chart
+
+    @property
+    def probability_chart(self) -> CurveChart:
+        view = self.view("probability")
+        assert isinstance(view, _ProbabilityView)
+        return view.chart
+
+    @property
+    def joint_population_chart(self) -> CurveChart:
+        view = self.view("joint_population")
+        assert isinstance(view, _JointPopulationView)
+        return view.chart
+
+    @property
+    def parity_chart(self) -> CurveChart:
+        view = self.view("parity")
+        assert isinstance(view, _ParityView)
+        return view.chart
+
+
+__all__ = [
+    "CurveSeriesSnapshot",
+    "LivePointPanel",
+    "LivePointSnapshot",
+    "LivePointView",
+    "LivePointViewRegistry",
+    "LivePointViewSpec",
+    "QubitSeriesSnapshot",
+    "default_livepoint_registry",
+]

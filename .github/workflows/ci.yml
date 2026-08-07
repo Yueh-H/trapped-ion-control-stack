@@ -98,13 +98,12 @@ jobs:
           print("API reachable without importing the desktop client")
           PY
 
-      - name: Demos actually run
+      - name: Every discovered demo entry point runs
         run: |
-          python demos/d01_live_point/run.py
-          python demos/d02_software_sim/run.py
-          # Legacy names retained; both use the bundled clean-room runtime.
-          python demos/d13_artiq_daxsim/run.py
-          python demos/d14_laser_free_compiler/run.py
+          set -eu
+          for demo in demos/d*/run.py; do
+            python "$demo"
+          done
 
       - name: CLI entry points
         run: |

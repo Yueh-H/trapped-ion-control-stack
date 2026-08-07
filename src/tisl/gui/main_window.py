@@ -30,6 +30,10 @@ from .scan_tab import ScanTab
 from .workers import ApiTask, SseTask
 
 
+DEFAULT_WINDOW_WIDTH = 1440
+DEFAULT_WINDOW_HEIGHT = 840
+
+
 class ControlStudio(QMainWindow):
     """Desktop shell; business rules remain behind the versioned API."""
 
@@ -53,7 +57,7 @@ class ControlStudio(QMainWindow):
         self._workspace_timer.setInterval(120)
         self._workspace_timer.timeout.connect(self._flush_parameter_workspace_patch)
         self.setWindowTitle("TISL Control Studio")
-        self.resize(1440, 940)
+        self.resize(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT)
         self._build()
         self._wire()
         self._set_parameter_actions_saving(True)
@@ -609,4 +613,4 @@ class ControlStudio(QMainWindow):
         super().closeEvent(event)
 
 
-__all__ = ["ControlStudio"]
+__all__ = ["ControlStudio", "DEFAULT_WINDOW_HEIGHT", "DEFAULT_WINDOW_WIDTH"]

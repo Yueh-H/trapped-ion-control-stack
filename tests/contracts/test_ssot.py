@@ -24,6 +24,7 @@ assert _RENDER_SPEC is not None and _RENDER_SPEC.loader is not None
 _RENDER_MODULE = importlib.util.module_from_spec(_RENDER_SPEC)
 _RENDER_SPEC.loader.exec_module(_RENDER_MODULE)
 count_test_functions = _RENDER_MODULE.count_test_functions
+shipped_demo_entrypoints = _RENDER_MODULE.shipped_demo_entrypoints
 
 CLAIM_LEVELS = {
     "planned_only", "implemented", "unit_tested", "integration_tested",
@@ -34,6 +35,11 @@ STRATEGIES = {
     "description_only", "withhold", "requires_permission",
 }
 STATUSES = {"not_started", "planned", "in_progress", "shipped"}
+CLAIM_ORDER = (
+    "planned_only", "implemented", "unit_tested", "integration_tested",
+    "software_simulated", "photon_simulated", "electrically_verified",
+    "physical_ion_verified",
+)
 
 
 @pytest.fixture(scope="module")
@@ -70,6 +76,24 @@ def test_every_capability_cites_a_source_path(caps):
     """每項能力都必須有實際的 source path —— 沒有出處的宣稱不進 SSOT。"""
     for cap in caps["capabilities"]:
         assert cap["source_paths"], f"{cap['id']} has no source_paths"
+
+
+def test_shipped_capabilities_point_to_current_repo_code_and_tests(caps):
+    """Shipped means reproducible in this checkout, not implemented elsewhere."""
+    assert caps["meta"]["schema_version"] >= 2
+    for cap in caps["capabilities"]:
+        if cap["implementation_status"] != "shipped":
+            continue
+        assert cap["source_system"] == "tisl", (
+            f"{cap['id']} is shipped but cites {cap['source_system']!r} instead of this repo"
+        )
+        assert cap["tests"], f"{cap['id']} is shipped without a current-repo test"
+        for field in ("source_paths", "tests"):
+            for reference in cap[field]:
+                relative = str(reference).split(":", 1)[0]
+                assert (ROOT / relative).exists(), (
+                    f"{cap['id']}.{field} cites missing current-repo path {reference!r}"
+                )
 
 
 def test_every_evidence_item_states_what_it_cannot_prove(caps):
@@ -116,6 +140,27 @@ def test_evidence_ids_referenced_by_capabilities_exist(caps):
         assert not unknown, f"{cap['id']} references unknown evidence {unknown}"
 
 
+def test_shipped_high_claims_require_local_evidence_artifacts(caps):
+    """A current-repo simulation/electrical claim needs more than source and tests."""
+    evidence = {item["id"]: item for item in caps["evidence_items"]}
+    software_floor = CLAIM_ORDER.index("software_simulated")
+    electrical_floor = CLAIM_ORDER.index("electrically_verified")
+    for cap in caps["capabilities"]:
+        if cap["implementation_status"] != "shipped":
+            continue
+        rank = CLAIM_ORDER.index(cap["claim_level"])
+        if rank >= software_floor:
+            assert cap["evidence"], (
+                f"{cap['id']} is a shipped {cap['claim_level']} claim without evidence"
+            )
+        if rank >= electrical_floor:
+            for evidence_id in cap["evidence"]:
+                artifact = evidence[evidence_id].get("artifact_path")
+                assert artifact and (ROOT / artifact).exists(), (
+                    f"{cap['id']} cites no local artifact for {evidence_id}"
+                )
+
+
 def test_redaction_categories_referenced_exist(caps):
     known = set(caps["redaction_categories"])
     for cap in caps["capabilities"]:
@@ -133,6 +178,16 @@ def test_every_demo_has_failure_injection(demos):
 def test_every_demo_has_acceptance_criteria(demos):
     for demo in demos["demos"]:
         assert demo.get("acceptance_criteria"), f"{demo['id']} has no acceptance criteria"
+
+
+def test_runnable_demo_cli_paths_name_the_discovered_entrypoint(demos):
+    declared = {demo["id"]: demo for demo in demos["demos"]}
+    for demo_id, entrypoint in shipped_demo_entrypoints().items():
+        command = declared[demo_id].get("cli_path", "")
+        if command.startswith("python "):
+            assert f"python {entrypoint}" in command, (
+                f"{demo_id}.cli_path does not name runnable entry point {entrypoint}"
+            )
 
 
 def test_every_quality_attribute_has_a_mechanism_and_a_test(qas):

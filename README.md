@@ -48,16 +48,16 @@ python demos/d14_laser_free_compiler/run.py # Raman vs MAGIC-inspired reference 
 
 | 項目 | 數量 | 怎麼量的 |
 |---|---|---|
-| 執行 lane | 4 | `len(registry.all_descriptors())` |
+| 執行 lane | 5 | `len(registry.all_descriptors())` |
 | 閘的物理機制（modality） | 2 | `len(compiler.modality_ids())` |
 | 內建裝置設定檔 | 2 | `len(profile_store.builtin())` |
 | HTTP 路由（**自己寫的**） | 34 | `len(service.ROUTES)`——其中 34 個是 API |
 | 故障目錄 | 9 | `len(FAILURE_CATALOG)` |
 | 擬合模型 | 5 | `len(analysis.names())` |
 | 證據等級 | 8 | `len(ClaimLevel)` |
-| 測試函式 | 474 | AST parse of `tests/**/*.py` |
-| 測試案例（參數化展開後） | 639 | `pytest --collect-only -q` |
-| 盤點的能力 | 61 | `capabilities.yaml` |
+| 測試函式 | 502 | AST parse of `tests/**/*.py` |
+| 測試案例（參數化展開後） | 672 | `pytest --collect-only -q` |
+| 盤點的能力 | 79 | `capabilities.yaml` |
 | 規劃的 demo | 14 | `demos.yaml` |
 | 非功能性需求 | 20 | `quality_attributes.yaml` |
 
@@ -70,7 +70,7 @@ python demos/d14_laser_free_compiler/run.py # Raman vs MAGIC-inspired reference 
 * **測試函式 vs 測試案例**是兩件事：前者是寫了幾個測試，後者是參數化展開後實際跑幾次。
   只報後者會讓工作量看起來比較大。兩個都報，讀者自己判斷。
 * **內建設定檔**是參考值，不是任何機器的校正值。要接自己的機器，
-  複製 `profiles/*.json` 改成自己的，並設 `TISL_PROFILE_DIR`。
+  複製 `src/tisl/device_db/*.json` 改成自己的，並設 `TISL_PROFILE_DIR`。
 
 ## 前後端分離
 
@@ -112,15 +112,15 @@ src/tisl/gui/            ← optional PyQt6 desktop，只透過 /api/v1 說話
 |---|---|---|---|
 | D1 | Live Point End-to-End | observability, correctness, reliability, traceability | ✅ shipped |
 | D2 | Software Simulation — 完全不需實驗室硬體的完整路徑 | reproducibility, testability, fail_closed, safety | ✅ shipped |
-| D3 | Compiler Correctness — QASM → native primitives → 雙路模擬等價 | correctness, testability, ci_cd, reproducibility | planned |
-| D4 | Scan to AutoCal — 從掃描到校正值落盤與回滾 | automation, reliability, traceability, reproducibility | planned |
-| D5 | Extensible Hardware Backend — 新增 adapter 不動編排核心 | extensibility, maintainability, fail_closed, testability | planned |
-| D6 | Photon Readout — 計數到量子態判別的完整鏈 | fail_closed, correctness, observability | planned |
+| D3 | Compiler Round-trip Regression — NativeProgram ↔ PulseSchedule | correctness, testability, ci_cd, reproducibility | ✅ shipped |
+| D4 | Scan to AutoCal — 從掃描到 preview 與 fail-closed writeback | automation, reliability, traceability, reproducibility | ✅ shipped |
+| D5 | Extensible Synthetic Adapter — 新增 backend 不動編排核心 | extensibility, maintainability, fail_closed, testability | ✅ shipped |
+| D6 | Synthetic Photon Telemetry — typed outcome 與 photon histograms | fail_closed, correctness, observability | ✅ shipped |
 | D7 | Oscilloscope Evidence Replay — 電氣證據的重播與驗收 | traceability, reproducibility, fail_closed | planned |
-| D8 | Fail-Closed Failure Lab | fail_closed, reliability, observability, operability | planned |
+| D8 | Fail-Closed Failure Lab | fail_closed, reliability, observability, operability | ✅ shipped |
 | D9 | Benchmark Campaign — 可公開實作的部分 | correctness, reproducibility, traceability | planned |
-| D10 | Traceable Evidence — 任一結果都能追回源頭 | traceability, reproducibility, fail_closed, observability | planned |
-| D11 | Maintainability — schema 演進的影響面 | maintainability, extensibility, correctness, documentation_quality | planned |
+| D10 | Traceable Evidence — persisted run record 追回源頭 | traceability, reproducibility, fail_closed, observability | ✅ shipped |
+| D11 | Maintainability — schema 演進的影響面 | maintainability, extensibility, correctness, documentation_quality | ✅ shipped |
 | D12 | Background Automation Agent | automation, safety, security, operability | planned |
 | D13 | Clean-room ARTIQ-like compatibility lane — deterministic reference execution | correctness, testability, fail_closed, reproducibility | ✅ shipped |
 | D14 | Laser-Free Compiler — 同一個電路，兩種物理機制 | extensibility, correctness, fail_closed, documentation_quality | ✅ shipped |

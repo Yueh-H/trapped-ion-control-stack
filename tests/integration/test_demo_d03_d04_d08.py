@@ -1,0 +1,83 @@
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def run_demo(path: str, out: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, path, "--out", str(out)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
+def read_json(path: Path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_d04_scan_to_autocal_ignores_client_fit_and_rejects_untrusted_commit(tmp_path):
+    completed = run_demo("demos/d04_scan_autocal/run.py", tmp_path)
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "untrusted commit   : REJECTED HTTP 409" in completed.stdout
+    assert "baseline entries   : 0" in completed.stdout
+
+    candidate = read_json(tmp_path / "autocal-candidate.json")
+    evidence = read_json(tmp_path / "scan-evidence.json")
+    graph = read_json(tmp_path / "calibration-graph.json")
+    history = read_json(tmp_path / "calibration-history.json")
+    rejection = read_json(tmp_path / "commit-rejection.json")
+
+    assert candidate["schema_version"] == "tisl.autocal/v1"
+    assert candidate["provenance"]["data_source"] == "software_sim"
+    assert candidate["commit_eligible"] is False
+    assert candidate["does_not_prove"]
+    assert candidate["value"] != 999999.0
+    assert evidence["schema"] == "tisl.evidence/v1"
+    assert evidence["synthetic"] is True
+    assert evidence["hardware_claim_eligible"] is False
+    assert evidence["does_not_prove"]
+    assert graph["schema_version"] == "tisl.calibration-graph/v1"
+    assert graph["recalibration_plan"] == ["raman.ms_phase_turns"]
+    assert history and history[-1]["accepted"] is False
+    assert rejection["http_status"] == 409
+    assert rejection["retry_decisions"] == {
+        "infra_attempt_1": True,
+        "infra_attempt_2": False,
+        "quality_low_attempt_1": False,
+    }
+    assert rejection["does_not_prove"]
+
+
+def test_d08_executes_all_nine_failures_without_silent_success(tmp_path):
+    completed = run_demo("demos/d08_failure_lab/run.py", tmp_path)
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "executed failures  : 9" in completed.stdout
+    assert "silent degradation : 0" in completed.stdout
+
+    artifact = read_json(tmp_path / "failure-matrix.json")
+    assert len(artifact["catalog"]) == len(set(artifact["catalog"])) == 9
+    assert len(artifact["runs"]) == 9
+    assert artifact["silent_degradation_count"] == 0
+    assert artifact["does_not_prove"]
+    for row in artifact["runs"]:
+        assert row["terminal_state"] in {"failed", "interrupted"}
+        assert row["fault"]["user_message"]
+        assert row["fault"]["suggested_action"]
+        assert row["terminal_event"]["phase"] == "finalized"
+        evidence = row["evidence"]
+        assert evidence["schema"] == "tisl.evidence/v1"
+        assert evidence["synthetic"] is True
+        assert evidence["hardware_claim_eligible"] is False
+        assert evidence["does_not_prove"]
+        assert evidence["acceptance"]["accepted"] is False
+        assert evidence["acceptance"]["reasons"]
