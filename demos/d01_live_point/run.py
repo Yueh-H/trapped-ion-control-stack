@@ -5,7 +5,7 @@
 它做的事：起服務、提交一次掃描、用 SSE 追、然後**注入四種故障**並證明
 每一種都被正確處理。最後印出一張表。
 
-要看網頁版：``tisl serve`` 然後開 http://127.0.0.1:8420
+要看桌面版：在 repository 根目錄執行 ``./start_pyqt.sh``。
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from tisl.contracts import LifecycleEvent, LivePoint, Outcome, Phase, RunId  # noqa: E402
 from tisl.core import StreamBroker  # noqa: E402
-from tisl.service import RunManager, make_server  # noqa: E402
+from tisl.service import API_PREFIX, RunManager, make_server  # noqa: E402
 
 BODY = {
     "profile_id": "rabi_time_scan", "adapter": "sim", "label": "demo1",
@@ -39,15 +39,15 @@ def live_run() -> None:
     manager = RunManager(source_commit="demo")
     httpd = make_server(manager, host="127.0.0.1", port=0)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    api = f"http://127.0.0.1:{httpd.server_address[1]}{API_PREFIX}"
 
-    req = urllib.request.Request(base + "/runs", data=json.dumps(BODY).encode(), method="POST")
+    req = urllib.request.Request(api + "/runs", data=json.dumps(BODY).encode(), method="POST")
     with urllib.request.urlopen(req, timeout=5) as r:
         run_id = json.loads(r.read())["run_id"]
     print(f"提交 → run_id = {run_id}")
 
     seen = 0
-    with urllib.request.urlopen(f"{base}/runs/{run_id}/stream", timeout=15) as resp:
+    with urllib.request.urlopen(f"{api}/runs/{run_id}/stream", timeout=15) as resp:
         for raw in resp:
             line = raw.decode().strip()
             if not line.startswith("data:"):
@@ -62,7 +62,7 @@ def live_run() -> None:
                 break
     print(f"SSE 收到 {seen} 個點，且每一個都帶正確身分")
 
-    with urllib.request.urlopen(f"{base}/runs/{run_id}", timeout=5) as r:
+    with urllib.request.urlopen(f"{api}/runs/{run_id}", timeout=5) as r:
         info = json.loads(r.read())
     ev = info["evidence"]
     print(f"claim level  : {ev['claim_level']}")
