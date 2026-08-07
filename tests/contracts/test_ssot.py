@@ -4,6 +4,7 @@
 這個檔案檢查兩件事：SSOT 本身合法，以及生成物沒有漂移。
 """
 
+import importlib.util
 import subprocess
 import sys
 from pathlib import Path
@@ -16,6 +17,13 @@ yaml = pytest.importorskip(
 )
 
 ROOT = Path(__file__).resolve().parents[2]
+_RENDER_SPEC = importlib.util.spec_from_file_location(
+    "tisl_render_ssot", ROOT / "tools" / "render_ssot.py"
+)
+assert _RENDER_SPEC is not None and _RENDER_SPEC.loader is not None
+_RENDER_MODULE = importlib.util.module_from_spec(_RENDER_SPEC)
+_RENDER_SPEC.loader.exec_module(_RENDER_MODULE)
+count_test_functions = _RENDER_MODULE.count_test_functions
 
 CLAIM_LEVELS = {
     "planned_only", "implemented", "unit_tested", "integration_tested",
@@ -133,6 +141,21 @@ def test_every_quality_attribute_has_a_mechanism_and_a_test(qas):
         for field in ("mechanism", "automated_test", "metric", "acceptance",
                       "failure_mode", "known_limitation"):
             assert str(qa.get(field, "")).strip(), f"{qa['id']} is missing {field}"
+
+
+def test_test_function_count_ignores_cache_and_non_python_artifacts(tmp_path):
+    tests = tmp_path / "tests"
+    cache = tests / "__pycache__"
+    cache.mkdir(parents=True)
+    (tests / "test_source.py").write_text(
+        "def test_top_level():\n    pass\n\n"
+        "class TestGroup:\n    def test_method(self):\n        pass\n",
+        encoding="utf-8",
+    )
+    (tests / "notes.txt").write_text("def test_not_python(): pass\n", encoding="utf-8")
+    (cache / "test_source.pyc").write_bytes(b"def test_not_source(): pass\n")
+
+    assert count_test_functions(tmp_path) == 2
 
 
 def test_generated_files_are_in_sync_with_the_ssot():

@@ -99,3 +99,28 @@ def test_retry_is_bounded():
 def test_stopped_settles_to_interrupted_not_failed():
     assert FaultKind.STOPPED.terminal_hint == "interrupted"
     assert FaultKind.ALL_DARK.terminal_hint == "failed"
+
+
+def test_a_fault_survives_being_raised_through_a_context_manager():
+    """真的踩過的坑：``@dataclass(frozen=True)`` 的例外穿不過 ``with``。
+
+    ``contextlib.__exit__`` 在 Python 層做 ``exc.__traceback__ = tb``，
+    而 frozen 產生的 ``__setattr__`` 會把它擋下來——於是原本帶著分類與
+    建議動作的 Fault 變成一個 ``FrozenInstanceError``。
+    ``raise``/``except`` 走 C 層，所以這個 bug 不會在一般測試裡出現，
+    要有一個真的用了 contextmanager 的呼叫端才看得到（``tisl.kernels.harness``）。
+    """
+    import contextlib
+
+    @contextlib.contextmanager
+    def scope():
+        yield
+
+    with pytest.raises(Fault) as excinfo, scope():
+        raise Fault(
+            kind=FaultKind.COMPILER_MISMATCH,
+            user_message="the executing side disagreed with the plan",
+            suggested_action="redeploy before running anything else",
+        )
+    assert excinfo.value.kind is FaultKind.COMPILER_MISMATCH
+    assert excinfo.value.__traceback__ is not None

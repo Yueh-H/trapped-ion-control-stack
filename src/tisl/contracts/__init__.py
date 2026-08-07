@@ -6,6 +6,18 @@
 """
 
 from .calibration import CalibrationEntry, CalibrationRejected, DataSource
+from .automation import (
+    AUTOMATION_PLAN_SCHEMA,
+    AUTOMATION_PROFILE_SCHEMA,
+    ActionPhase,
+    AutomationContractError,
+    AutomationParameterSpec,
+    AutomationPlan,
+    AutomationProfile,
+    AutomationStepTemplate,
+    CompensationTemplate,
+    DeviceAction,
+)
 from .capability import (
     AdapterCapability,
     AdmissionError,
@@ -17,6 +29,17 @@ from .claims import (
     PHYSICAL_CLAIM_LEVEL,
     ClaimLevel,
     hardware_claim_eligible,
+)
+from .device_api import (
+    DeviceCallResult,
+    DeviceContractError,
+    DeviceMethodSpec,
+    DeviceParameterSpec,
+    DeviceSpec,
+    DeviceTransport,
+    JsonValue,
+    ValueKind,
+    json_safe,
 )
 from .evidence import (
     Acceptance,
@@ -30,38 +53,91 @@ from .evidence import (
     sha256_of_bytes,
 )
 from .ids import RunId
+from .http import (
+    API_PREFIX,
+    API_VERSION,
+    PARAMETER_WORKSPACE_PATH,
+    PARAMETER_WORKSPACE_RESOURCE,
+)
+from .parameter_workspace import (
+    PARAMETER_WORKSPACE_REFERENCE_FIELD,
+    PARAMETER_WORKSPACE_SCHEMA,
+    ParameterWorkspace,
+    ParameterWorkspaceContractError,
+    ParameterWorkspaceUpdate,
+)
 from .run import ConfigError, RunConfig, RunResult, ScanAxis
+from .sequence import (
+    BlockParameterSpec,
+    BlockRequest,
+    BlockSpec,
+    SequenceConfig,
+    SequenceContractError,
+)
 from .telemetry import LifecycleEvent, LivePoint, Outcome, Phase, TerminalState
 
 __all__ = [
+    "AUTOMATION_PLAN_SCHEMA",
+    "AUTOMATION_PROFILE_SCHEMA",
+    "API_PREFIX",
+    "API_VERSION",
     "ARTIFACT_REQUIRED_FROM",
     "PHYSICAL_CLAIM_LEVEL",
     "Acceptance",
+    "ActionPhase",
     "AdapterCapability",
     "AdmissionError",
     "ApprovalToken",
     "Artifact",
+    "AutomationContractError",
+    "AutomationParameterSpec",
+    "AutomationPlan",
+    "AutomationProfile",
+    "AutomationStepTemplate",
+    "BlockParameterSpec",
+    "BlockRequest",
+    "BlockSpec",
     "CalibrationEntry",
     "CalibrationRef",
     "CalibrationRejected",
     "ClaimLevel",
     "ConfigError",
+    "CompensationTemplate",
     "DataSource",
     "DeviceCapabilities",
+    "DeviceCallResult",
+    "DeviceAction",
+    "DeviceContractError",
+    "DeviceMethodSpec",
+    "DeviceParameterSpec",
+    "DeviceSpec",
+    "DeviceTransport",
     "EvidenceBundle",
     "EvidenceContractError",
     "LaneInfo",
     "LifecycleEvent",
     "LivePoint",
+    "JsonValue",
     "Outcome",
+    "PARAMETER_WORKSPACE_SCHEMA",
+    "PARAMETER_WORKSPACE_REFERENCE_FIELD",
+    "PARAMETER_WORKSPACE_PATH",
+    "PARAMETER_WORKSPACE_RESOURCE",
+    "ParameterWorkspace",
+    "ParameterWorkspaceContractError",
+    "ParameterWorkspaceUpdate",
     "Phase",
     "Provenance",
     "RunConfig",
     "RunId",
     "RunResult",
     "ScanAxis",
+    "SequenceConfig",
+    "SequenceContractError",
     "TerminalState",
+    "ValueKind",
     "hardware_claim_eligible",
+    "json_safe",
     "sha256_of",
     "sha256_of_bytes",
 ]

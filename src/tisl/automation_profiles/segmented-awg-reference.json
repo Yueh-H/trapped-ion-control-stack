@@ -1,0 +1,211 @@
+{
+  "schema_version": "tisl.automation-profile/v1",
+  "profile_id": "segmented-awg-reference",
+  "label": "Segmented AWG + RF + DC reference",
+  "description": "Compose simulated RF, DC bias and a content-addressed segmented AWG waveform into one locked automation plan.",
+  "parameters": [
+    {
+      "parameter_id": "dc_channel",
+      "label": "DC channel",
+      "kind": "int",
+      "default": 0,
+      "unit": "",
+      "minimum": 0,
+      "maximum": 3,
+      "description": "Reference DC supply channel."
+    },
+    {
+      "parameter_id": "dc_bias_v",
+      "label": "DC bias",
+      "kind": "float",
+      "default": 0.5,
+      "unit": "V",
+      "minimum": -10.0,
+      "maximum": 10.0,
+      "description": "Bias voltage applied before the waveform."
+    },
+    {
+      "parameter_id": "dc_current_limit_a",
+      "label": "DC current limit",
+      "kind": "float",
+      "default": 0.01,
+      "unit": "A",
+      "minimum": 0.000001,
+      "maximum": 1.0,
+      "description": "Fail-closed compliance limit."
+    },
+    {
+      "parameter_id": "rf_frequency_mhz",
+      "label": "RF frequency",
+      "kind": "float",
+      "default": 100.0,
+      "unit": "MHz",
+      "minimum": 0.001,
+      "maximum": 6000.0,
+      "description": "Reference RF carrier frequency."
+    },
+    {
+      "parameter_id": "rf_amplitude",
+      "label": "RF amplitude",
+      "kind": "float",
+      "default": 0.4,
+      "unit": "normalized",
+      "minimum": 0.0,
+      "maximum": 1.0,
+      "description": "Normalized RF amplitude."
+    },
+    {
+      "parameter_id": "rf_phase_turns",
+      "label": "RF phase",
+      "kind": "float",
+      "default": 0.0,
+      "unit": "turn",
+      "minimum": -1000000.0,
+      "maximum": 1000000.0,
+      "description": "RF phase; the reference driver wraps it modulo one turn."
+    },
+    {
+      "parameter_id": "segments",
+      "label": "AWG segments",
+      "kind": "json",
+      "default": [
+        {
+          "duration_us": 5.0,
+          "amplitude": 0.35,
+          "phase_turns": 0.0,
+          "frequency_mhz": 80.0
+        },
+        {
+          "duration_us": 5.0,
+          "amplitude": -0.35,
+          "phase_turns": 0.5,
+          "frequency_mhz": 80.5
+        }
+      ],
+      "unit": "",
+      "minimum": null,
+      "maximum": null,
+      "description": "One to 32 bounded duration/amplitude/phase/frequency segments."
+    }
+  ],
+  "steps": [
+    {
+      "instance_id": "dc_current_limit",
+      "block_id": "device:dc_supply0.set_current_limit",
+      "phase": "prepare",
+      "arguments": {
+        "channel": {"$parameter": "dc_channel"},
+        "value_a": {"$parameter": "dc_current_limit_a"}
+      },
+      "timeout_s": 2.0,
+      "compensation": {"block_id": "device:dc_supply0.safe_state", "arguments": {}}
+    },
+    {
+      "instance_id": "dc_voltage",
+      "block_id": "device:dc_supply0.set_voltage",
+      "phase": "prepare",
+      "arguments": {
+        "channel": {"$parameter": "dc_channel"},
+        "value_v": {"$parameter": "dc_bias_v"}
+      },
+      "timeout_s": 2.0,
+      "compensation": {"block_id": "device:dc_supply0.safe_state", "arguments": {}}
+    },
+    {
+      "instance_id": "dc_output",
+      "block_id": "device:dc_supply0.output",
+      "phase": "prepare",
+      "arguments": {
+        "channel": {"$parameter": "dc_channel"},
+        "enabled": true
+      },
+      "timeout_s": 2.0,
+      "compensation": {"block_id": "device:dc_supply0.safe_state", "arguments": {}}
+    },
+    {
+      "instance_id": "rf_frequency",
+      "block_id": "device:microwave0.set_frequency",
+      "phase": "prepare",
+      "arguments": {"value_mhz": {"$parameter": "rf_frequency_mhz"}},
+      "timeout_s": 2.0,
+      "compensation": {"block_id": "device:microwave0.output", "arguments": {"enabled": false}}
+    },
+    {
+      "instance_id": "rf_amplitude",
+      "block_id": "device:microwave0.set_amplitude",
+      "phase": "prepare",
+      "arguments": {"value": {"$parameter": "rf_amplitude"}},
+      "timeout_s": 2.0,
+      "compensation": {"block_id": "device:microwave0.output", "arguments": {"enabled": false}}
+    },
+    {
+      "instance_id": "rf_phase",
+      "block_id": "device:microwave0.set_phase",
+      "phase": "prepare",
+      "arguments": {"value_turns": {"$parameter": "rf_phase_turns"}},
+      "timeout_s": 2.0,
+      "compensation": {"block_id": "device:microwave0.output", "arguments": {"enabled": false}}
+    },
+    {
+      "instance_id": "rf_output",
+      "block_id": "device:microwave0.output",
+      "phase": "prepare",
+      "arguments": {"enabled": true},
+      "timeout_s": 2.0,
+      "compensation": {"block_id": "device:microwave0.output", "arguments": {"enabled": false}}
+    },
+    {
+      "instance_id": "awg_configure",
+      "block_id": "device:awg0.configure_segments",
+      "phase": "prepare",
+      "arguments": {"segments": {"$parameter": "segments"}},
+      "timeout_s": 5.0,
+      "compensation": {"block_id": "device:awg0.abort", "arguments": {}}
+    },
+    {
+      "instance_id": "awg_arm",
+      "block_id": "device:awg0.arm",
+      "phase": "prepare",
+      "arguments": {},
+      "timeout_s": 2.0,
+      "compensation": {"block_id": "device:awg0.abort", "arguments": {}}
+    },
+    {
+      "instance_id": "awg_trigger",
+      "block_id": "device:awg0.trigger",
+      "phase": "run",
+      "arguments": {},
+      "timeout_s": 2.0,
+      "compensation": {"block_id": "device:awg0.abort", "arguments": {}}
+    },
+    {
+      "instance_id": "rf_finalize",
+      "block_id": "device:microwave0.output",
+      "phase": "finalize",
+      "arguments": {"enabled": false},
+      "timeout_s": 2.0,
+      "compensation": null
+    },
+    {
+      "instance_id": "awg_finalize",
+      "block_id": "device:awg0.abort",
+      "phase": "finalize",
+      "arguments": {},
+      "timeout_s": 2.0,
+      "compensation": null
+    },
+    {
+      "instance_id": "dc_finalize",
+      "block_id": "device:dc_supply0.safe_state",
+      "phase": "finalize",
+      "arguments": {},
+      "timeout_s": 2.0,
+      "compensation": null
+    }
+  ],
+  "notes": [
+    "Every step is validated before a driver is constructed.",
+    "All referenced devices are locked for the full transaction.",
+    "This bundled profile executes simulated references only and is not hardware evidence."
+  ]
+}

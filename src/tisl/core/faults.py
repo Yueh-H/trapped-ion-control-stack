@@ -62,12 +62,24 @@ _RETRYABLE: frozenset[FaultKind] = frozenset(
 )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class Fault(Exception):
     """帶分類的失敗。
 
     ``user_message`` 與 ``suggested_action`` 是必填：
     一個只能丟出 traceback 的系統，等於要求每個操作員都是開發者。
+
+    **刻意不是 ``frozen=True``**（本檔其他 dataclass 都是）。
+    例外物件的 ``__traceback__`` / ``__cause__`` / ``__context__``
+    是由直譯器賦值的，而 ``frozen`` 產生的 ``__setattr__`` 對
+    ``type(self) is cls`` 的情況一律 raise ——連 ``__traceback__`` 也不放行。
+
+    這不是理論問題。``raise``/``except`` 在 C 層設定 traceback（不經過
+    ``__setattr__``），所以平常看不出來；但 ``contextlib.__exit__``
+    是在 Python 層做 ``exc.__traceback__ = tb``。結果是
+    **Fault 只要穿過一個 ``@contextmanager`` 就會變成 FrozenInstanceError**，
+    原本的分類、訊息、建議動作全部消失——正好是本模組存在理由的反面。
+    由 ``tests/unit/test_lifecycle_and_faults.py`` 的 contextmanager 測試守住。
     """
 
     kind: FaultKind

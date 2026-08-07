@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import html
 import subprocess
 import sys
@@ -38,23 +39,50 @@ def load() -> tuple[dict, dict, dict]:
     )
 
 
+def shipped_demo_ids() -> set[str]:
+    """哪些 demo 已經出貨——**用檔案系統量，不用手寫清單**。
+
+    一個 demo 「已出貨」的唯一可驗證定義是：``demos/dNN_*/run.py`` 存在且可執行。
+    寫在 YAML 裡的 status 欄位可以說謊（而且一定會有人忘記改）；
+    目錄不會。這條規則跟 README 的規模數字是同一條。
+    """
+    found = set()
+    for path in sorted((ROOT / "demos").glob("d*/run.py")):
+        number = path.parent.name.split("_", 1)[0].lstrip("d")
+        if number.isdigit():
+            found.add(f"D{int(number)}")
+    return found
+
+
+def count_test_functions(root: Path = ROOT) -> int:
+    """Count test functions from Python source, never cache/build artifacts."""
+
+    total = 0
+    for path in sorted((root / "tests").rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        total += sum(
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name.startswith("test_")
+            for node in ast.walk(tree)
+        )
+    return total
+
+
 def measured() -> dict[str, int | str]:
     """實際量出來的數字。每一個都附產生方式。"""
     sys.path.insert(0, str(ROOT / "src"))
     from tisl import registry
     from tisl.adapters.fake_hardware import FAILURE_CATALOG
     from tisl.analysis import names as fitter_names
+    from tisl.compiler import modality_ids
+    from tisl.compiler.profile_store import builtin as builtin_profiles
     from tisl.contracts.claims import ClaimLevel
-    from tisl.service import ROUTE_COUNT
+    from tisl.service import API_ROUTE_COUNT, ROUTE_COUNT
 
     # 兩個數字都要，因為它們是兩件不同的事，而且只報一個會誤導：
     #   test functions —— 我寫了幾個測試
     #   test cases     —— 參數化展開後實際跑幾次
     # 這正是本 repo 宣稱要防的那類數字問題（見 counting_rules）。
-    functions = subprocess.run(
-        ["grep", "-rhoE", r"^def test_|^    def test_", "tests"],
-        cwd=ROOT, capture_output=True, text=True,
-    ).stdout.splitlines()
     collected = subprocess.run(
         [sys.executable, "-m", "pytest", "--collect-only", "-q"],
         cwd=ROOT, capture_output=True, text=True,
@@ -67,10 +95,13 @@ def measured() -> dict[str, int | str]:
     return {
         "lanes": len(registry.all_descriptors()),
         "routes": ROUTE_COUNT,
+        "api_routes": API_ROUTE_COUNT,
+        "modalities": len(modality_ids()),
+        "profiles": len(builtin_profiles()),
         "failures": len(FAILURE_CATALOG),
         "fitters": len(fitter_names()),
         "claim_levels": len(ClaimLevel),
-        "test_functions": len(functions),
+        "test_functions": count_test_functions(),
         "test_cases": cases,
     }
 
@@ -97,6 +128,9 @@ def render_readme(caps: dict, qas: dict, demos: dict, nums: dict) -> str:
         "`EvidenceBundle` 的 `claim_level` 與 `does_not_prove` 都是必填，缺一在建構時就拋例外。",
         "沒有「之後再補」的路徑。這條規則由 `tests/architecture/test_dependency_rules.py::test_a6_*` 強制。",
         "",
+        "完整架構、clean-room ARTIQ-like compatibility、device-db schema、擴充指南、安全邊界與已知限制：",
+        "**[Control Stack Guide](docs/CONTROL_STACK.html)**。",
+        "",
         "## 三個指令跑起來",
         "",
         "```bash",
@@ -105,30 +139,64 @@ def render_readme(caps: dict, qas: dict, demos: dict, nums: dict) -> str:
         "python demos/d02_software_sim/run.py    # 確定性、可重播、拒絕污染校正基準",
         "```",
         "",
-        "執行期**零第三方相依**（HTTP/SSE 用標準函式庫實作）。",
-        "這讓上面那句「三個指令」是可驗證的事實，也讓測試不會因為缺套件而被靜默跳過。",
+        "**核心與 demos 的執行期零第三方相依**（HTTP/SSE 用標準函式庫實作）。",
+        "這讓上面那句「三個指令」是可驗證的事實。",
+        "",
+        "`artiq_sim`、`artiq_program` 與 D13/D14 的舊名稱為 migration compatibility 保留；",
+        "它們現在是獨立實作的 **clean-room ARTIQ-like compatibility lanes**，只對齊公開的",
+        "experiment/device API shape 與遷移工作流，不 import ARTIQ/DAX，也不宣稱 binary、",
+        "compiler、gateware 或任何 vendor-private protocol compatibility。",
+        "",
+        "```bash",
+        "python demos/d13_artiq_daxsim/run.py        # clean-room API-shape compatibility lane",
+        "python demos/d14_laser_free_compiler/run.py # Raman vs MAGIC-inspired reference compiler",
+        "```",
+        "",
+        "兩支 demo 都在 vanilla Python 上執行 deterministic synthetic reference runtime；",
+        "輸出只能支持 `software_simulated`，不是 ARTIQ compiler 或硬體驗證。",
         "",
         "## 目前的規模（全部由 `tools/render_ssot.py` 實際量出）",
         "",
         "| 項目 | 數量 | 怎麼量的 |",
         "|---|---|---|",
         f"| 執行 lane | {nums['lanes']} | `len(registry.all_descriptors())` |",
-        f"| HTTP 路由（**自己寫的**） | {nums['routes']} | `tisl.service.ROUTE_COUNT`，由測試斷言 |",
+        f"| 閘的物理機制（modality） | {nums['modalities']} | `len(compiler.modality_ids())` |",
+        f"| 內建裝置設定檔 | {nums['profiles']} | `len(profile_store.builtin())` |",
+        f"| HTTP 路由（**自己寫的**） | {nums['routes']} | `len(service.ROUTES)`——其中 {nums['api_routes']} 個是 API |",
         f"| 故障目錄 | {nums['failures']} | `len(FAILURE_CATALOG)` |",
         f"| 擬合模型 | {nums['fitters']} | `len(analysis.names())` |",
         f"| 證據等級 | {nums['claim_levels']} | `len(ClaimLevel)` |",
-        f"| 測試函式 | {nums['test_functions']} | `grep -c '^def test_' tests/` |",
+        f"| 測試函式 | {nums['test_functions']} | AST parse of `tests/**/*.py` |",
         f"| 測試案例（參數化展開後） | {nums['test_cases']} | `pytest --collect-only -q` |",
         f"| 盤點的能力 | {len(caps['capabilities'])} | `capabilities.yaml` |",
         f"| 規劃的 demo | {len(demos['demos'])} | `demos.yaml` |",
         f"| 非功能性需求 | {len(qas['quality_attributes'])} | `quality_attributes.yaml` |",
         "",
-        "兩行值得說明：",
+        "三行值得說明：",
         "",
         "* **HTTP 路由**只算自己寫的 handler，框架自動產生的文件頁不計入。",
         "  把它們算成自己實作的 API 是很常見的灌水，而且差額通常剛好讓數字看起來更好。",
+        f"  這個數字現在是 `len(ROUTES)` 量出來的；在此之前它是一個手寫的常數，",
+        "  由一個斷言「常數等於同一個常數」的測試「保護」著——那證明不了伺服器真的有幾個路由。",
         "* **測試函式 vs 測試案例**是兩件事：前者是寫了幾個測試，後者是參數化展開後實際跑幾次。",
         "  只報後者會讓工作量看起來比較大。兩個都報，讀者自己判斷。",
+        "* **內建設定檔**是參考值，不是任何機器的校正值。要接自己的機器，",
+        "  複製 `profiles/*.json` 改成自己的，並設 `TISL_PROFILE_DIR`。",
+        "",
+        "## 前後端分離",
+        "",
+        "```",
+        f"GET {'/api/v1'}          ← API 自我描述，與路由器讀同一張表",
+        "src/tisl/service/api.py  ← 契約（一張表：路由器 + 文件 + 計數）",
+        "src/tisl/gui/            ← optional PyQt6 desktop，只透過 /api/v1 說話",
+        "```",
+        "",
+        "後端是純 HTTP/SSE API，不掛載 HTML/CSS/JS，也不 import Qt。PyQt6 前端只有",
+        "`gui/api_client.py` 可以開網路連線；screens 不能繞過它。架構測試會在封鎖 PyQt import",
+        "的情況下實際建立 API server，並以 offscreen Qt 啟動 Scan 與 Quantum Fullstack 兩個 workspace。",
+        "安裝 PyQt dependency：`python -m pip install -e '.[gui]'`。之後在 repo 根目錄只需執行",
+        "`./start_pyqt.sh`；腳本固定使用 repo 自己的 `.venv`，不會混用目前啟用的 conda env。",
+        "第一次會自動建立 `.venv` 並安裝 PyQt6；已有 API 就沿用，否則一併啟動。",
         "",
         "## 證據等級",
         "",
@@ -154,7 +222,7 @@ def render_readme(caps: dict, qas: dict, demos: dict, nums: dict) -> str:
         "| ID | 標題 | 展示的非功能性 | 狀態 |",
         "|---|---|---|---|",
     ]
-    shipped = {"D1", "D2"}
+    shipped = shipped_demo_ids()
     for demo in demos["demos"]:
         nfr = ", ".join(demo.get("nfr_demonstrated", [])[:4])
         state = "✅ shipped" if demo["id"] in shipped else "planned"
@@ -182,8 +250,8 @@ def render_readme(caps: dict, qas: dict, demos: dict, nums: dict) -> str:
         "| [EVIDENCE_MODEL.md](docs/EVIDENCE_MODEL.md) | 證據等級與十環節溯源鏈 |",
         "| [ARCHITECTURE_OPTIONS.md](docs/ARCHITECTURE_OPTIONS.md) | 三個架構方案與選型理由 |",
         "| [REPOSITORY_BLUEPRINT.md](docs/REPOSITORY_BLUEPRINT.md) | 模組責任與依賴邊界 |",
-        "| [DEMO_CATALOG.md](docs/DEMO_CATALOG.md) | 12 個 demo 的完整規格 |",
-        "| [QUALITY_ATTRIBUTES.md](docs/QUALITY_ATTRIBUTES.md) | 20 項非功能性能力 |",
+        f"| [DEMO_CATALOG.md](docs/DEMO_CATALOG.md) | {len(demos['demos'])} 個 demo 的完整規格 |",
+        f"| [QUALITY_ATTRIBUTES.md](docs/QUALITY_ATTRIBUTES.md) | {len(qas['quality_attributes'])} 項非功能性能力 |",
         "| [PUBLICATION_BOUNDARY.md](docs/PUBLICATION_BOUNDARY.md) | 可以說什麼、不可以說什麼 |",
         "| [TEAM_BUILDING_PLAYBOOK.md](docs/TEAM_BUILDING_PLAYBOOK.md) | 模組所有權、DoD、貢獻流程 |",
         "| [IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) | 里程碑與驗收條件 |",

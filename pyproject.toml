@@ -20,6 +20,8 @@ dependencies = []
 # 只有 SSOT 生成工具需要 YAML。核心與 demo 不需要。
 tools = ["pyyaml>=6.0"]
 dev = ["pyyaml>=6.0", "pytest>=8.0"]
+# 桌面 GUI 是 optional：headless API、compiler 與模擬 runtime 不 import Qt。
+gui = ["PyQt6>=6.7,<7"]
 
 [project.scripts]
 tisl = "tisl.cli:main"
@@ -27,7 +29,15 @@ tisl = "tisl.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+"tisl" = ["device_db/*.json", "automation_profiles/*.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # 沒有預設排除的 marker。任何 skip 都必須在摘要中可見（見 CI 的 -ra）。
 addopts = "-ra --strict-markers"
+markers = [
+    # Legacy marker name retained for migration compatibility.  These tests exercise
+    # the bundled clean-room ARTIQ-like runtime and require no vendor dependencies.
+    "daxsim: clean-room ARTIQ-like compatibility tests (stdlib runtime)",
+]

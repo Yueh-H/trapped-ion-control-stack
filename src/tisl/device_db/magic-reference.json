@@ -1,0 +1,262 @@
+{
+  "schema_version": "tisl.device-db/v1",
+  "profile": {
+    "name": "magic-reference",
+    "summary": "MAGIC-inspired vendor-neutral deterministic reference; simulated only and not a vendor-certified hardware configuration.",
+    "simulated": true,
+    "reference": true,
+    "vendor_certified": false
+  },
+  "devices": [
+    {
+      "name": "core",
+      "driver": "reference.core",
+      "transport": "simulated",
+      "arguments": {
+        "simulated": true,
+        "reference": true,
+        "vendor_certified": false,
+        "resource_group": "reference-state"
+      },
+      "methods": [
+        {
+          "name": "clock",
+          "parameters": [],
+          "returns": "json",
+          "summary": "Read deterministic simulated time."
+        },
+        {
+          "name": "reset",
+          "parameters": [],
+          "returns": "json",
+          "summary": "Reset all reference device state."
+        }
+      ],
+      "summary": "Shared deterministic reference clock and reset controller."
+    },
+    {
+      "name": "microwave0",
+      "driver": "reference.microwave",
+      "transport": "simulated",
+      "arguments": {
+        "simulated": true,
+        "reference": true,
+        "vendor_certified": false,
+        "resource_group": "reference-state",
+        "modality": "microwave_nearfield",
+        "min_frequency_mhz": 0.001,
+        "max_frequency_mhz": 6000.0,
+        "max_pulse_duration_us": 1000000.0
+      },
+      "methods": [
+        {
+          "name": "set_frequency",
+          "parameters": [
+            {"name": "value_mhz", "type": "float", "required": true, "unit": "MHz", "minimum": 0.001, "maximum": 6000.0}
+          ],
+          "returns": "json",
+          "summary": "Set the reference microwave frequency in MHz."
+        },
+        {
+          "name": "set_amplitude",
+          "parameters": [
+            {"name": "value", "type": "float", "required": true, "unit": "normalized", "minimum": 0.0, "maximum": 1.0}
+          ],
+          "returns": "json",
+          "summary": "Set normalized reference amplitude."
+        },
+        {
+          "name": "set_phase",
+          "parameters": [
+            {"name": "value_turns", "type": "float", "required": true, "unit": "turn"}
+          ],
+          "returns": "json",
+          "summary": "Set reference RF phase in turns."
+        },
+        {
+          "name": "output",
+          "parameters": [
+            {"name": "enabled", "type": "bool", "required": true}
+          ],
+          "returns": "json",
+          "summary": "Enable or disable the reference RF output."
+        },
+        {
+          "name": "pulse",
+          "parameters": [
+            {"name": "duration_us", "type": "float", "required": true, "unit": "us", "minimum": 0.0, "maximum": 1000000.0}
+          ],
+          "returns": "json",
+          "summary": "Advance simulated time by one microwave pulse."
+        },
+        {
+          "name": "status",
+          "parameters": [],
+          "returns": "json",
+          "summary": "Read deterministic RF source state."
+        }
+      ],
+      "summary": "Deterministic reference microwave/RF source; not vendor-certified."
+    },
+    {
+      "name": "detector0",
+      "driver": "reference.detector",
+      "transport": "simulated",
+      "arguments": {
+        "simulated": true,
+        "reference": true,
+        "vendor_certified": false,
+        "resource_group": "reference-state"
+      },
+      "methods": [
+        {
+          "name": "sample",
+          "parameters": [
+            {"name": "shots", "type": "int", "required": true, "minimum": 1},
+            {"name": "seed", "type": "int", "required": false}
+          ],
+          "returns": "json",
+          "summary": "Return deterministic synthetic counts from current reference state."
+        }
+      ],
+      "summary": "Deterministic synthetic detector; not physical evidence."
+    },
+    {
+      "name": "dc_supply0",
+      "driver": "reference.dc_supply",
+      "transport": "simulated",
+      "arguments": {
+        "simulated": true,
+        "reference": true,
+        "vendor_certified": false,
+        "resource_group": "reference-state",
+        "channels": 4,
+        "min_voltage_v": -10.0,
+        "max_voltage_v": 10.0,
+        "max_current_a": 1.0,
+        "simulated_load_ohm": 1000.0
+      },
+      "methods": [
+        {
+          "name": "set_voltage",
+          "parameters": [
+            {"name": "channel", "type": "int", "required": true, "minimum": 0, "maximum": 3},
+            {"name": "value_v", "type": "float", "required": true, "unit": "V", "minimum": -10.0, "maximum": 10.0}
+          ],
+          "returns": "json",
+          "summary": "Set one simulated DC channel voltage."
+        },
+        {
+          "name": "set_current_limit",
+          "parameters": [
+            {"name": "channel", "type": "int", "required": true, "minimum": 0, "maximum": 3},
+            {"name": "value_a", "type": "float", "required": true, "unit": "A", "minimum": 0.000001, "maximum": 1.0}
+          ],
+          "returns": "json",
+          "summary": "Set one simulated DC channel current compliance limit."
+        },
+        {
+          "name": "output",
+          "parameters": [
+            {"name": "channel", "type": "int", "required": true, "minimum": 0, "maximum": 3},
+            {"name": "enabled", "type": "bool", "required": true}
+          ],
+          "returns": "json",
+          "summary": "Enable or disable one simulated DC channel."
+        },
+        {
+          "name": "measure",
+          "parameters": [
+            {"name": "channel", "type": "int", "required": true, "minimum": 0, "maximum": 3}
+          ],
+          "returns": "json",
+          "summary": "Read deterministic voltage, current, output and interlock state."
+        },
+        {
+          "name": "safe_state",
+          "parameters": [],
+          "returns": "json",
+          "summary": "Disable every output and return every channel to zero volts."
+        }
+      ],
+      "summary": "Four-channel deterministic DC power supply with compliance interlock."
+    },
+    {
+      "name": "awg0",
+      "driver": "reference.segmented_awg",
+      "transport": "simulated",
+      "arguments": {
+        "simulated": true,
+        "reference": true,
+        "vendor_certified": false,
+        "resource_group": "reference-state",
+        "max_segments": 32,
+        "max_segment_duration_us": 1000000.0,
+        "max_total_duration_us": 2000000.0,
+        "max_frequency_mhz": 500.0
+      },
+      "methods": [
+        {
+          "name": "configure_segments",
+          "parameters": [
+            {
+              "name": "segments",
+              "type": "json",
+              "required": true,
+              "schema": {
+                "type": "array",
+                "min_items": 1,
+                "max_items": 32,
+                "sum_field": "duration_us",
+                "sum_maximum": 2000000.0,
+                "items": {
+                  "type": "object",
+                  "required": ["duration_us", "amplitude", "phase_turns", "frequency_mhz"],
+                  "additional_properties": false,
+                  "properties": {
+                    "duration_us": {"type": "number", "exclusive_minimum": 0.0, "maximum": 1000000.0},
+                    "amplitude": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+                    "phase_turns": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+                    "frequency_mhz": {"type": "number", "minimum": 0.0, "maximum": 500.0}
+                  }
+                }
+              }
+            }
+          ],
+          "returns": "json",
+          "summary": "Validate and load a bounded segmented waveform with a content hash."
+        },
+        {
+          "name": "arm",
+          "parameters": [],
+          "returns": "json",
+          "summary": "Arm a previously configured waveform."
+        },
+        {
+          "name": "trigger",
+          "parameters": [],
+          "returns": "json",
+          "summary": "Trigger one armed waveform and advance deterministic shared time."
+        },
+        {
+          "name": "abort",
+          "parameters": [],
+          "returns": "json",
+          "summary": "Disarm and clear the triggered state without deleting the waveform."
+        },
+        {
+          "name": "status",
+          "parameters": [],
+          "returns": "json",
+          "summary": "Read deterministic AWG configuration and state."
+        }
+      ],
+      "summary": "Deterministic bounded segmented AWG reference; no physical waveform output."
+    }
+  ],
+  "aliases": {
+    "mw0": "microwave0",
+    "rf0": "microwave0",
+    "dc0": "dc_supply0"
+  }
+}

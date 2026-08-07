@@ -5,20 +5,46 @@
 """
 
 from .broker import DEFAULT_COMMIT_TIMEOUT_S, StreamBroker, Subscriber
+from .device_database import (
+    DEVICE_DATABASE_SCHEMA,
+    DeviceDatabase,
+    DeviceDatabaseError,
+    load_device_database,
+)
+from .device_registry import BoundDevice, DeviceFactory, DeviceRegistry, DeviceRegistryError
 from .evidence import build_bundle, limits_for
 from .faults import Fault, FaultKind, RetryPolicy
 from .lifecycle import InvalidTransition, RunLifecycle, derive_public_status
 from .pipeline import Pipeline, RunContext
 from .ports import ExecutionAdapter, PointSink
+from .parameter_workspace import (
+    ParameterWorkspaceConflict,
+    ParameterWorkspaceStore,
+    ParameterWorkspaceStoreError,
+)
 from .preflight import PreflightReport, PreflightResult, run_all
+from .runtime import Experiment, ExperimentRunResult, ExperimentRuntime, StageTrace
 
 __all__ = [
     "DEFAULT_COMMIT_TIMEOUT_S",
+    "DEVICE_DATABASE_SCHEMA",
+    "BoundDevice",
+    "DeviceFactory",
+    "DeviceDatabase",
+    "DeviceDatabaseError",
+    "DeviceRegistry",
+    "DeviceRegistryError",
     "ExecutionAdapter",
+    "Experiment",
+    "ExperimentRunResult",
+    "ExperimentRuntime",
     "Fault",
     "FaultKind",
     "InvalidTransition",
     "Pipeline",
+    "ParameterWorkspaceConflict",
+    "ParameterWorkspaceStore",
+    "ParameterWorkspaceStoreError",
     "PointSink",
     "PreflightReport",
     "PreflightResult",
@@ -27,8 +53,10 @@ __all__ = [
     "RunLifecycle",
     "StreamBroker",
     "Subscriber",
+    "StageTrace",
     "build_bundle",
     "derive_public_status",
     "limits_for",
+    "load_device_database",
     "run_all",
 ]

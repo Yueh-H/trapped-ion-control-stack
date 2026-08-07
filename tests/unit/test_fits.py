@@ -6,7 +6,7 @@ from tisl.analysis import get, names
 
 
 def test_registry_lists_known_fitters():
-    assert set(names()) >= {"rabi", "exponential_decay", "linear"}
+    assert set(names()) >= {"rabi", "exponential_decay", "linear", "ramsey", "lorentzian"}
 
 
 def test_unknown_fitter_fails_loudly():
@@ -37,6 +37,20 @@ def test_decay_recovers_tau():
     fit = get("exponential_decay")(xs, ys)
     assert fit["r_squared"] > 0.999
     assert abs(fit["tau"] - tau) < 0.1
+
+
+def test_ramsey_recovers_period_and_lorentzian_recovers_center():
+    xs = [-6.0 + 0.25 * index for index in range(49)]
+    ramsey = [0.5 + 0.45 * math.cos(2 * math.pi * (x - 0.6) / 4.0) for x in xs]
+    ramsey_fit = get("ramsey")(xs, ramsey)
+    assert ramsey_fit["r_squared"] > 0.999
+    assert ramsey_fit["period"] == pytest.approx(4.0, abs=0.05)
+
+    spectrum = [0.03 + 0.9 / (1 + ((x - 1.8) / 2.4) ** 2) for x in xs]
+    spectrum_fit = get("lorentzian")(xs, spectrum)
+    assert spectrum_fit["r_squared"] > 0.999
+    assert spectrum_fit["center"] == pytest.approx(1.8, abs=0.25)
+    assert spectrum_fit["fwhm"] == pytest.approx(4.8, abs=0.5)
 
 
 def test_fits_are_deterministic():

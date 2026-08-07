@@ -33,6 +33,14 @@ class AdapterCapability:
     requires_human_approval: bool = False
     #: 產生的資料是否為合成。
     synthetic: bool = True
+    #: 這條 lane 在同一個 claim level 之上**還有**什麼不能證明。
+    #:
+    #: 等級本身推導出來的限制（見 ``core.evidence.limits_for``）是所有 lane
+    #: 共通的；但兩條同為 ``software_simulated`` 的 lane 可以有不同的盲點——
+    #: 例如「這個模擬器不編譯 kernel」只對其中一條成立。
+    #: 讓 lane 在**能力宣告**裡帶著自己的限制，新增一條 lane 仍然是零修改，
+    #: 而且限制會自動跟著證據包走，不必靠呼叫端記得填。
+    extra_limits: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

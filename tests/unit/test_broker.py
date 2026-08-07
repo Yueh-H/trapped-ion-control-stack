@@ -4,8 +4,15 @@
 ``failure_injection`` 條目——**規格與測試是同一組事實的兩種寫法**。
 """
 
-from tisl.contracts import LifecycleEvent, LivePoint, Outcome, Phase, RunId
+import threading
+
+import pytest
+
+from tisl.contracts import (
+    LifecycleEvent, LivePoint, Outcome, Phase, RunConfig, RunId, ScanAxis,
+)
 from tisl.core import StreamBroker
+from tisl.service import RunManager
 
 
 class FakeClock:
@@ -41,6 +48,77 @@ def test_points_are_bound_to_their_own_run():
     broker.begin(RUN_A)
     assert broker.observe_point(_point(RUN_A, 0)) is True
     assert len(broker.view(RUN_A).points) == 1
+
+
+def test_live_point_event_carries_typed_per_qubit_marginals():
+    point = LivePoint(
+        run_id=RUN_A, index=3, x=1.25, y=0.7, shots=10, counts=(1, 2, 3, 4),
+        readout_qubits=(0, 2), per_qubit_counts=((4, 6), (3, 7)),
+    )
+    event = point.to_event()
+    assert event["counts"] == [1, 2, 3, 4]
+    assert event["readout_qubits"] == [0, 2]
+    assert event["per_qubit"] == [
+        {"qubit": 0, "bright_count": 6, "probability": 0.6,
+         "histogram": {"0": 4, "1": 6}},
+        {"qubit": 2, "bright_count": 7, "probability": 0.7,
+         "histogram": {"0": 3, "1": 7}},
+    ]
+
+
+def test_live_point_event_keeps_photon_histograms_distinct_from_outcomes():
+    point = LivePoint(
+        run_id=RUN_A, index=0, x=1.0, y=0.4, shots=5, counts=(3, 2),
+        readout_qubits=(0,), per_qubit_counts=((3, 2),),
+        per_qubit_photon_histograms=((1, 2, 0, 0, 0, 0, 1, 1),),
+        photon_count_threshold=6,
+    )
+
+    event = point.to_event()
+    assert event["photon_count_threshold"] == 6
+    assert event["per_qubit"][0]["histogram"] == {"0": 3, "1": 2}
+    assert event["per_qubit"][0]["photon_histogram"] == {
+        "0": 1, "1": 2, "6": 1, "7": 1,
+    }
+    assert event["per_qubit"][0]["mean_count"] == pytest.approx(3.0)
+
+
+@pytest.mark.parametrize(
+    "kwargs, message",
+    [
+        ({"readout_qubits": (0,)}, "provided together"),
+        ({"readout_qubits": (0,), "per_qubit_counts": ((2, 7),)}, "marginal count sum"),
+        ({"readout_qubits": (0, 0), "per_qubit_counts": ((5, 5), (5, 5))}, "unique"),
+        ({"readout_qubits": (0, 1), "per_qubit_counts": ((5, 5), (5, 5))},
+         "raw outcome bin count"),
+    ],
+)
+def test_live_point_rejects_ambiguous_per_qubit_telemetry(kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        LivePoint(run_id=RUN_A, index=0, x=0.0, y=0.5, shots=10, counts=(5, 5), **kwargs)
+
+
+def test_live_point_rejects_non_basis_or_negative_raw_counts():
+    with pytest.raises(ValueError, match=r"2\*\*n"):
+        LivePoint(run_id=RUN_A, index=0, x=0.0, y=0.5, shots=10, counts=(2, 3, 5))
+    with pytest.raises(ValueError, match="non-negative"):
+        LivePoint(run_id=RUN_A, index=0, x=0.0, y=0.5, shots=10, counts=(-1, 11))
+
+
+@pytest.mark.parametrize(
+    "kwargs, message",
+    [
+        ({"per_qubit_photon_histograms": ((5, 5),)}, "typed readout qubits"),
+        ({"readout_qubits": (0,), "per_qubit_counts": ((5, 5),),
+          "per_qubit_photon_histograms": ((4, 5),)}, "photon histogram sum"),
+        ({"readout_qubits": (0,), "per_qubit_counts": ((5, 5),),
+          "per_qubit_photon_histograms": ((5, 5),),
+          "photon_count_threshold": 1.5}, "non-negative integer"),
+    ],
+)
+def test_live_point_rejects_invalid_photon_telemetry(kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        LivePoint(run_id=RUN_A, index=0, x=0.0, y=0.5, shots=10, **kwargs)
 
 
 # --- failure injection: stale_point -----------------------------------------
@@ -179,3 +257,37 @@ def test_terminal_event_reports_how_much_was_rejected():
 
     terminal = [e for e in sub.drain() if e["type"] == "terminal"]
     assert terminal and terminal[0]["rejected_stale"] == 1
+
+
+def test_run_manager_publishes_terminal_only_after_result_is_queryable(monkeypatch):
+    entered_evidence = threading.Event()
+    release_evidence = threading.Event()
+    original_sha256 = RunConfig.sha256
+
+    def slow_sha256(config: RunConfig) -> str:
+        entered_evidence.set()
+        assert release_evidence.wait(timeout=2.0)
+        return original_sha256(config)
+
+    monkeypatch.setattr(RunConfig, "sha256", slow_sha256)
+    manager = RunManager(source_commit="0" * 40)
+    config = RunConfig(
+        profile_id="p", adapter="sim",
+        axes=(ScanAxis("raman", "time", 0.0, 4.0, 3),),
+        shots=5, qubits=(0,), seed=1, analysis="rabi", label="terminal-order",
+    )
+    handle = manager.submit(config, now="20260806-100000")
+    assert entered_evidence.wait(timeout=2.0)
+
+    view = manager.broker.view(handle.run_id)
+    assert view is not None
+    assert handle.result is None
+    assert handle.error is None
+    assert view.committed is False
+
+    release_evidence.set()
+    assert handle.thread is not None
+    handle.thread.join(timeout=2.0)
+    assert not handle.thread.is_alive()
+    assert handle.result is not None
+    assert view.committed is True

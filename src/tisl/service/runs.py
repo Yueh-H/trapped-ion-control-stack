@@ -14,7 +14,7 @@ from typing import Any
 
 from .. import registry
 from ..analysis import get as get_fitter
-from ..contracts import RunConfig, RunId, RunResult
+from ..contracts import LifecycleEvent, Outcome, RunConfig, RunId, RunResult
 from ..core import Pipeline, StreamBroker
 
 
@@ -66,29 +66,46 @@ class RunManager:
             return self._runs.get(run_id)
 
     def submit(self, cfg: RunConfig, *, now: str, blocking: bool = False) -> RunHandle:
+        # Resolve every named extension before minting an id, publishing to the
+        # broker, or inserting a handle.  A malformed adapter/analyzer request
+        # must be a side-effect-free admission failure.
+        adapter = registry.get(cfg.adapter)
+        analyzer = get_fitter(cfg.analysis)
         run_id = RunId.mint(cfg.label, now=now)
         handle = RunHandle(run_id=run_id, config=cfg)
-        with self._lock:
-            self._runs[str(run_id)] = handle
-        self.broker.begin(run_id)
+        pending_terminal_events: list[LifecycleEvent] = []
 
-        adapter = registry.get(cfg.adapter)
+        def publish_lifecycle(event: LifecycleEvent) -> None:
+            # Pipeline finalizes its lifecycle before it builds evidence.  Delay
+            # terminal-outcome events until the handle is queryable as done, so
+            # an SSE terminal can never race a GET /runs/{id} response.
+            if event.is_terminal or event.outcome is not Outcome.PENDING:
+                pending_terminal_events.append(event)
+            else:
+                self.broker.observe_lifecycle(event)
+
         pipeline = Pipeline(
             adapter,
             now=lambda: now,
-            analyzer=get_fitter(cfg.analysis),
+            analyzer=analyzer,
             analysis_version="1.0.0",
             source_commit=self._source_commit,
             on_point=self.broker.observe_point,
-            on_event=self.broker.observe_lifecycle,
+            on_event=publish_lifecycle,
             cancel=lambda: handle.cancel_flag[0],
         )
+        with self._lock:
+            self._runs[str(run_id)] = handle
+        self.broker.begin(run_id)
 
         def target() -> None:
             try:
                 handle.result = pipeline.run(cfg, run_id=run_id)
             except Exception as exc:  # noqa: BLE001
                 handle.error = f"{type(exc).__name__}: {exc}"
+            finally:
+                for event in pending_terminal_events:
+                    self.broker.observe_lifecycle(event)
 
         if blocking:
             target()

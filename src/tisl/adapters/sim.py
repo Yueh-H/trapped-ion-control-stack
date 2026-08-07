@@ -21,6 +21,12 @@ import time
 from ..contracts import AdapterCapability, ClaimLevel, LivePoint, RunConfig, RunId
 from ..core.ports import PointSink
 from ..registry import AdapterDescriptor
+from ..simulation import (
+    PHOTON_COUNT_THRESHOLD,
+    SyntheticExperimentError,
+    get_experiment,
+    synthetic_photon_histograms,
+)
 
 #: 模擬器的「真值」。它是我們自己設的——所以擬合出來的 R² 高，
 #: 只證明擬合鏈正確，**不證明物理正確**。
@@ -48,6 +54,13 @@ class SimAdapter:
 
     def execute(self, cfg: RunConfig, run_id: RunId, sink: PointSink) -> None:
         rng = random.Random(cfg.seed if cfg.seed is not None else 0)
+        model_id = cfg.extras.get("experiment_model")
+        if model_id is not None and not isinstance(model_id, str):
+            raise SyntheticExperimentError("extras.experiment_model must be a string")
+        model = get_experiment(model_id) if model_id else None
+        raw_parameters = cfg.extras.get("model_parameters", {})
+        if not isinstance(raw_parameters, dict):
+            raise SyntheticExperimentError("extras.model_parameters must be an object")
         grids = [axis.values() for axis in cfg.axes]
         # 模擬每點的採集耗時。真實系統的一個點要花時間，而「取消」這件事
         # 只有在執行確實需要時間時才有意義——否則測試會變成賽跑。
@@ -57,15 +70,37 @@ class SimAdapter:
             if delay > 0:
                 time.sleep(delay)
             x = coords[0]
-            p_bright = self._probability(x)
-            bright = _binomial(rng, cfg.shots, p_bright)
+            if model is None:
+                p_bright = self._probability(x)
+                correlated = False
+            else:
+                ideal = model.evaluate(x, raw_parameters)
+                p_bright = self._apply_readout_fidelity(ideal)
+                correlated = model.correlated_readout
+            counts = _sample_joint_counts(
+                rng, len(cfg.qubits), cfg.shots, p_bright, correlated=correlated,
+            )
+            per_qubit = []
+            for bit in range(len(cfg.qubits)):
+                bright = sum(
+                    value for outcome, value in enumerate(counts)
+                    if outcome & (1 << bit)
+                )
+                per_qubit.append((cfg.shots - bright, bright))
+            bright = per_qubit[0][1]
             point = LivePoint(
                 run_id=run_id,
                 index=index,
                 x=x,
                 y=bright / cfg.shots,
                 shots=cfg.shots,
-                counts=(bright, cfg.shots - bright),
+                counts=counts,
+                readout_qubits=cfg.qubits,
+                per_qubit_counts=tuple(per_qubit),
+                per_qubit_photon_histograms=synthetic_photon_histograms(
+                    tuple(per_qubit), seed=cfg.seed or 0, point_index=index,
+                ),
+                photon_count_threshold=PHOTON_COUNT_THRESHOLD,
             )
             if not sink(point):
                 return
@@ -73,6 +108,9 @@ class SimAdapter:
     def _probability(self, t: float) -> float:
         ideal = math.sin(math.pi * t / (2.0 * self._t_pi)) ** 2
         # 讀出誤差把對比壓縮，但不改變週期——這是真實系統的行為。
+        return self._apply_readout_fidelity(ideal)
+
+    def _apply_readout_fidelity(self, ideal: float) -> float:
         return (1.0 - self._fidelity) + (2.0 * self._fidelity - 1.0) * ideal
 
 
@@ -89,11 +127,25 @@ DESCRIPTOR = AdapterDescriptor(
 )
 
 
-def _binomial(rng: random.Random, n: int, p: float) -> int:
-    """用 stdlib 抽二項分佈。
-
-    n 在這裡只有幾百，直接抽 n 次比引入 numpy 划算，
-    而且**抽樣順序完全確定**，這是 replay 能逐 byte 比對的前提。
-    """
-    p = min(1.0, max(0.0, p))
-    return sum(1 for _ in range(n) if rng.random() < p)
+def _sample_joint_counts(
+    rng: random.Random,
+    qubit_count: int,
+    shots: int,
+    p_bright: float,
+    *,
+    correlated: bool = False,
+) -> tuple[int, ...]:
+    """Sample one joint computational-basis outcome per shot."""
+    p_bright = min(1.0, max(0.0, p_bright))
+    counts = [0] * (1 << qubit_count)
+    for _shot in range(shots):
+        if correlated:
+            outcome = (1 << qubit_count) - 1 if rng.random() < p_bright else 0
+            counts[outcome] += 1
+            continue
+        outcome = 0
+        for bit in range(qubit_count):
+            if rng.random() < p_bright:
+                outcome |= 1 << bit
+        counts[outcome] += 1
+    return tuple(counts)

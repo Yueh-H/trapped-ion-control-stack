@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from .device_api import DeviceContractError, json_safe
 from .evidence import EvidenceBundle, sha256_of
 from .ids import RunId
 from .telemetry import TerminalState
@@ -12,6 +14,9 @@ from .telemetry import TerminalState
 
 class ConfigError(ValueError):
     """設定不合法。在提交之前擋下來，不要讓它跑到一半才死。"""
+
+
+MAX_RUN_QUBITS = 12
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +30,23 @@ class ScanAxis:
     points: int
 
     def __post_init__(self) -> None:
+        if not isinstance(self.block, str) or not self.block.strip():
+            raise ConfigError("axis block must be a non-empty string")
+        if not isinstance(self.param, str) or not self.param.strip():
+            raise ConfigError("axis param must be a non-empty string")
+        for name, value in (("start", self.start), ("stop", self.stop)):
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ConfigError(f"axis {self.block}.{self.param} {name} must be numeric")
+            try:
+                number = float(value)
+            except (OverflowError, ValueError) as exc:
+                raise ConfigError(
+                    f"axis {self.block}.{self.param} {name} must be finite"
+                ) from exc
+            if not math.isfinite(number):
+                raise ConfigError(f"axis {self.block}.{self.param} {name} must be finite")
+        if type(self.points) is not int:
+            raise ConfigError(f"axis {self.block}.{self.param} points must be an integer")
         if self.points < 1:
             raise ConfigError(f"axis {self.block}.{self.param} needs at least 1 point")
         if self.points > 1 and self.start == self.stop:
@@ -56,14 +78,35 @@ class RunConfig:
     extras: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        for name in ("profile_id", "adapter", "analysis", "label"):
+            value = getattr(self, name)
+            if type(value) is not str or not value.strip():
+                raise ConfigError(f"{name} must be a non-empty string")
         if not self.axes:
             raise ConfigError("a run needs at least one scan axis")
-        if self.shots <= 0:
+        if type(self.shots) is not int or self.shots <= 0:
             raise ConfigError("shots must be positive")
         if not self.qubits:
             raise ConfigError("a run needs at least one qubit")
+        if len(self.qubits) > MAX_RUN_QUBITS:
+            raise ConfigError(
+                f"a run supports at most {MAX_RUN_QUBITS} qubits because dense joint "
+                "readout grows as 2**n"
+            )
         if len(set(self.qubits)) != len(self.qubits):
             raise ConfigError(f"duplicate qubits in {self.qubits}")
+        if any(type(qubit) is not int or qubit < 0 for qubit in self.qubits):
+            raise ConfigError("qubits must be non-negative integers")
+        if self.seed is not None and (type(self.seed) is not int or self.seed < 0):
+            raise ConfigError("seed must be a non-negative integer or null")
+        if type(self.extras) is not dict:
+            raise ConfigError("extras must be a JSON object")
+        try:
+            safe_extras = json_safe(self.extras, path="extras")
+        except DeviceContractError as exc:
+            raise ConfigError(str(exc)) from exc
+        assert isinstance(safe_extras, dict)
+        object.__setattr__(self, "extras", safe_extras)
 
     @property
     def total_points(self) -> int:

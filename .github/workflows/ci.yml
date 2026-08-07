@@ -7,40 +7,104 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
     strategy:
       matrix:
         python-version: ["3.11", "3.12"]
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install Qt runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends --yes libegl1
+
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
 
       - name: Install
-        run: pip install -e ".[dev]"
+        run: pip install -e ".[dev,gui]"
 
-      # -ra 讓每一個 skip 都在摘要中出現。
-      # 靜默跳過的測試會讓「CI 全綠」這句話失去意義——那是一個真實踩過的坑。
+      - name: No vendor runtime imports
+        run: |
+          if rg -n -g '*.py' '^\s*(from|import)\s+(artiq|dax)(\.|\s|$)' src tests demos; then
+            echo "::error::clean-room stack must not import ARTIQ or DAX"
+            exit 1
+          fi
+
+      - name: Wheel contains the desktop client and reference data
+        run: |
+          python -m pip wheel . --no-deps --wheel-dir dist
+          python - <<'PY'
+          import glob, zipfile
+          wheel, = glob.glob("dist/tisl-*.whl")
+          with zipfile.ZipFile(wheel) as archive:
+              names = set(archive.namelist())
+          required = {
+              "tisl/gui/api_client.py",
+              "tisl/gui/main_window.py",
+              "tisl/gui/scan_tab.py",
+              "tisl/gui/fullstack_tab.py",
+              "tisl/device_db/magic-reference.json",
+          }
+          missing = required - names
+          forbidden = sorted(name for name in names if name.startswith("tisl/service/ui/"))
+          assert not missing, f"wheel is missing desktop modules: {sorted(missing)}"
+          assert not forbidden, f"wheel still contains retired browser assets: {forbidden}"
+          print("wheel contains the PyQt client and reference device database")
+          PY
+
+      # Legacy daxsim-named tests are now clean-room and must execute on vanilla Python.
       - name: Tests
         run: pytest -ra
 
-      - name: No silently skipped tests
+      - name: No skipped compatibility tests
         run: |
           pytest -ra -q 2>&1 | tee /tmp/pytest.out
-          if grep -qE "^SKIPPED|skipped" /tmp/pytest.out; then
-            echo "::error::tests were skipped; every skip must be justified in the summary"
-            grep -E "^SKIPPED|skipped" /tmp/pytest.out
+          if grep -qE "^SKIPPED" /tmp/pytest.out; then
+            echo "::error::clean-room compatibility tests must run, not skip"
+            grep -E "^SKIPPED" /tmp/pytest.out
             exit 1
           fi
 
       - name: SSOT is in sync with its generated files
         run: python tools/render_ssot.py --check
 
+      - name: Generated device profiles are in sync with their source
+        run: python tools/render_profiles.py --check
+
+      # 前後端分離不是一句宣稱：這一步實際打 API，不 import PyQt。
+      - name: The API answers without the desktop client
+        run: |
+          python - <<'PY'
+          import json, threading, urllib.request
+          from tisl.service import API_PREFIX, RunManager, make_server
+          manager = RunManager(source_commit="ci")
+          httpd = make_server(manager, host="127.0.0.1", port=0)
+          threading.Thread(target=httpd.serve_forever, daemon=True).start()
+          base = f"http://127.0.0.1:{httpd.server_address[1]}"
+          for path in ("", "/health", "/lanes", "/profiles"):
+              with urllib.request.urlopen(base + API_PREFIX + path, timeout=5) as r:
+                  assert r.status == 200, path
+          body = json.dumps({"qasm": "qubit[1] q;\nx q[0];\nmeasure q[0];\n",
+                             "profile": "raman-reference"}).encode()
+          req = urllib.request.Request(base + API_PREFIX + "/programs/compile", data=body,
+                                       headers={"Content-Type": "application/json"})
+          with urllib.request.urlopen(req, timeout=5) as r:
+              assert json.load(r)["pulses"] > 0
+          httpd.shutdown()
+          print("API reachable without importing the desktop client")
+          PY
+
       - name: Demos actually run
         run: |
           python demos/d01_live_point/run.py
           python demos/d02_software_sim/run.py
+          # Legacy names retained; both use the bundled clean-room runtime.
+          python demos/d13_artiq_daxsim/run.py
+          python demos/d14_laser_free_compiler/run.py
 
       - name: CLI entry points
         run: |
