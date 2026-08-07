@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import html
 import subprocess
 import sys
@@ -53,6 +54,20 @@ def shipped_demo_ids() -> set[str]:
     return found
 
 
+def count_test_functions(root: Path = ROOT) -> int:
+    """Count test functions from Python source, never cache/build artifacts."""
+
+    total = 0
+    for path in sorted((root / "tests").rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        total += sum(
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name.startswith("test_")
+            for node in ast.walk(tree)
+        )
+    return total
+
+
 def measured() -> dict[str, int | str]:
     """實際量出來的數字。每一個都附產生方式。"""
     sys.path.insert(0, str(ROOT / "src"))
@@ -68,10 +83,6 @@ def measured() -> dict[str, int | str]:
     #   test functions —— 我寫了幾個測試
     #   test cases     —— 參數化展開後實際跑幾次
     # 這正是本 repo 宣稱要防的那類數字問題（見 counting_rules）。
-    functions = subprocess.run(
-        ["grep", "-rhoE", r"^def test_|^    def test_", "tests"],
-        cwd=ROOT, capture_output=True, text=True,
-    ).stdout.splitlines()
     collected = subprocess.run(
         [sys.executable, "-m", "pytest", "--collect-only", "-q"],
         cwd=ROOT, capture_output=True, text=True,
@@ -90,7 +101,7 @@ def measured() -> dict[str, int | str]:
         "failures": len(FAILURE_CATALOG),
         "fitters": len(fitter_names()),
         "claim_levels": len(ClaimLevel),
-        "test_functions": len(functions),
+        "test_functions": count_test_functions(),
         "test_cases": cases,
     }
 
@@ -155,7 +166,7 @@ def render_readme(caps: dict, qas: dict, demos: dict, nums: dict) -> str:
         f"| 故障目錄 | {nums['failures']} | `len(FAILURE_CATALOG)` |",
         f"| 擬合模型 | {nums['fitters']} | `len(analysis.names())` |",
         f"| 證據等級 | {nums['claim_levels']} | `len(ClaimLevel)` |",
-        f"| 測試函式 | {nums['test_functions']} | `grep -c '^def test_' tests/` |",
+        f"| 測試函式 | {nums['test_functions']} | AST parse of `tests/**/*.py` |",
         f"| 測試案例（參數化展開後） | {nums['test_cases']} | `pytest --collect-only -q` |",
         f"| 盤點的能力 | {len(caps['capabilities'])} | `capabilities.yaml` |",
         f"| 規劃的 demo | {len(demos['demos'])} | `demos.yaml` |",
