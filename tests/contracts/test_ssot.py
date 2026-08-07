@@ -4,13 +4,12 @@
 這個檔案檢查兩件事：SSOT 本身合法，以及生成物沒有漂移。
 """
 
+import importlib.util
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
-
-from tools.render_ssot import count_test_functions
 
 yaml = pytest.importorskip(
     "pyyaml" if False else "yaml",
@@ -18,6 +17,13 @@ yaml = pytest.importorskip(
 )
 
 ROOT = Path(__file__).resolve().parents[2]
+_RENDER_SPEC = importlib.util.spec_from_file_location(
+    "tisl_render_ssot", ROOT / "tools" / "render_ssot.py"
+)
+assert _RENDER_SPEC is not None and _RENDER_SPEC.loader is not None
+_RENDER_MODULE = importlib.util.module_from_spec(_RENDER_SPEC)
+_RENDER_SPEC.loader.exec_module(_RENDER_MODULE)
+count_test_functions = _RENDER_MODULE.count_test_functions
 
 CLAIM_LEVELS = {
     "planned_only", "implemented", "unit_tested", "integration_tested",
