@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -187,7 +188,12 @@ def cmd_replay(args: argparse.Namespace) -> int:
     payload = records.load(Path(args.record))
     cfg = records.config_from_record(payload)
     expected = payload["evidence_sha256"]
-    result = _build_pipeline(cfg).run(cfg)
+    raw_was_recorded = payload.get("evidence", {}).get("raw_data") is not None
+    if raw_was_recorded:
+        with tempfile.TemporaryDirectory(prefix="tisl-replay-") as output:
+            result = _build_pipeline(cfg, out=output).run(cfg)
+    else:
+        result = _build_pipeline(cfg).run(cfg)
     actual = result.evidence.content_sha256()
     ok = actual == expected
     print(f"record   : {args.record}")
