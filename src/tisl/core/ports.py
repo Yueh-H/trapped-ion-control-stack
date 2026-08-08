@@ -14,6 +14,7 @@ from typing import Protocol, runtime_checkable
 
 from ..contracts import (
     AdapterCapability,
+    Artifact,
     DeviceCapabilities,
     HardwareReadiness,
     HardwareSafetyDocuments,
@@ -25,6 +26,36 @@ from ..contracts import (
 
 #: 執行端每完成一個點就呼叫一次。回傳 False 代表請求停止（取消）。
 PointSink = Callable[[LivePoint], bool]
+
+
+@runtime_checkable
+class CancellationAwarePointSink(Protocol):
+    """Optional sink extension for adapters that can poll between points."""
+
+    def __call__(self, point: LivePoint) -> bool: ...
+
+    def cancelled(self) -> bool:
+        """Return the caller's current cancellation state without publishing."""
+
+
+@runtime_checkable
+class RetryControlledExecutionAdapter(Protocol):
+    """Optional adapter policy for work with pre-point external side effects."""
+
+    retry_before_first_point: bool
+
+
+@runtime_checkable
+class ArtifactWriter(Protocol):
+    """Persist a run's bounded points and return a content-addressed reference.
+
+    The execution core owns neither a filesystem nor an object-storage SDK. A
+    composition root supplies this port, and the returned :class:`Artifact`
+    binds the evidence bundle to the stored bytes by digest.
+    """
+
+    def __call__(self, run_id: RunId, points: list[LivePoint]) -> Artifact:
+        ...
 
 
 @runtime_checkable

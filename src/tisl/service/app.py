@@ -699,6 +699,9 @@ class Handler(BaseHTTPRequestHandler):
             for bid, d in sorted(registry.all_descriptors().items())
         ])
 
+    def _h_plugins(self, _params, _payload) -> None:
+        self._json(200, registry.plugin_catalog())
+
     def _h_profiles(self, _params, _payload) -> None:
         from ..compiler import profile_store
 

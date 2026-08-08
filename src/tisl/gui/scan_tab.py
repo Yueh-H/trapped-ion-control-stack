@@ -35,7 +35,7 @@ from PyQt6.QtWidgets import (
     QDialogButtonBox,
 )
 
-from ..contracts import PARAMETER_WORKSPACE_REFERENCE_FIELD
+from ..contracts import PARAMETER_WORKSPACE_REFERENCE_FIELD, PLUGIN_PARAMETERS_KEY
 from ..contracts.workspace_keys import WorkspaceSelection, WorkspaceValue
 from .livepoint import LivePointPanel
 from .structured_views import (
@@ -122,6 +122,8 @@ class ScanTab(QWidget):
         self.profiles: list[dict[str, Any]] = []
         self.profile_drafts: dict[str, dict[str, Any]] = {}
         self.lanes: list[dict[str, Any]] = []
+        self.plugins: dict[str, dict[str, Any]] = {}
+        self._plugin_form_adapter: str | None = None
         self.synthetic_models: dict[str, dict[str, Any]] = {}
         self.compiled_sequence: dict[str, Any] | None = None
         self._draft_revision = 0
@@ -283,6 +285,18 @@ class ScanTab(QWidget):
         self.qubits.textChanged.connect(lambda _text: self._publish_active_parameters())
         self.readout.currentTextChanged.connect(lambda _text: self._publish_active_parameters())
         configure_layout.addWidget(run_config)
+
+        self.plugin_arguments_group = QGroupBox("Execution plugin parameters")
+        plugin_arguments_layout = QVBoxLayout(self.plugin_arguments_group)
+        self.plugin_arguments = SchemaParameterForm(
+            accessible_name="Execution plugin input parameters"
+        )
+        self.plugin_arguments.valueChanged.connect(
+            self._plugin_arguments_changed
+        )
+        plugin_arguments_layout.addWidget(self.plugin_arguments)
+        self.plugin_arguments_group.setVisible(False)
+        configure_layout.addWidget(self.plugin_arguments_group)
 
         sequence = QGroupBox("Experiment sequence")
         sequence_layout = QVBoxLayout(sequence)
@@ -587,6 +601,7 @@ class ScanTab(QWidget):
         self._publish_active_parameters()
 
     def _lane_selection_changed(self, _index: int) -> None:
+        self._refresh_plugin_arguments()
         self._update_lane_notice()
         self._refresh_run_button_state()
         self._publish_active_parameters()
@@ -632,6 +647,12 @@ class ScanTab(QWidget):
 
     def set_catalog(self, payload: dict[str, Any]) -> None:
         self.lanes = list(payload["lanes"])
+        plugin_items = payload.get("plugins", {}).get("plugins", [])
+        self.plugins = {
+            str(item["plugin_id"]): copy.deepcopy(item)
+            for item in plugin_items
+            if isinstance(item, dict) and item.get("plugin_id")
+        }
         self.profiles = list(payload["profiles"])
         self.profile_drafts.clear()
         self.remote_scans = list(payload["scans"])
@@ -678,12 +699,16 @@ class ScanTab(QWidget):
         if not self.axes_table.rowCount():
             self.add_axis()
         self._refresh_templates()
+        self._refresh_plugin_arguments(
+            self._active_template_extras.get(PLUGIN_PARAMETERS_KEY)
+        )
         self._update_lane_notice()
         self._refresh_run_button_state()
 
     def parameter_workspace_patch(self) -> dict[str, dict[str, Any]]:
         """Return the complete valid Scan-owned namespace from current editors."""
 
+        self._capture_plugin_arguments()
         axes = self.read_axes()
         qubits = self.read_qubits()
         sequence = self.sequence_document()
@@ -767,6 +792,9 @@ class ScanTab(QWidget):
                         index = combo.findText(str(values[key]))
                     if index >= 0:
                         combo.setCurrentIndex(index)
+            self._refresh_plugin_arguments(
+                self._active_template_extras.get(PLUGIN_PARAMETERS_KEY)
+            )
             if isinstance(values.get(WorkspaceValue.SCAN_SHOTS), int):
                 self.shots.setValue(values[WorkspaceValue.SCAN_SHOTS])
             if isinstance(values.get(WorkspaceValue.SCAN_SEED), int):
@@ -917,6 +945,9 @@ class ScanTab(QWidget):
             index = self.lane.findData(selected["adapter"])
             if index >= 0:
                 self.lane.setCurrentIndex(index)
+        self._refresh_plugin_arguments(
+            self._active_template_extras.get(PLUGIN_PARAMETERS_KEY)
+        )
         profile_id = selected.get("profile")
         if isinstance(profile_id, dict):
             selected_profile_id = str(profile_id.get("device_id") or "")
@@ -960,6 +991,52 @@ class ScanTab(QWidget):
         except ValueError:
             return
         self._active_template_extras["model_parameters"] = values
+        self._publish_active_parameters()
+
+    def _refresh_plugin_arguments(self, values: object = None) -> None:
+        plugin_id = str(self.lane.currentData() or "")
+        plugin = self.plugins.get(plugin_id)
+        schema = plugin.get("config_schema", {}) if plugin else {}
+        parameters = schema.get("parameters", []) if isinstance(schema, dict) else []
+        if not isinstance(parameters, list) or not parameters:
+            self.plugin_arguments.clear()
+            self.plugin_arguments_group.setVisible(False)
+            self._active_template_extras.pop(PLUGIN_PARAMETERS_KEY, None)
+            self._plugin_form_adapter = plugin_id or None
+            return
+        initial = values if isinstance(values, dict) else {}
+        self.plugin_arguments.blockSignals(True)
+        try:
+            self.plugin_arguments.set_parameters(parameters, initial)
+        finally:
+            self.plugin_arguments.blockSignals(False)
+        self._plugin_form_adapter = plugin_id
+        self.plugin_arguments_group.setVisible(True)
+        self._capture_plugin_arguments()
+
+    def _capture_plugin_arguments(self) -> None:
+        plugin_id = str(self.lane.currentData() or "")
+        if not plugin_id or plugin_id != self._plugin_form_adapter:
+            return
+        plugin = self.plugins.get(plugin_id)
+        schema = plugin.get("config_schema", {}) if plugin else {}
+        parameters = schema.get("parameters", []) if isinstance(schema, dict) else []
+        if not parameters:
+            return
+        self._active_template_extras[PLUGIN_PARAMETERS_KEY] = (
+            self.plugin_arguments.values()
+        )
+
+    def _plugin_arguments_changed(self) -> None:
+        try:
+            self._capture_plugin_arguments()
+        except ValueError as exc:
+            self._parameter_workspace_valid = False
+            self.parameter_workspace_valid_changed.emit(False, str(exc))
+            self._refresh_run_button_state()
+            return
+        self._parameter_workspace_valid = True
+        self.parameter_workspace_valid_changed.emit(True, "")
         self._publish_active_parameters()
 
     def _update_lane_notice(self) -> None:

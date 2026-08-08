@@ -40,7 +40,14 @@ from .evidence import build_bundle
 from .faults import Fault, FaultKind, RetryPolicy
 from .hardware import HardwareAdmission, _consume_hardware_execution_authority
 from .lifecycle import Phase, RunLifecycle
-from .ports import ExecutionAdapter, HardwareExecutionAdapter
+from .ports import (
+    ArtifactWriter,
+    CancellationAwarePointSink,
+    ExecutionAdapter,
+    HardwareExecutionAdapter,
+    PointSink,
+    RetryControlledExecutionAdapter,
+)
 
 #: 分析器：吃 (x 值, y 值) 回傳擬合參數。純函式，不碰 I/O。
 Analyzer = Callable[[list[float], list[float]], dict[str, float]]
@@ -60,6 +67,20 @@ _UNISSUED_HARDWARE_EVIDENCE_LIMIT = (
 
 _SCAN_X_REL_TOL = 1e-12
 _SCAN_X_ABS_TOL = 1e-9
+
+
+@dataclass(frozen=True, slots=True)
+class _PipelinePointSink:
+    """Callable point sink plus a read-only cancellation probe."""
+
+    publish: PointSink
+    cancel_probe: Callable[[], bool]
+
+    def __call__(self, point: LivePoint) -> bool:
+        return self.publish(point)
+
+    def cancelled(self) -> bool:
+        return bool(self.cancel_probe())
 
 
 @dataclass(slots=True)
@@ -523,6 +544,8 @@ class Pipeline:
         analyzer: Analyzer,
         analysis_version: str,
         source_commit: str,
+        adapter_implementation: str | None = None,
+        adapter_identity_sha256: str | None = None,
         dirty: bool = False,
         capabilities: DeviceCapabilities | None = None,
         acceptance_rule: AcceptanceRule = _default_acceptance,
@@ -530,7 +553,7 @@ class Pipeline:
         on_point: Callable[[LivePoint], None] | None = None,
         on_event: Callable[[LifecycleEvent], None] | None = None,
         cancel: Callable[[], bool] | None = None,
-        raw_writer: Callable[[RunId, list[LivePoint]], Artifact] | None = None,
+        raw_writer: ArtifactWriter | None = None,
         calibration_refs: tuple[CalibrationRef, ...] = (),
         now_s: Callable[[], float] | None = None,
         approval_token: ApprovalToken | None = None,
@@ -557,10 +580,19 @@ class Pipeline:
                 "max_photon_histogram_bins_per_qubit must be an integer from 1 to 4096"
             )
         self._adapter = adapter
+        self._adapter_retry_before_first_point = (
+            adapter.retry_before_first_point
+            if isinstance(adapter, RetryControlledExecutionAdapter)
+            else True
+        )
+        if type(self._adapter_retry_before_first_point) is not bool:
+            raise TypeError("adapter retry_before_first_point must be bool")
         self._now = now
         self._analyzer = analyzer
         self._analysis_version = analysis_version
         self._source_commit = source_commit
+        self._adapter_implementation = adapter_implementation
+        self._adapter_identity_sha256 = adapter_identity_sha256
         self._dirty = dirty
         self._caps = capabilities
         self._acceptance_rule = acceptance_rule
@@ -774,6 +806,8 @@ class Pipeline:
                 run_id=run_id,
                 claim_level=claim_level,
                 adapter=self._adapter.name,
+                adapter_implementation=self._adapter_implementation,
+                adapter_identity_sha256=self._adapter_identity_sha256,
                 max_claim_level=cap.max_claim_level,
                 provenance=provenance,
                 terminal_state=terminal,
@@ -969,11 +1003,15 @@ class Pipeline:
                         return False
                     return True
 
-            return sink
+            wrapped = _PipelinePointSink(sink, self._cancel)
+            assert isinstance(wrapped, CancellationAwarePointSink)
+            return wrapped
 
         attempt = 0
         try:
             while True:
+                if self._cancel():
+                    return True
                 attempt += 1
                 points_before_attempt = work_guard.begin_attempt(attempt)
                 try:
@@ -1001,6 +1039,7 @@ class Pipeline:
                         )
                         retrying = (
                             allow_retry
+                            and self._adapter_retry_before_first_point
                             and not emitted_work
                             and isinstance(effective, Fault)
                             and self._retry.should_retry(effective, attempt)

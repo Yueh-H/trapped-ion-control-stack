@@ -13,12 +13,20 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import re
 from typing import Any
 
 from .claims import ClaimLevel
 from .evidence import sha256_of
 
 SCHEMA = "tisl.device-capabilities/v1"
+ADAPTER_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\Z")
+
+
+def valid_adapter_id(value: object) -> bool:
+    """Return whether ``value`` is one executable/catalogue adapter id."""
+
+    return type(value) is str and ADAPTER_ID_PATTERN.fullmatch(value) is not None
 
 
 class AdmissionError(RuntimeError):
@@ -43,6 +51,30 @@ class AdapterCapability:
     #: 讓 lane 在**能力宣告**裡帶著自己的限制，新增一條 lane 仍然是零修改，
     #: 而且限制會自動跟著證據包走，不必靠呼叫端記得填。
     extra_limits: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not valid_adapter_id(self.adapter):
+            raise AdmissionError(
+                "adapter capability id must be 1-128 ASCII letters, digits, '.', "
+                "'_', or '-', and start with a letter or digit"
+            )
+        if not isinstance(self.max_claim_level, ClaimLevel):
+            raise AdmissionError("max_claim_level must be a ClaimLevel")
+        if type(self.requires_human_approval) is not bool:
+            raise AdmissionError("requires_human_approval must be bool")
+        if type(self.synthetic) is not bool:
+            raise AdmissionError("synthetic must be bool")
+        if type(self.extra_limits) is not tuple:
+            raise AdmissionError("extra_limits must be a tuple")
+        if len(self.extra_limits) > 256:
+            raise AdmissionError("extra_limits cannot exceed 256 entries")
+        if any(
+            type(limit) is not str or not limit.strip() or len(limit) > 2_048
+            for limit in self.extra_limits
+        ):
+            raise AdmissionError(
+                "extra_limits must contain non-empty strings of at most 2048 characters"
+            )
 
 
 @dataclass(frozen=True, slots=True)

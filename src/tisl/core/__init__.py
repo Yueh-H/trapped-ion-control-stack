@@ -24,7 +24,14 @@ from .faults import Fault, FaultKind, RetryPolicy
 from .hardware import HardwareAdmission, admit_hardware_execution
 from .lifecycle import InvalidTransition, RunLifecycle, derive_public_status
 from .pipeline import Pipeline, RunContext
-from .ports import ExecutionAdapter, HardwareExecutionAdapter, PointSink
+from .ports import (
+    ArtifactWriter,
+    CancellationAwarePointSink,
+    ExecutionAdapter,
+    HardwareExecutionAdapter,
+    PointSink,
+    RetryControlledExecutionAdapter,
+)
 from .parameter_workspace import (
     ParameterWorkspaceConflict,
     ParameterWorkspaceStore,
@@ -37,7 +44,9 @@ __all__ = [
     "DEFAULT_COMMIT_TIMEOUT_S",
     "DEVICE_DATABASE_SCHEMA",
     "BoundDevice",
+    "ArtifactWriter",
     "BrokerCapacityReservation",
+    "CancellationAwarePointSink",
     "DeviceFactory",
     "DeviceDatabase",
     "DeviceDatabaseError",
@@ -60,6 +69,7 @@ __all__ = [
     "PreflightReport",
     "PreflightResult",
     "RetryPolicy",
+    "RetryControlledExecutionAdapter",
     "RunContext",
     "RunLifecycle",
     "StreamBroker",

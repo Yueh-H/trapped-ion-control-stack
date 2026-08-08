@@ -35,6 +35,7 @@ from ..contracts import (
     PARAMETER_WORKSPACE_REFERENCE_FIELD,
     PARAMETER_WORKSPACE_SCHEMA,
 )
+from ..contracts.plugin import PLUGIN_CATALOG_PATH, PLUGIN_CATALOG_SCHEMA
 from .security import CONTROL_AUDITOR_ROLE
 
 
@@ -226,6 +227,8 @@ ROUTES: tuple[Route, ...] = (
     # --- 唯讀查詢：跑之前先看得到 --------------------------------------------
     _read(f"{API_PREFIX}/lanes", "lanes",
           "Execution lanes and the claim level each one can never exceed."),
+    _read(PLUGIN_CATALOG_PATH, "plugins",
+          "Versioned execution-plugin metadata, typed configuration, capabilities, and limits."),
     _read(f"{API_PREFIX}/profiles", "profiles",
           "Device profiles: built-in references plus anything in TISL_PROFILE_DIR."),
     _read(f"{API_PREFIX}/profiles/{{profile_id}}", "profile",
@@ -391,6 +394,14 @@ def descriptor() -> dict[str, Any]:
         "limits": {"request_body_bytes": MAX_REQUEST_BODY_BYTES},
         "routes": [route.to_dict() for route in ROUTES],
         "schemas": {
+            "plugin_catalog": {
+                "schema_version": PLUGIN_CATALOG_SCHEMA,
+                "path": PLUGIN_CATALOG_PATH,
+                "configuration": (
+                    "config_schema.parameters is directly consumable by SchemaParameterForm; "
+                    "plugin factories are never exposed"
+                ),
+            },
             "device_call": {
                 "args": "optional JSON array of positional arguments",
                 "kwargs": "optional JSON object of named arguments",

@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import sys
 import threading
+import time
+from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
+from tisl.adapters.subprocess_script import SubprocessScriptAdapter
 from tisl.contracts import (
     AdapterCapability,
     ClaimLevel,
@@ -14,12 +18,17 @@ from tisl.contracts import (
     RunConfig,
     RunId,
     ScanAxis,
+    ScriptLimits,
+    ScriptSpec,
     TerminalState,
 )
 from tisl.core import Fault, FaultKind, Pipeline, RetryPolicy
 
 
 NOW = "20260808-180000"
+SUBPROCESS_WORKER = (
+    Path(__file__).parents[1] / "fixtures" / "subprocess_script_worker.py"
+)
 
 
 def config(**overrides: object) -> RunConfig:
@@ -59,11 +68,12 @@ class ScriptedAdapter:
 
 
 def run_pipeline(
-    adapter: ScriptedAdapter,
+    adapter: ScriptedAdapter | SubprocessScriptAdapter,
     cfg: RunConfig,
     *,
     on_point: Callable[[LivePoint], None] | None = None,
     retry: RetryPolicy = RetryPolicy(),
+    cancel: Callable[[], bool] | None = None,
     max_count_bins_per_point: int | None = None,
     max_photon_histogram_bins_per_qubit: int | None = None,
     analyzer: Callable[[list[float], list[float]], object] | None = None,
@@ -76,11 +86,24 @@ def run_pipeline(
         source_commit="0" * 40,
         on_point=on_point,
         retry=retry,
+        cancel=cancel,
         max_count_bins_per_point=max_count_bins_per_point,
         max_photon_histogram_bins_per_qubit=(
             max_photon_histogram_bins_per_qubit
         ),
     ).run(cfg)
+
+
+def subprocess_adapter(script_id: str, **limits: object) -> SubprocessScriptAdapter:
+    return SubprocessScriptAdapter(
+        ScriptSpec(
+            script_id=script_id,
+            argv=(sys.executable, str(SUBPROCESS_WORKER)),
+            cwd=str(SUBPROCESS_WORKER.parent),
+            env=(("PYTHONIOENCODING", "utf-8"),),
+            limits=ScriptLimits(**limits),
+        )
+    )
 
 
 def point(
@@ -561,6 +584,81 @@ def test_retry_before_any_point_is_still_allowed() -> None:
     assert result.terminal_state is TerminalState.COMPLETED
     assert result.completed_points == 2
     assert adapter.calls == 2
+
+
+def test_subprocess_pre_point_side_effect_is_not_retried(tmp_path: Path) -> None:
+    marker = tmp_path / "pre-point-side-effect.log"
+    adapter = subprocess_adapter(
+        "retry_probe",
+        timeout_s=0.3,
+        terminate_grace_s=0.05,
+    )
+    cfg = config(
+        adapter=adapter.name,
+        extras={
+            "worker_mode": "side_effect_then_silence",
+            "marker_path": str(marker),
+        },
+    )
+
+    try:
+        result = run_pipeline(adapter, cfg, retry=RetryPolicy(max_attempts=3))
+        starts = marker.read_text(encoding="utf-8").splitlines()
+    finally:
+        marker.unlink(missing_ok=True)
+
+    assert result.terminal_state is TerminalState.FAILED
+    assert result.completed_points == 0
+    assert starts == ["started"]
+
+
+def test_silent_subprocess_observes_cancel_without_retry(tmp_path: Path) -> None:
+    marker = tmp_path / "silent-cancel.log"
+    adapter = subprocess_adapter(
+        "cancel_probe",
+        timeout_s=2.0,
+        terminate_grace_s=0.05,
+    )
+    cfg = config(
+        adapter=adapter.name,
+        extras={
+            "worker_mode": "side_effect_then_silence",
+            "marker_path": str(marker),
+        },
+    )
+    cancelled = threading.Event()
+
+    def cancel_after_worker_starts() -> None:
+        deadline = time.monotonic() + 1.0
+        while not marker.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        cancelled.set()
+
+    watcher = threading.Thread(target=cancel_after_worker_starts, daemon=True)
+    watcher.start()
+    started = time.monotonic()
+    try:
+        result = run_pipeline(
+            adapter,
+            cfg,
+            retry=RetryPolicy(max_attempts=3),
+            cancel=cancelled.is_set,
+        )
+        elapsed = time.monotonic() - started
+        starts = (
+            marker.read_text(encoding="utf-8").splitlines()
+            if marker.exists()
+            else []
+        )
+    finally:
+        cancelled.set()
+        watcher.join(timeout=1.0)
+        marker.unlink(missing_ok=True)
+
+    assert not watcher.is_alive()
+    assert result.terminal_state is TerminalState.INTERRUPTED
+    assert starts == ["started"]
+    assert elapsed < 1.0
 
 
 def test_sink_from_prior_retry_attempt_cannot_publish_during_next_attempt() -> None:

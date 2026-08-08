@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tisl-script-example"
+version = "0.1.0"
+description = "Trusted installed JSONL script example for the TISL plugin SDK"
+requires-python = ">=3.11"
+dependencies = ["tisl>=0.2,<0.3"]
+
+[project.entry-points."tisl.execution_adapters"]
+trusted_script_demo = "tisl_script_example.adapter:DESCRIPTOR"
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -70,6 +70,8 @@ def build_bundle(
     run_id: RunId,
     claim_level: ClaimLevel,
     adapter: str,
+    adapter_implementation: str | None = None,
+    adapter_identity_sha256: str | None = None,
     max_claim_level: ClaimLevel,
     provenance: Provenance,
     terminal_state: TerminalState,
@@ -83,7 +85,12 @@ def build_bundle(
     return EvidenceBundle(
         run_id=run_id,
         claim_level=claim_level,
-        lane=LaneInfo(adapter=adapter, max_claim_level=max_claim_level),
+        lane=LaneInfo(
+            adapter=adapter,
+            max_claim_level=max_claim_level,
+            implementation_version=adapter_implementation,
+            identity_sha256=adapter_identity_sha256,
+        ),
         provenance=provenance,
         terminal_state=terminal_state.value,
         does_not_prove=limits_for(claim_level, synthetic=synthetic, extra=extra_limits),

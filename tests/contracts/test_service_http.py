@@ -13,6 +13,11 @@ import urllib.request
 import pytest
 
 from tisl.contracts import RunConfig, ScanAxis
+from tisl.contracts.plugin import (
+    EXECUTION_ADAPTER_ENTRY_POINT_GROUP,
+    PLUGIN_CATALOG_PATH,
+    PLUGIN_CATALOG_SCHEMA,
+)
 from tisl.service import (
     API_PREFIX,
     API_ROUTE_COUNT,
@@ -156,6 +161,27 @@ def test_lanes_expose_their_own_blind_spots(server):
     by_id = {d["backend_id"]: d for d in payload}
     assert by_id["artiq_sim"]["extra_limits"], "clean-room compatibility lane 必須宣告自身限制"
     assert by_id["sim"]["extra_limits"] == []
+
+
+def test_versioned_plugin_catalog_is_json_safe_and_data_only(server):
+    base, _ = server
+    status, payload = _get(base, PLUGIN_CATALOG_PATH)
+
+    assert status == 200
+    assert payload["schema_version"] == PLUGIN_CATALOG_SCHEMA
+    assert payload["contract_version"] == "v1"
+    assert payload["entry_point_group"] == EXECUTION_ADAPTER_ENTRY_POINT_GROUP
+    by_id = {plugin["plugin_id"]: plugin for plugin in payload["plugins"]}
+    assert set(by_id) >= {"sim", "artiq_sim"}
+    assert by_id["sim"]["plugin_kind"] == "execution_adapter"
+    assert by_id["sim"]["implementation_version"]
+    assert by_id["sim"]["config_schema"] == {
+        "parameters": [], "additional_properties": False,
+    }
+    assert by_id["sim"]["capabilities"]["max_claim_level"] == "software_simulated"
+    assert by_id["sim"]["limits"] == {}
+    assert "make" not in by_id["sim"]
+    json.dumps(payload, allow_nan=False)
 
 
 def test_profiles_are_listed_with_their_content_hash(server):

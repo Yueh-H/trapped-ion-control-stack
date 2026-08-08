@@ -17,7 +17,11 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
-from ..contracts import API_PREFIX, PARAMETER_WORKSPACE_RESOURCE
+from ..contracts import (
+    API_PREFIX,
+    PARAMETER_WORKSPACE_RESOURCE,
+    PLUGIN_CATALOG_RESOURCE,
+)
 
 
 PARAMETER_WORKSPACE_PATH = PARAMETER_WORKSPACE_RESOURCE
@@ -156,6 +160,7 @@ class ApiClient:
             "health": self.get("/health"),
             "parameter_workspace": self.get(PARAMETER_WORKSPACE_PATH),
             "lanes": self.get("/lanes"),
+            "plugins": self.get(PLUGIN_CATALOG_RESOURCE),
             "profiles": profiles,
             "profile_details": profile_details,
             "scans": self.get("/scans"),

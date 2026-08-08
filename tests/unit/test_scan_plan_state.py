@@ -7,8 +7,9 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PyQt6.QtWidgets import QApplication, QMessageBox
+from PyQt6.QtWidgets import QApplication, QMessageBox, QSpinBox
 
+from tisl.contracts import PLUGIN_PARAMETERS_KEY
 from tisl.gui.scan_tab import ScanTab
 
 
@@ -49,7 +50,27 @@ def tab(application: QApplication):
                 "synthetic": True,
                 "summary": "host lane",
             },
+            {
+                "backend_id": "typed_runtime",
+                "max_claim_level": "software_simulated",
+                "synthetic": True,
+                "summary": "external typed lane",
+            },
         ],
+        "plugins": {
+            "schema_version": "tisl.plugin-catalog/v1",
+            "plugins": [{
+                "plugin_id": "typed_runtime",
+                "config_schema": {
+                    "parameters": [{
+                        "name": "batch_size", "kind": "int", "default": 4,
+                        "minimum": 2, "maximum": 10, "step": 2,
+                        "label": "Batch size",
+                    }],
+                    "additional_properties": False,
+                },
+            }],
+        },
         "profiles": [
             {
                 "device_id": "magic-reference",
@@ -141,6 +162,34 @@ def test_experiment_profile_quick_open_loads_typed_model_extras(tab: ScanTab):
     assert submitted
     assert submitted[-1]["extras"]["experiment_model"] == "ramsey"
     assert submitted[-1]["extras"]["model_parameters"]["period"] == 4.0
+
+
+def test_execution_plugin_schema_drives_gui_and_submitted_namespace(tab: ScanTab):
+    tab.lane.setCurrentIndex(tab.lane.findData("typed_runtime"))
+
+    assert tab.plugin_arguments_group.isVisibleTo(tab)
+    assert set(tab.plugin_arguments.editors) == {"batch_size"}
+    editor = tab.plugin_arguments.editors["batch_size"]
+    assert isinstance(editor, QSpinBox)
+    assert editor.singleStep() == 2
+    editor.setValue(5)
+    assert not tab._parameter_workspace_valid
+    editor.setValue(8)
+    assert tab._parameter_workspace_valid
+
+    submissions: list[dict] = []
+    tab.submit_requested.connect(submissions.append)
+    tab.request_run()
+
+    assert submissions
+    assert submissions[-1]["extras"][PLUGIN_PARAMETERS_KEY] == {"batch_size": 8}
+
+    tab.submission_rejected("test reset")
+    tab.lane.setCurrentIndex(tab.lane.findData("sim"))
+    submissions.clear()
+    tab.request_run()
+    assert submissions
+    assert PLUGIN_PARAMETERS_KEY not in submissions[-1]["extras"]
 
 
 def test_profile_signal_and_public_selection_invalidate_the_plan(tab: ScanTab):

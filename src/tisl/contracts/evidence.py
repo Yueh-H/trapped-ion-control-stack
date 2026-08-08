@@ -110,6 +110,28 @@ class LaneInfo:
 
     adapter: str
     max_claim_level: ClaimLevel
+    implementation_version: str | None = None
+    identity_sha256: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.adapter, str) or not self.adapter.strip():
+            raise EvidenceContractError("lane adapter must be a non-empty string")
+        if self.implementation_version is not None and (
+            not isinstance(self.implementation_version, str)
+            or not self.implementation_version.strip()
+            or len(self.implementation_version) > 128
+        ):
+            raise EvidenceContractError(
+                "lane implementation_version must be a non-empty string of at most 128 characters"
+            )
+        if self.identity_sha256 is not None and (
+            not isinstance(self.identity_sha256, str)
+            or len(self.identity_sha256) != 64
+            or any(char not in "0123456789abcdef" for char in self.identity_sha256)
+        ):
+            raise EvidenceContractError(
+                "lane identity_sha256 must be a 64-character lowercase hexadecimal digest"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,6 +177,10 @@ class EvidenceBundle:
         payload["run_id"] = str(self.run_id)
         payload["claim_level"] = self.claim_level.value
         payload["lane"]["max_claim_level"] = self.lane.max_claim_level.value
+        if payload["lane"].get("implementation_version") is None:
+            payload["lane"].pop("implementation_version", None)
+        if payload["lane"].get("identity_sha256") is None:
+            payload["lane"].pop("identity_sha256", None)
         payload["hardware_claim_eligible"] = self.hardware_claim_eligible
         payload["traceable"] = self.traceable
         payload["missing_links"] = list(self.provenance.missing_links())

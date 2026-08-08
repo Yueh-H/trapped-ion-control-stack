@@ -118,9 +118,123 @@ def test_duplicate_backend_ids_fail_at_registration(temporary_adapter):
         registry.all_descriptors(refresh=True)
 
 
-@pytest.fixture(autouse=True)
-def _restore_registry_cache():
-    yield
+class _FakeDistribution:
+    name = "external-demo"
+    version = "3.2.1"
+
+
+class _FakeEntryPoint:
+    def __init__(self, name, value, *, error=None):
+        self.name = name
+        self.value = f"external_demo:{name}"
+        self.dist = _FakeDistribution()
+        self._loaded = value
+        self._error = error
+
+    def load(self):
+        if self._error is not None:
+            raise self._error
+        return self._loaded
+
+
+def _external_descriptor(factory):
+    from tisl.contracts import AdapterCapability, ClaimLevel
+    from tisl.contracts.plugin import PluginDescriptor
+
+    return PluginDescriptor(
+        plugin_id="external_demo",
+        capability=AdapterCapability(
+            adapter="external_demo",
+            max_claim_level=ClaimLevel.SOFTWARE_SIMULATED,
+            synthetic=True,
+        ),
+        make=factory,
+        implementation_version="3.2.1",
+        summary="External package adapter",
+        config_schema={
+            "parameters": [{
+                "name": "detuning_hz",
+                "kind": "float",
+                "required": True,
+                "minimum": -1_000_000.0,
+                "maximum": 1_000_000.0,
+                "unit": "Hz",
+            }],
+            "additional_properties": False,
+        },
+        limits={"max_points_per_run": 4096},
+    )
+
+
+def test_external_entry_point_is_discovered_and_catalogued_without_instantiation(monkeypatch):
+    from tisl import registry
+    from tisl.contracts.plugin import EXECUTION_ADAPTER_ENTRY_POINT_GROUP
+
+    constructed = []
+
+    def factory():
+        constructed.append(True)
+        return object()
+
+    entry_point = _FakeEntryPoint("external_demo", _external_descriptor(factory))
+    monkeypatch.setattr(registry, "_external_entry_points", lambda: (entry_point,))
+
+    assert "external_demo" in registry.all_descriptors(refresh=True)
+    catalog = registry.plugin_catalog()
+    external = next(
+        item for item in catalog["plugins"] if item["plugin_id"] == "external_demo"
+    )
+    assert catalog["entry_point_group"] == EXECUTION_ADAPTER_ENTRY_POINT_GROUP
+    assert external["implementation_version"] == "3.2.1"
+    assert external["config_schema"]["parameters"][0]["name"] == "detuning_hz"
+    assert external["limits"] == {"max_points_per_run": 4096}
+    assert external["source"]["distribution"] == "external-demo"
+    assert len(external["identity_sha256"]) == 64
+    assert "make" not in external
+    assert constructed == [], "catalog discovery must not instantiate plugin factories"
+
+
+@pytest.mark.parametrize("entry_point", [
+    _FakeEntryPoint("malformed", object()),
+    _FakeEntryPoint("broken", None, error=ImportError("missing vendor sdk")),
+])
+def test_malformed_or_unloadable_external_entry_points_fail_closed(monkeypatch, entry_point):
     from tisl import registry
 
+    monkeypatch.setattr(registry, "_external_entry_points", lambda: (entry_point,))
+    with pytest.raises(registry.RegistryError):
+        registry.all_descriptors(refresh=True)
+
+
+def test_external_entry_point_duplicate_id_fails_closed(monkeypatch):
+    from tisl import registry
+    from tisl.contracts import AdapterCapability, ClaimLevel
+    from tisl.contracts.plugin import PluginDescriptor
+
+    duplicate = PluginDescriptor(
+        plugin_id="sim",
+        capability=AdapterCapability(
+            adapter="sim",
+            max_claim_level=ClaimLevel.SOFTWARE_SIMULATED,
+            synthetic=True,
+        ),
+        make=lambda: object(),
+        implementation_version="1.0.0",
+    )
+    monkeypatch.setattr(
+        registry,
+        "_external_entry_points",
+        lambda: (_FakeEntryPoint("sim", duplicate),),
+    )
+    with pytest.raises(registry.RegistryError, match="duplicate backend id 'sim'"):
+        registry.all_descriptors(refresh=True)
+
+
+@pytest.fixture(autouse=True)
+def _restore_registry_cache():
+    from tisl import registry
+
+    external_entry_points = registry._external_entry_points
+    yield
+    registry._external_entry_points = external_entry_points
     registry.all_descriptors(refresh=True)

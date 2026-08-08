@@ -557,6 +557,8 @@ class SchemaParameterForm(QWidget):
                 int(spec.get("minimum") if spec.get("minimum") is not None else -2_147_483_648),
                 int(spec.get("maximum") if spec.get("maximum") is not None else 2_147_483_647),
             )
+            if spec.get("step") is not None:
+                editor.setSingleStep(int(spec["step"]))
             editor.setValue(int(initial))
             editor.valueChanged.connect(lambda _value: self.valueChanged.emit())
             return editor
@@ -667,6 +669,17 @@ class SchemaParameterForm(QWidget):
                     raise ValueError(f"{name} must be ≥ {spec['minimum']}")
                 if spec.get("maximum") is not None and number > float(spec["maximum"]):
                     raise ValueError(f"{name} must be ≤ {spec['maximum']}")
+                if spec.get("step") is not None:
+                    step = float(spec["step"])
+                    origin = float(spec.get("minimum", 0))
+                    steps = (number - origin) / step
+                    if not math.isclose(
+                        steps, round(steps), rel_tol=1e-9, abs_tol=1e-9
+                    ):
+                        raise ValueError(
+                            f"{name} must align to step {spec['step']} from "
+                            f"{spec.get('minimum', 0)}"
+                        )
             result[name] = value
         return result
 

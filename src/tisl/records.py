@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from .contracts import Artifact, LivePoint, RunConfig, RunId, RunResult, ScanAxis, sha256_of
+from .core.ports import ArtifactWriter
 
 RECORD_SCHEMA = "tisl.run-record/v1"
 
@@ -43,7 +44,7 @@ def save(cfg: RunConfig, result: RunResult, out_dir: Path) -> Path:
     return path
 
 
-def raw_writer(out_dir: Path):
+def raw_writer(out_dir: Path) -> ArtifactWriter:
     """產生一個把原始點寫成檔案、並回傳 :class:`Artifact` 的 writer。
 
     注入給 :class:`~tisl.core.Pipeline`，讓 core 保持不碰檔案系統。

@@ -56,6 +56,21 @@ def test_lane_ceiling_is_enforced():
         _bundle(claim_level=ClaimLevel.ELECTRICALLY_VERIFIED)
 
 
+def test_lane_plugin_identity_metadata_is_bounded_and_typed():
+    with pytest.raises(EvidenceContractError, match="implementation_version"):
+        LaneInfo("sim", ClaimLevel.SOFTWARE_SIMULATED, implementation_version="")
+    with pytest.raises(EvidenceContractError, match="identity_sha256"):
+        LaneInfo("sim", ClaimLevel.SOFTWARE_SIMULATED, identity_sha256="not-a-digest")
+
+    lane = LaneInfo(
+        "sim",
+        ClaimLevel.SOFTWARE_SIMULATED,
+        implementation_version="1.2.3",
+        identity_sha256="a" * 64,
+    )
+    assert lane.identity_sha256 == "a" * 64
+
+
 def test_simulated_result_is_never_hardware_eligible():
     assert _bundle().hardware_claim_eligible is False
 

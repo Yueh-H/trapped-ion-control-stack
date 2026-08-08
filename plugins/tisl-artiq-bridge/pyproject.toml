@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tisl-artiq-bridge"
+version = "0.1.0"
+description = "Vendor-neutral TISL client descriptor for a separately deployed ARTIQ gateway"
+requires-python = ">=3.11"
+dependencies = ["tisl>=0.2,<0.3"]
+
+[project.entry-points."tisl.execution_adapters"]
+artiq_bridge = "tisl_artiq_bridge.adapter:DESCRIPTOR"
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import json
-import re
 import threading
 import time
 from collections.abc import Callable
@@ -26,7 +25,10 @@ from ..contracts import (
     RunId,
     RunResult,
     ScanAxis,
+    sha256_of,
+    valid_adapter_id,
 )
+from ..contracts.plugin import PluginContractError, PluginDescriptor
 from ..core import (
     BrokerCapacityReservation,
     ExecutionAdapter,
@@ -44,13 +46,12 @@ if False:  # pragma: no cover - imports for static type checkers without a cycle
 
 
 AdapterResolver = Callable[[str], object]
+ConfigCanonicalizer = Callable[[RunConfig], RunConfig]
+PluginDescriptorResolver = Callable[[str], PluginDescriptor | None]
 CompletionCallback = Callable[["RunHandle"], None]
 TerminalCommitCallback = Callable[
     ["RunHandle", dict[str, Any], str, list[dict[str, Any]]], None
 ]
-
-_ADAPTER_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\Z")
-
 
 class PhysicalRunStartupError(RuntimeError):
     """A registered physical run could not start its worker thread."""
@@ -153,6 +154,7 @@ class RunWorkLimits:
 
 @dataclass(slots=True)
 class _AdmissionReservation:
+    adapter_id: str
     points: int
     total_shots: int
     dense_result_cells: int
@@ -288,6 +290,8 @@ class RunManager:
         source_commit: str = "unknown",
         commit_timeout_s: float = 120.0,
         adapter_resolver: AdapterResolver = registry.get,
+        config_canonicalizer: ConfigCanonicalizer | None = None,
+        plugin_descriptor_resolver: PluginDescriptorResolver | None = None,
         store: "SqliteControlStore | None" = None,
         wall_clock: Callable[[], float] = time.time,
         recover_incomplete: bool = True,
@@ -313,6 +317,16 @@ class RunManager:
         self._adapter_lock = threading.Lock()
         self._source_commit = source_commit
         self._adapter_resolver = adapter_resolver
+        self._config_canonicalizer = (
+            self._canonicalize_registered_plugin
+            if config_canonicalizer is None
+            else config_canonicalizer
+        )
+        self._plugin_descriptor_resolver = (
+            self._registered_plugin_descriptor
+            if plugin_descriptor_resolver is None
+            else plugin_descriptor_resolver
+        )
         self._store = store
         self._retention = retention
         self._work_limits = work_limits
@@ -322,6 +336,7 @@ class RunManager:
         self._pending_total_shots = 0
         self._pending_dense_result_cells = 0
         self._pending_photon_histogram_cells = 0
+        self._pending_admissions_by_adapter: dict[str, int] = {}
         self._resolved_adapters: dict[str, object] = {}
         self._adapter_resolutions: dict[str, _AdapterResolution] = {}
         self._wall_clock = wall_clock
@@ -478,6 +493,25 @@ class RunManager:
 
         points, total_shots, dense_cells, photon_histogram_cells = self._work(cfg)
         limits = self._work_limits
+        if self._plugin_descriptor_resolver is not None:
+            descriptor = self._plugin_descriptor_resolver(cfg.adapter)
+            try:
+                if descriptor is not None:
+                    descriptor.validate_work(
+                        points=points,
+                        total_shots=total_shots,
+                        qubits=len(cfg.qubits),
+                        dense_result_cells=dense_cells,
+                        photon_histogram_cells=photon_histogram_cells,
+                    )
+            except PluginContractError as exc:
+                raise self._capacity_rejection(
+                    str(exc),
+                    attributes={
+                        "adapter": cfg.adapter,
+                        "plugin_limit_rejected": True,
+                    },
+                ) from exc
         if points > limits.max_points_per_run:
             raise self._capacity_rejection(
                 "run point budget exceeds the service admission limit",
@@ -524,6 +558,62 @@ class RunManager:
         self.validate_work_limits(cfg)
         return get_fitter(cfg.analysis)
 
+    def canonicalize_run_config(self, cfg: RunConfig) -> RunConfig:
+        """Return the exact config that will be hashed, stored, and executed."""
+
+        if self._config_canonicalizer is None:
+            return cfg
+        canonical = self._config_canonicalizer(cfg)
+        if not isinstance(canonical, RunConfig):
+            raise TypeError("config canonicalizer must return a RunConfig")
+        if canonical.adapter != cfg.adapter:
+            raise ValueError("config canonicalizer cannot change adapter identity")
+        return canonical
+
+    @staticmethod
+    def _registered_plugin_descriptor(adapter_id: str) -> PluginDescriptor | None:
+        try:
+            return registry.plugin_descriptor(adapter_id)
+        except registry.UnknownPluginError:
+            # The injected adapter resolver remains an intentional legacy/test
+            # seam. Installed entry-point plugins are always registered and do
+            # not take this path.
+            return None
+
+    @classmethod
+    def _canonicalize_registered_plugin(cls, cfg: RunConfig) -> RunConfig:
+        if cls._registered_plugin_descriptor(cfg.adapter) is None:
+            return cfg
+        return registry.canonicalize_run_config(cfg)
+
+    def prepare_run_config(self, cfg: RunConfig):
+        """Canonicalize plugin inputs and validate all work before side effects."""
+
+        canonical = self.canonicalize_run_config(cfg)
+        return canonical, self.validate_run_config(canonical)
+
+    def plugin_identity(self, adapter_id: str) -> dict[str, Any] | None:
+        """Resolve the version/hash identity used by approval and evidence."""
+
+        descriptor = (
+            None
+            if self._plugin_descriptor_resolver is None
+            else self._plugin_descriptor_resolver(adapter_id)
+        )
+        if descriptor is None:
+            return None
+        try:
+            registered = registry.plugin_descriptor(adapter_id)
+        except registry.UnknownPluginError:
+            registered = None
+        if descriptor is registered:
+            return registry.plugin_identity(adapter_id)
+        body = {
+            "descriptor": descriptor.to_catalog_dict(),
+            "source": {"type": "injected_descriptor"},
+        }
+        return {**body, "sha256": sha256_of(body)}
+
     def _reserve_admission(self, cfg: RunConfig) -> _AdmissionReservation:
         self.validate_work_limits(cfg)
         (
@@ -561,6 +651,34 @@ class RunManager:
             active_photon_histogram_cells = sum(
                 self._work(handle.config)[3] for handle in active_handles
             )
+            if self._plugin_descriptor_resolver is not None:
+                plugin_descriptor = self._plugin_descriptor_resolver(cfg.adapter)
+                plugin_concurrency = (
+                    None
+                    if plugin_descriptor is None
+                    else plugin_descriptor.limits.get("max_concurrent_runs")
+                )
+            else:
+                plugin_concurrency = None
+            active_for_adapter = sum(
+                handle.config.adapter == cfg.adapter for handle in active_handles
+            )
+            pending_for_adapter = self._pending_admissions_by_adapter.get(
+                cfg.adapter, 0
+            )
+            if (
+                plugin_concurrency is not None
+                and active_for_adapter + pending_for_adapter >= plugin_concurrency
+            ):
+                raise self._capacity_rejection(
+                    f"plugin {cfg.adapter!r} concurrent-run capacity is exhausted",
+                    attributes={
+                        "adapter": cfg.adapter,
+                        "active_runs": active_for_adapter,
+                        "pending_admissions": pending_for_adapter,
+                        "max_concurrent_runs": plugin_concurrency,
+                    },
+                )
             if (
                 active + self._pending_admissions >= self._retention.max_active_runs
                 or len(self._runs) + self._pending_admissions >= self._retention.max_run_handles
@@ -605,7 +723,11 @@ class RunManager:
             self._pending_photon_histogram_cells += (
                 requested_photon_histogram_cells
             )
+            self._pending_admissions_by_adapter[cfg.adapter] = (
+                pending_for_adapter + 1
+            )
             reservation = _AdmissionReservation(
+                adapter_id=cfg.adapter,
                 points=requested_points,
                 total_shots=requested_shots,
                 dense_result_cells=requested_dense_cells,
@@ -630,6 +752,15 @@ class RunManager:
             self._pending_photon_histogram_cells -= (
                 reservation.photon_histogram_cells
             )
+            pending_for_adapter = self._pending_admissions_by_adapter.get(
+                reservation.adapter_id, 0
+            )
+            if pending_for_adapter <= 1:
+                self._pending_admissions_by_adapter.pop(reservation.adapter_id, None)
+            else:
+                self._pending_admissions_by_adapter[reservation.adapter_id] = (
+                    pending_for_adapter - 1
+                )
             reservation.state = "released"
             release_broker = reservation.broker is not None
             if min(
@@ -658,6 +789,8 @@ class RunManager:
         with self._lock:
             if reservation.state != "pending":
                 raise RuntimeError("run admission reservation is no longer pending")
+            if reservation.adapter_id != handle.config.adapter:
+                raise RuntimeError("run admission adapter changed before activation")
             if run_id in self._runs:
                 raise RuntimeError(f"duplicate in-memory run id {run_id!r}")
             self._runs[run_id] = handle
@@ -670,6 +803,15 @@ class RunManager:
             self._pending_photon_histogram_cells -= (
                 reservation.photon_histogram_cells
             )
+            pending_for_adapter = self._pending_admissions_by_adapter.get(
+                reservation.adapter_id, 0
+            )
+            if pending_for_adapter <= 1:
+                self._pending_admissions_by_adapter.pop(reservation.adapter_id, None)
+            else:
+                self._pending_admissions_by_adapter[reservation.adapter_id] = (
+                    pending_for_adapter - 1
+                )
             reservation.state = "active"
             if min(
                 self._pending_admissions,
@@ -739,6 +881,12 @@ class RunManager:
             pending_photon_histogram_cells = (
                 self._pending_photon_histogram_cells
             )
+            pending_by_adapter = dict(self._pending_admissions_by_adapter)
+            active_by_adapter: dict[str, int] = {}
+            for handle in active_handles:
+                active_by_adapter[handle.config.adapter] = (
+                    active_by_adapter.get(handle.config.adapter, 0) + 1
+                )
         with self._adapter_lock:
             adapter_ids = len(self._resolved_adapters)
             adapter_resolutions_in_flight = len(self._adapter_resolutions)
@@ -746,6 +894,8 @@ class RunManager:
             "run_manager": {
                 "active_runs": active,
                 "pending_admissions": pending,
+                "active_runs_by_adapter": active_by_adapter,
+                "pending_admissions_by_adapter": pending_by_adapter,
                 "retained_handles": retained,
                 "active_work": {
                     "points": active_points,
@@ -801,7 +951,7 @@ class RunManager:
 
     def resolve_adapter(self, adapter_id: str):
         """Resolve through the injected registry seam without starting a run."""
-        if type(adapter_id) is not str or _ADAPTER_ID_PATTERN.fullmatch(adapter_id) is None:
+        if not valid_adapter_id(adapter_id):
             raise ValueError(
                 "adapter_id must be 1-128 ASCII letters, digits, '.', '_', or '-', "
                 "and must start with a letter or digit"
@@ -866,9 +1016,35 @@ class RunManager:
         principal: str = "anonymous",
         on_complete: CompletionCallback | None = None,
     ) -> RunHandle:
+        cfg = self.canonicalize_run_config(cfg)
+        # Resource/schema admission must reject oversized or malformed work
+        # before even an injected legacy resolver can construct an adapter.
+        self.validate_work_limits(cfg)
         reservation = self._reserve_admission(cfg)
         try:
-            adapter = self.resolve_adapter(cfg.adapter)
+            # Registered plugins expose capability without constructing the
+            # adapter. The unregistered resolver branch exists only for the
+            # explicit legacy/test injection seam. Admission is already held,
+            # so an in-flight rejection also precedes that resolver.
+            descriptor = (
+                None
+                if self._plugin_descriptor_resolver is None
+                else self._plugin_descriptor_resolver(cfg.adapter)
+            )
+            adapter = None
+            capability = None if descriptor is None else descriptor.capability
+            if capability is None:
+                adapter = self.resolve_adapter(cfg.adapter)
+                capability = adapter.capability
+            if not capability.synthetic or capability.requires_human_approval:
+                raise RuntimeError(
+                    "public RunManager.submit: approval-gated or non-synthetic "
+                    "adapters cannot use POST /runs; use /hardware/runs/prepare "
+                    "then /hardware/runs/start"
+                )
+            analyzer = self.validate_run_config(cfg)
+            if adapter is None:
+                adapter = self.resolve_adapter(cfg.adapter)
             if (
                 not adapter.capability.synthetic
                 or adapter.capability.requires_human_approval
@@ -878,7 +1054,6 @@ class RunManager:
                     "adapters cannot use POST /runs; use /hardware/runs/prepare "
                     "then /hardware/runs/start"
                 )
-            analyzer = get_fitter(cfg.analysis)
             return self._submit(
                 cfg,
                 adapter=adapter,
@@ -1086,12 +1261,20 @@ class RunManager:
                 raise RuntimeError("hardware unsafe-state latch callback is missing")
             on_hardware_unsafe(reason)
 
+        plugin_identity = self.plugin_identity(cfg.adapter) or {}
+        plugin_descriptor = plugin_identity.get("descriptor", {})
+        if not isinstance(plugin_descriptor, dict):
+            raise RuntimeError("plugin identity descriptor must be an object")
         pipeline = Pipeline(
             adapter,
             now=lambda: now,
             analyzer=analyzer,
             analysis_version="1.0.0",
             source_commit=self._source_commit,
+            adapter_implementation=plugin_descriptor.get(
+                "implementation_version"
+            ),
+            adapter_identity_sha256=plugin_identity.get("sha256"),
             capabilities=(hardware_admission.capabilities if is_hardware else None),
             on_point=publish_point,
             on_event=publish_lifecycle,

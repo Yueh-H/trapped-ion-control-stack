@@ -83,6 +83,8 @@ def test_bootstrap_loads_every_registry_needed_by_the_two_desktop_tabs(api_serve
     payload = ApiClient(api_server).bootstrap()
     assert payload["descriptor"]["api_version"] == "v1"
     assert payload["lanes"] and payload["profiles"] and payload["scans"]
+    assert payload["plugins"]["schema_version"] == "tisl.plugin-catalog/v1"
+    assert payload["plugins"]["plugins"]
     assert payload["blocks"] and payload["devices"]["devices"]
     assert payload["control_optimizers"]
     assert payload["parameter_workspace"]["schema_version"] == "tisl.parameter-workspace/v1"

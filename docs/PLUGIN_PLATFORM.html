@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>TISL Plugin Platform</title>
+  <style>
+    :root{color-scheme:light;--bg:#f4f7fb;--paper:#fff;--ink:#17283d;--muted:#60758f;
+      --line:#d6e1ed;--accent:#00a996;--blue:#236bc4;--warn:#9b5d00;--code:#edf3f8}
+    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);
+      font:16px/1.65 ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+    main{max-width:1120px;margin:auto;padding:40px 24px 80px}header{padding:34px;border-radius:18px;
+      color:#fff;background:linear-gradient(125deg,#14324f,#18746f);box-shadow:0 12px 30px #16355222}
+    h1{margin:0 0 8px;font-size:34px}h2{margin:42px 0 14px;font-size:24px}h3{font-size:18px}
+    p{max-width:82ch}.lead{font-size:18px;margin:0;opacity:.9}.card{background:var(--paper);
+      border:1px solid var(--line);border-radius:14px;padding:20px;margin:16px 0}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+    .grid .card{margin:0}.tag{display:inline-block;padding:2px 8px;border-radius:999px;
+      background:#d9f5ef;color:#006b60;font-weight:700;font-size:12px;letter-spacing:.04em}
+    table{width:100%;border-collapse:collapse;background:var(--paper);border:1px solid var(--line)}
+    th,td{padding:10px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+    th{background:#e9f0f8;font-size:14px}code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+    code{background:var(--code);padding:1px 4px;border-radius:4px}pre{overflow:auto;padding:18px;
+      border-radius:12px;background:#12283d;color:#e6f3ff;line-height:1.5}.flow{white-space:pre-wrap}
+    .boundary{border-left:5px solid #db8a16;background:#fff8eb}.good{border-left:5px solid var(--accent)}
+    a{color:var(--blue)}ul,ol{padding-left:24px}@media(max-width:650px){main{padding:18px 12px 50px}
+      header{padding:24px}h1{font-size:28px}.scroll{overflow-x:auto}}
+  </style>
+</head>
+<body><main>
+  <header>
+    <span class="tag">tisl.plugin-descriptor/v1</span>
+    <h1>TISL Plugin Platform</h1>
+    <p class="lead">不同 simulator、客製 Python、遠端 gateway 與 ARTIQ 環境的可擴展控制平面。</p>
+  </header>
+
+  <h2>選擇擴展層</h2>
+  <div class="grid">
+    <section class="card"><h3>Execution plugin</h3><p>沿用 <code>RunConfig → LivePoint → Evidence</code>；適合新 simulator 或 instrument lane。</p></section>
+    <section class="card"><h3>Trusted subprocess</h3><p>封裝已審核 Python CLI。argv、cwd、env、timeout 都由 server 固定。</p></section>
+    <section class="card"><h3>Remote bridge</h3><p>隔離 vendor dependency／ARTIQ VM；gateway 自行擁有 allowlist、admission 與 interlock。</p></section>
+    <section class="card"><h3>New core port</h3><p>只用於完全不同的資料或生命週期語意，例如 chunked large-result pipeline。</p></section>
+  </div>
+
+  <h2>OCP 執行路徑</h2>
+  <pre class="flow">external wheel ── tisl.execution_adapters entry point
+       ▼
+atomic registry snapshot ── /api/v1/plugins ── PyQt typed form
+       ▼
+canonical RunConfig + server schema validation
+       ├─ global admission
+       ├─ plugin work limits
+       └─ plugin concurrency limit
+       ▼
+Pipeline ── LivePoint ── Analyzer ── EvidenceBundle
+       └─ implementation_version + identity_sha256</pre>
+  <div class="card good"><strong>Open/Closed：</strong>新增一般 plugin 不修改 registry、HTTP route、GUI form、Pipeline 或 evidence builder。descriptor 的同一份 schema 同時驅動 GUI 與 server validation。</div>
+
+  <h2>Plugin contract</h2>
+  <pre>DESCRIPTOR = PluginDescriptor(
+    plugin_id="my_lane",
+    capability=AdapterCapability(
+        adapter="my_lane",
+        max_claim_level=ClaimLevel.SOFTWARE_SIMULATED,
+        synthetic=True,
+    ),
+    make=MyAdapter,
+    implementation_version="1.0.0",
+    config_schema={"parameters": [
+        {"name": "contrast", "kind": "float", "default": 0.8,
+         "minimum": 0.0, "maximum": 1.0, "step": 0.05}
+    ], "additional_properties": False},
+    limits={"max_points_per_run": 1000,
+            "max_qubits": 8, "max_concurrent_runs": 4},
+)</pre>
+  <p>Entry point group 是 <code>tisl.execution_adapters</code>。未知設定、重複 ID、載入失敗、非法 default／step、過大 schema 與未被 runtime 強制執行的 limit 都 fail closed。作者使用 <code>inspect_plugin</code> 與 <code>exercise_synthetic_plugin</code> 做 conformance。</p>
+
+  <h2>安全與信任邊界</h2>
+  <div class="card boundary"><strong>Trusted subprocess 不是 OS sandbox。</strong>它禁止 request 覆寫 command/path/env，使用 <code>shell=False</code>、bounded JSONL、process-group cleanup、silent cancel 與 no pre-point retry；但安裝的 Python 仍有 server process 的作業系統權限。</div>
+  <p>不受信任 code 應在獨立 sandbox service 執行，再經 remote bridge 接入。bridge 只接受 HTTPS（數字 loopback 開發例外）、拒絕 redirect，並限制 request、response、event、poll 與 timeout。</p>
+  <p><code>tisl-artiq-bridge</code> client 不 import ARTIQ、DAX、SiPyCo 或 vendor driver。真正 gateway 必須部署在 ARTIQ runtime，負責 experiment allowlist、scheduler/device ownership、TLS/credential、operator approval、interlock 與 safe state。此平台不聲稱 ARTIQ compiler、binary、gateware 或 private protocol compatibility。</p>
+
+  <h2>更多 qubits</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>資源</th><th>目前 admission 估算</th><th>擴展方法</th></tr></thead>
+    <tbody>
+      <tr><td>Dense outcomes</td><td><code>points × 2^qubits</code></td><td>sparse outcomes、marginals 或 chunked artifact</td></tr>
+      <tr><td>Photon histogram</td><td><code>points × qubits × bins</code></td><td>streaming aggregation、artifact store</td></tr>
+      <tr><td>Compute work</td><td><code>points × shots</code></td><td>plugin quota、remote worker、bounded concurrency</td></tr>
+      <tr><td>Telemetry</td><td>低 cardinality labels</td><td>run id 放 trace/log；aggregate/bucket 進 metrics</td></tr>
+    </tbody>
+  </table></div>
+  <p>Bundled dense lane 目前最多 12 qubits；這是記憶體安全界線，不是物理能力。超過時不應只提高常數，而應先改 result representation 與 storage port。</p>
+
+  <h2>可觀測性節點</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>節點</th><th>觀測</th><th>警報</th></tr></thead>
+    <tbody>
+      <tr><td>Discovery</td><td>ID、version、source、identity、load error</td><td>duplicate／malformed（fail closed）</td></tr>
+      <tr><td>Ingress</td><td>trace、adapter、config bytes、reject reason</td><td>validation/rejection spike</td></tr>
+      <tr><td>Admission</td><td>work/cells、global/plugin active＋pending</td><td>saturation/starvation</td></tr>
+      <tr><td>Subprocess</td><td>start、first point、exit、cancel、timeout</td><td>protocol/cleanup fault</td></tr>
+      <tr><td>Bridge</td><td>gateway version、poll latency、fault code</td><td>unreachable/version drift</td></tr>
+      <tr><td>Pipeline</td><td>phase、point rate、fit、retry、terminal</td><td>stall/non-finite/terminal mismatch</td></tr>
+      <tr><td>Evidence</td><td>artifact hash/bytes、identity、commit latency</td><td>durability/identity mismatch</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>完成定義</h2>
+  <ol>
+    <li>wheel 在乾淨環境可被 entry point discovery。</li>
+    <li>conformance pipeline 通過，catalog 不含 factory、path、credential 或 secret。</li>
+    <li>invalid schema、每個 work limit、concurrency、cancel、timeout 與 fault 都有測試。</li>
+    <li>evidence 綁定 implementation version 與 registry identity。</li>
+    <li>hardware lane 另做 gateway、interlock 與真實設備驗收；synthetic 不提升 claim。</li>
+  </ol>
+  <p>細節與範例路徑見 <a href="PLUGIN_PLATFORM.md">PLUGIN_PLATFORM.md</a>。</p>
+</main></body></html>

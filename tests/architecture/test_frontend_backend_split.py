@@ -74,7 +74,14 @@ server.server_close()
 
 def test_the_gui_has_one_transport_module_and_no_screen_opens_network_connections():
     transport = GUI / "api_client.py"
-    assert "from ..contracts import API_PREFIX" in transport.read_text(encoding="utf-8")
+    transport_tree = ast.parse(transport.read_text(encoding="utf-8"))
+    assert any(
+        isinstance(node, ast.ImportFrom)
+        and node.level == 2
+        and node.module == "contracts"
+        and any(alias.name == "API_PREFIX" for alias in node.names)
+        for node in ast.walk(transport_tree)
+    )
     offenders = []
     for path in GUI.glob("*.py"):
         if path == transport:

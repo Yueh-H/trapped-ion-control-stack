@@ -482,7 +482,7 @@ class HardwareControlPlane:
         self._assert_open()
         self._verify_audit_integrity(action="PREPARE")
         self._assert_not_inhibited(action="PREPARE")
-        self.manager.validate_run_config(cfg)
+        cfg, _analyzer = self.manager.prepare_run_config(cfg)
         admission = self._admit(cfg)
         adapter = admission.adapter
         readiness = admission.readiness
@@ -490,6 +490,7 @@ class HardwareControlPlane:
         body: dict[str, Any] = {
             "schema": HARDWARE_PLAN_SCHEMA,
             "adapter": adapter.name,
+            "plugin_identity": self.manager.plugin_identity(cfg.adapter),
             "config": cfg.to_dict(),
             "config_sha256": admission.config_sha256,
             "resources": list(admission.resources),
@@ -575,9 +576,8 @@ class HardwareControlPlane:
                 f"hardware state changed after prepare ({changed}); prepare a new plan"
             )
 
-    @classmethod
     def _assert_admission_matches_plan(
-        cls,
+        self,
         prepared: dict[str, Any],
         admission: HardwareAdmission,
     ) -> None:
@@ -585,7 +585,12 @@ class HardwareControlPlane:
             raise HardwareControlError(
                 "hardware adapter changed after prepare; prepare a new plan"
             )
-        if prepared.get("adapter_capability") != cls._capability_payload(admission):
+        current_plugin_identity = self.manager.plugin_identity(admission.adapter.name)
+        if prepared.get("plugin_identity") != current_plugin_identity:
+            raise HardwareControlError(
+                "execution plugin identity changed after prepare; prepare a new plan"
+            )
+        if prepared.get("adapter_capability") != self._capability_payload(admission):
             raise HardwareControlError(
                 "hardware adapter capability changed after prepare; prepare a new plan"
             )
@@ -606,7 +611,7 @@ class HardwareControlPlane:
             raise HardwareControlError(
                 "hardware safety documents changed after prepare; prepare a new plan"
             )
-        cls._assert_same_safety_state(prepared, admission.readiness)
+        self._assert_same_safety_state(prepared, admission.readiness)
         if prepared.get("execution_timeout_s") != admission.execution_timeout_s:
             raise HardwareControlError(
                 "hardware execution timeout changed after prepare; prepare a new plan"
@@ -700,7 +705,12 @@ class HardwareControlPlane:
         cfg = _config_from_dict(config_payload)
         if cfg.sha256() != prepared.get("config_sha256"):
             raise HardwareControlError("prepared hardware config hash mismatch")
-        analyzer = self.manager.validate_run_config(cfg)
+        canonical_cfg, analyzer = self.manager.prepare_run_config(cfg)
+        if canonical_cfg != cfg:
+            raise HardwareControlError(
+                "prepared hardware config is no longer canonical; prepare a new plan"
+            )
+        cfg = canonical_cfg
         # Aggregate capacity is reserved before fresh preflight, lease
         # acquisition, one-shot approval consumption, audit, or idempotency
         # mutation.  A capacity rejection is therefore side-effect free.
