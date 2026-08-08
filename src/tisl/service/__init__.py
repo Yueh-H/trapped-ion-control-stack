@@ -16,7 +16,27 @@ from .api import (
     match,
 )
 from .app import Handler, make_server, serve
-from .runs import RunHandle, RunManager
+from .hardware import (
+    HARDWARE_PLAN_SCHEMA,
+    PHYSICAL_OPERATOR_ROLE,
+    HardwareControlError,
+    HardwareControlPlane,
+)
+from .persistence import ControlStoreError, SqliteCapacityLimits, SqliteControlStore
+from .runs import (
+    RunCapacityError,
+    RunHandle,
+    RunManager,
+    RunRetentionPolicy,
+    RunWorkLimits,
+)
+from .security import (
+    CONTROL_AUDITOR_ROLE,
+    DisabledAuthenticator,
+    InMemoryOneShotApprovalProvider,
+    Principal,
+    StaticBearerAuthenticator,
+)
 
 __all__ = [
     "API_PREFIX",
@@ -25,9 +45,24 @@ __all__ = [
     "ROUTES",
     "ROUTE_COUNT",
     "Handler",
+    "HARDWARE_PLAN_SCHEMA",
+    "PHYSICAL_OPERATOR_ROLE",
+    "HardwareControlError",
+    "HardwareControlPlane",
     "Route",
     "RunHandle",
     "RunManager",
+    "RunCapacityError",
+    "RunRetentionPolicy",
+    "RunWorkLimits",
+    "ControlStoreError",
+    "CONTROL_AUDITOR_ROLE",
+    "DisabledAuthenticator",
+    "InMemoryOneShotApprovalProvider",
+    "Principal",
+    "SqliteControlStore",
+    "SqliteCapacityLimits",
+    "StaticBearerAuthenticator",
     "descriptor",
     "make_server",
     "match",

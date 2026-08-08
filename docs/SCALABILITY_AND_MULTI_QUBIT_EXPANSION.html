@@ -1,0 +1,1216 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>TISL 可擴展性與多 Qubit 擴展報告</title>
+  <style>
+    :root {
+      --ink: #14233a;
+      --muted: #5d6f87;
+      --soft: #eef4fa;
+      --paper: #ffffff;
+      --page: #f4f7fb;
+      --line: #d5e0ec;
+      --navy: #183b66;
+      --blue: #1769aa;
+      --cyan: #0d8f99;
+      --green: #16845b;
+      --amber: #a66400;
+      --red: #b33a3a;
+      --purple: #6750a4;
+      --shadow: 0 10px 28px rgba(23, 52, 86, .08);
+      --radius: 14px;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--page);
+      font: 15px/1.68 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC",
+        "PingFang TC", "Microsoft JhengHei", sans-serif;
+    }
+
+    a { color: var(--blue); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+    a:hover { color: var(--cyan); }
+    code, .mono {
+      font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      font-size: .91em;
+    }
+    code {
+      padding: .08rem .3rem;
+      border: 1px solid #dce6f0;
+      border-radius: 5px;
+      background: #f7f9fc;
+      overflow-wrap: anywhere;
+    }
+
+    .hero {
+      color: #fff;
+      background:
+        radial-gradient(circle at 85% 10%, rgba(53, 214, 198, .23), transparent 24rem),
+        linear-gradient(128deg, #102c4f 0%, #174d79 58%, #0c777d 100%);
+      padding: 3.5rem max(1.25rem, calc((100vw - 1320px) / 2));
+    }
+
+    .eyebrow {
+      margin: 0 0 .8rem;
+      color: #aeece7;
+      font-size: .78rem;
+      font-weight: 750;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      max-width: 950px;
+      margin: 0;
+      font-size: clamp(2rem, 4vw, 3.4rem);
+      line-height: 1.16;
+      letter-spacing: -.035em;
+    }
+
+    .hero .lead {
+      max-width: 900px;
+      margin: 1.15rem 0 1.5rem;
+      color: #dbeaf6;
+      font-size: 1.08rem;
+    }
+
+    .hero-meta, .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .55rem;
+    }
+
+    .hero-meta span, .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: .35rem;
+      padding: .34rem .62rem;
+      border-radius: 999px;
+      font-size: .78rem;
+      font-weight: 700;
+    }
+
+    .hero-meta span {
+      border: 1px solid rgba(255,255,255,.24);
+      background: rgba(255,255,255,.08);
+      color: #f2fbff;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 260px minmax(0, 1fr);
+      gap: 1.5rem;
+      width: min(1380px, calc(100% - 2rem));
+      margin: 1.5rem auto 4rem;
+      align-items: start;
+    }
+
+    nav {
+      position: sticky;
+      top: 1rem;
+      max-height: calc(100vh - 2rem);
+      overflow: auto;
+      padding: 1rem;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: rgba(255,255,255,.96);
+      box-shadow: var(--shadow);
+    }
+
+    nav strong {
+      display: block;
+      margin: 0 0 .6rem;
+      color: var(--navy);
+      font-size: .8rem;
+      letter-spacing: .07em;
+      text-transform: uppercase;
+    }
+
+    nav a {
+      display: block;
+      padding: .34rem .5rem;
+      border-radius: 7px;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: .86rem;
+    }
+
+    nav a:hover { color: var(--navy); background: var(--soft); }
+
+    main { min-width: 0; }
+
+    section {
+      margin: 0 0 1.35rem;
+      padding: clamp(1.2rem, 3vw, 2rem);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--paper);
+      box-shadow: var(--shadow);
+      scroll-margin-top: 1rem;
+    }
+
+    h2, h3, h4 { color: var(--navy); line-height: 1.28; }
+    h2 { margin: 0 0 1rem; font-size: 1.55rem; letter-spacing: -.02em; }
+    h3 { margin: 1.5rem 0 .55rem; font-size: 1.12rem; }
+    h4 { margin: 1.1rem 0 .35rem; font-size: .98rem; }
+    p { margin: .5rem 0 .9rem; }
+    ul, ol { margin: .45rem 0 1rem; padding-left: 1.35rem; }
+    li + li { margin-top: .3rem; }
+
+    .lede {
+      color: #314b69;
+      font-size: 1.03rem;
+    }
+
+    .grid-2, .grid-3, .grid-4 {
+      display: grid;
+      gap: .9rem;
+    }
+    .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+    .card {
+      padding: 1rem;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      background: #fbfdff;
+    }
+    .card h3, .card h4 { margin-top: 0; }
+    .card p:last-child, .card ul:last-child { margin-bottom: 0; }
+
+    .metric {
+      min-height: 142px;
+      border-top: 4px solid var(--blue);
+    }
+    .metric.good { border-top-color: var(--green); }
+    .metric.warn { border-top-color: var(--amber); }
+    .metric.stop { border-top-color: var(--red); }
+    .metric .grade {
+      display: block;
+      margin: 0 0 .3rem;
+      font-size: 1.22rem;
+      font-weight: 800;
+      color: var(--navy);
+    }
+
+    .callout {
+      margin: 1rem 0;
+      padding: .9rem 1rem;
+      border-left: 5px solid var(--blue);
+      border-radius: 0 9px 9px 0;
+      background: #edf6ff;
+    }
+    .callout.good { border-color: var(--green); background: #edf9f4; }
+    .callout.warn { border-color: var(--amber); background: #fff7e8; }
+    .callout.danger { border-color: var(--red); background: #fff1f1; }
+    .callout strong:first-child { color: var(--navy); }
+
+    .status {
+      display: inline-block;
+      padding: .13rem .46rem;
+      border-radius: 999px;
+      font-size: .72rem;
+      font-weight: 800;
+      letter-spacing: .02em;
+      white-space: nowrap;
+    }
+    .status.strong { color: #0b6948; background: #dff5ea; }
+    .status.medium { color: #865100; background: #ffefce; }
+    .status.limited { color: #992f2f; background: #ffe1e1; }
+    .status.intentional { color: #4f3a8f; background: #eee8ff; }
+
+    .table-wrap {
+      width: 100%;
+      margin: .8rem 0 1rem;
+      overflow-x: auto;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+    }
+    table { width: 100%; border-collapse: collapse; background: #fff; }
+    th, td {
+      padding: .68rem .72rem;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      color: #38536f;
+      background: #edf3f9;
+      font-size: .78rem;
+      letter-spacing: .02em;
+    }
+    tbody tr:last-child td { border-bottom: 0; }
+    tbody tr:hover { background: #f9fcff; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+    .flow {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: stretch;
+      gap: .5rem;
+      margin: 1rem 0;
+    }
+    .flow .node {
+      flex: 1 1 155px;
+      min-width: 140px;
+      padding: .75rem;
+      border: 1px solid #bfd0e1;
+      border-radius: 9px;
+      background: #f6faff;
+      text-align: center;
+      font-size: .85rem;
+      font-weight: 720;
+    }
+    .flow .node small {
+      display: block;
+      margin-top: .2rem;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .flow .arrow {
+      align-self: center;
+      color: var(--cyan);
+      font-size: 1.35rem;
+      font-weight: 800;
+    }
+
+    .phase {
+      position: relative;
+      margin: 0 0 .9rem;
+      padding: 1rem 1rem 1rem 4.7rem;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      background: #fbfdff;
+    }
+    .phase::before {
+      content: attr(data-phase);
+      position: absolute;
+      left: 1rem;
+      top: 1rem;
+      width: 2.7rem;
+      height: 2.7rem;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      color: #fff;
+      background: var(--navy);
+      font-weight: 850;
+    }
+    .phase h3 { margin: 0 0 .4rem; }
+
+    .formula {
+      display: inline-block;
+      margin: .2rem 0;
+      padding: .3rem .55rem;
+      border-radius: 7px;
+      color: #21415f;
+      background: #edf4fa;
+      font: 600 .91rem/1.4 "SFMono-Regular", Consolas, monospace;
+    }
+
+    details {
+      margin: .7rem 0;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: #fbfdff;
+    }
+    summary {
+      cursor: pointer;
+      padding: .72rem .85rem;
+      color: var(--navy);
+      font-weight: 750;
+    }
+    details > div { padding: 0 .85rem .85rem; }
+
+    .evidence-list li { margin-bottom: .5rem; }
+    .small { color: var(--muted); font-size: .84rem; }
+    .nowrap { white-space: nowrap; }
+
+    footer {
+      width: min(1380px, calc(100% - 2rem));
+      margin: -2.5rem auto 2rem;
+      color: var(--muted);
+      font-size: .8rem;
+      text-align: right;
+    }
+
+    @media (max-width: 1080px) {
+      .layout { grid-template-columns: 1fr; }
+      nav { position: static; max-height: none; columns: 2; }
+      nav strong { column-span: all; }
+      .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 720px) {
+      .hero { padding: 2.2rem 1rem; }
+      .layout { width: min(100% - 1rem, 1380px); margin-top: .5rem; }
+      section { border-radius: 10px; }
+      nav { columns: 1; }
+      .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+      .flow { display: grid; grid-template-columns: 1fr; }
+      .flow .arrow { transform: rotate(90deg); justify-self: center; }
+      .phase { padding-left: 1rem; padding-top: 4.3rem; }
+    }
+
+    @media print {
+      body { background: #fff; font-size: 10.5pt; }
+      .hero { padding: 1.4cm; background: #173e65 !important; print-color-adjust: exact; }
+      .layout { display: block; width: 100%; margin: 0; }
+      nav { display: none; }
+      section { box-shadow: none; break-inside: avoid; border-color: #ccd5df; }
+      .table-wrap { overflow: visible; }
+      a { color: inherit; text-decoration: none; }
+      footer { width: 100%; margin: 0; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <p class="eyebrow">TISL Architecture Review · 2026-08-08</p>
+    <h1>可擴展性與多 Qubit 擴展報告</h1>
+    <p class="lead">
+      本報告以目前程式碼為證據，分開評估「新增功能時是否需要修改核心」與
+      「qubit 數量增加時，時間、記憶體、資料量與操作風險如何成長」。結論不是單純的
+      「可以擴展」：架構 extension seams 已相當完整，但 dense joint readout 與 exact
+      state-vector 仍具有不可消除的 2<sup>n</sup> 成本，目前正確地限制在 12 qubits。
+    </p>
+    <div class="hero-meta">
+      <span>Branch · codex/pre-hardware-api-sim</span>
+      <span>Architecture extensibility · Strong</span>
+      <span>Dense exact lane · ≤ 12 qubits</span>
+      <span>Physical scale-out · 尚未實機驗證</span>
+      <span>最近驗證基線 · 913 passed</span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav aria-label="報告目錄">
+      <strong>報告目錄</strong>
+      <a href="#executive">1. 執行摘要</a>
+      <a href="#definition">2. 兩種「可擴展性」</a>
+      <a href="#architecture">3. 現有架構與資料流</a>
+      <a href="#seams">4. Extension seams 稽核</a>
+      <a href="#recipes">5. 新增功能的方法</a>
+      <a href="#qubit-current">6. 多 Qubit 現況</a>
+      <a href="#complexity">7. 成長成本與瓶頸</a>
+      <a href="#target">8. 目標架構</a>
+      <a href="#physical">9. 實體設備擴展</a>
+      <a href="#operations">10. 執行與營運擴展</a>
+      <a href="#roadmap">11. 分階段路線圖</a>
+      <a href="#acceptance">12. 驗收與測試</a>
+      <a href="#dont">13. 不建議的做法</a>
+      <a href="#assessment">14. 最終評估</a>
+      <a href="#evidence">15. 程式碼證據索引</a>
+    </nav>
+
+    <main>
+      <section id="executive">
+        <h2>1. 執行摘要</h2>
+        <p class="lede">
+          TISL 現在已經具備一套可信的可擴展骨架：adapter、modality、sequence block、fit、
+          synthetic experiment、optimizer 與 LivePoint view 都由明確的 Protocol／registry
+          擴展；GUI 只透過 versioned API 存取後端；device profile 與 parameter workspace
+          則把資料從畫面程式碼中抽離。這代表多數「新增一種功能」不需要重寫 Pipeline。
+        </p>
+
+        <div class="grid-4">
+          <article class="card metric good">
+            <span class="grade">強</span>
+            <h3>架構可插拔性</h3>
+            <p>Adapter、modality、block 有 auto-discovery；重複 ID fail-closed，且已有零核心修改測試。</p>
+          </article>
+          <article class="card metric good">
+            <span class="grade">強</span>
+            <h3>單一資料來源</h3>
+            <p>API route table、profile store、parameter workspace 與 capability contract 分別管理自己的真相。</p>
+          </article>
+          <article class="card metric warn">
+            <span class="grade">中等</span>
+            <h3>多 Qubit 資料路徑</h3>
+            <p>Per-qubit 資料可線性成長，但 dense joint counts、parity 與 joint GUI series 仍以 2<sup>n</sup> 成長。</p>
+          </article>
+          <article class="card metric stop">
+            <span class="grade">未就緒</span>
+            <h3>實體規模擴展</h3>
+            <p>尚無多離子實機 timing、readout mapping、校準成本與長時間運轉的現場證據。</p>
+          </article>
+        </div>
+
+        <div class="callout good">
+          <strong>最重要的下一步：</strong>
+          不調高 <code>MAX_RUN_QUBITS</code>，先加入 versioned sparse joint telemetry、selected-qubit
+          analysis／GUI 與有界 streaming。這會讓控制與 readout 支援更多 qubits，同時保留目前
+          ≤12 qubits 的 exact reference lane。
+        </div>
+
+        <div class="callout danger">
+          <strong>Claim boundary：</strong>
+          本報告證明的是軟體結構與目前測試覆蓋，不證明 real-time hardware timing、實際 photon
+          statistics、gate fidelity、calibration accuracy、ARTIQ binary/gateware compatibility，
+          也不證明系統已能安全控制多離子實機。
+        </div>
+      </section>
+
+      <section id="definition">
+        <h2>2. 兩種「可擴展性」必須分開</h2>
+        <div class="grid-2">
+          <article class="card">
+            <h3>Extensibility：功能擴展性</h3>
+            <p>問題是：「新增一個 adapter、實驗模型、圖表或 device profile 時，要修改多少既有核心？」</p>
+            <ul>
+              <li>理想結果：新增模組／資料，舊核心不修改。</li>
+              <li>評估重點：OCP、DIP、registry、schema version、duplicate detection、contract tests。</li>
+              <li>目前 TISL：整體 <span class="status strong">強</span>，但 API 與 native gate contract 刻意不開放 auto-discovery。</li>
+            </ul>
+          </article>
+          <article class="card">
+            <h3>Scalability：規模擴展性</h3>
+            <p>問題是：「qubit、scan points、shots、使用者與歷史資料增加時，資源是否仍可控？」</p>
+            <ul>
+              <li>理想結果：線性或有界成長，超限時 fail-closed。</li>
+              <li>評估重點：時間／記憶體複雜度、payload、queue、retention、concurrency、硬體 topology。</li>
+              <li>目前 TISL：單機 lab-scale 合理；超過 12 qubits 的 dense/exact lane <span class="status limited">有限</span>。</li>
+            </ul>
+          </article>
+        </div>
+        <p>
+          一個系統可以「很容易新增新圖表」，但同時「無法負擔 24-qubit dense state」。反過來，
+          一個 GPU simulator 可以跑較多 qubits，卻可能因為所有行為寫死在一個 dispatcher 而難以維護。
+          TISL 現在前者做得較好，下一階段要解的是資料表示與資源邊界，而不是再加一層抽象。
+        </p>
+      </section>
+
+      <section id="architecture">
+        <h2>3. 現有架構與資料流</h2>
+        <h3>3.1 控制路徑</h3>
+        <div class="flow" aria-label="TISL 控制路徑">
+          <div class="node">PyQt / CLI / HTTP<small>入口不持有物理 driver</small></div>
+          <div class="arrow" aria-hidden="true">→</div>
+          <div class="node">Versioned API<small>ROUTES 是契約真相源</small></div>
+          <div class="arrow" aria-hidden="true">→</div>
+          <div class="node">Preflight + Pipeline<small>同一套生命週期</small></div>
+          <div class="arrow" aria-hidden="true">→</div>
+          <div class="node">ExecutionAdapter<small>Protocol boundary</small></div>
+          <div class="arrow" aria-hidden="true">→</div>
+          <div class="node">Software / Fake / Hardware<small>由 registry 與 policy 選擇</small></div>
+        </div>
+        <p>
+          核心依賴 <code>ExecutionAdapter</code> Protocol，而不是具體 adapter；實體 lane 另外要求
+          server-owned capabilities、preflight、timeout、safe state 與 emergency stop。這是 Dependency
+          Inversion Principle（DIP）的正確使用：上層流程不需要知道 DDS、AWG 或模擬器的內部細節。
+        </p>
+
+        <h3>3.2 參數與資料來源</h3>
+        <div class="flow" aria-label="參數單一資料來源">
+          <div class="node">Profile JSON<small>裝置拓撲／calibration defaults</small></div>
+          <div class="node">Parameter Workspace<small>namespaced、versioned、CAS</small></div>
+          <div class="node">Device Capabilities<small>server-owned admission</small></div>
+          <div class="arrow" aria-hidden="true">→</div>
+          <div class="node">Compiler / Scan / Automation / Fullstack<small>共同 consumer</small></div>
+        </div>
+        <p>
+          這不是「所有資料硬塞進同一個 JSON」。正確的 single source of truth（SSOT）是每種資料有一位
+          明確 owner：profile 管靜態設備描述，workspace 管可變參數，capability 管安全允許範圍，route table
+          管網路契約。GUI 只呈現與編輯這些 owner，不另存一份影子狀態。
+        </p>
+
+        <h3>3.3 編譯與回讀路徑</h3>
+        <div class="flow" aria-label="編譯與資料回讀">
+          <div class="node">Circuit / Sequence<small>typed contract</small></div>
+          <div class="arrow" aria-hidden="true">→</div>
+          <div class="node">Modality + Blocks<small>registry lowering</small></div>
+          <div class="arrow" aria-hidden="true">→</div>
+          <div class="node">Pulse Schedule<small>addresses + provenance hash</small></div>
+          <div class="arrow" aria-hidden="true">→</div>
+          <div class="node">LivePoint<small>joint + per-qubit telemetry</small></div>
+          <div class="arrow" aria-hidden="true">→</div>
+          <div class="node">Analysis Views<small>registry-driven PyQt tabs</small></div>
+        </div>
+      </section>
+
+      <section id="seams">
+        <h2>4. Extension seams 稽核</h2>
+        <p class="lede">
+          OCP 不是「任何東西都不准改」；而是先定義穩定契約，再讓常見變化在契約外新增。安全政策、
+          wire protocol 與量子語意需要集中治理，故不應被任意 plugin 自動載入。
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>擴展點</th>
+                <th>目前方法</th>
+                <th>新增時修改既有核心</th>
+                <th>成熟度與邊界</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Execution adapter</strong></td>
+                <td><code>DESCRIPTOR</code> + <code>pkgutil</code> auto-discovery + Protocol</td>
+                <td>通常 0</td>
+                <td><span class="status strong">強</span> Duplicate ID fail-closed；已有零修改核心測試。</td>
+              </tr>
+              <tr>
+                <td><strong>Gate modality</strong></td>
+                <td><code>MODALITY</code> module + lowering Protocol</td>
+                <td>通常 0</td>
+                <td><span class="status strong">強</span> 新光學／微波實作可獨立加入；仍須物理驗證。</td>
+              </tr>
+              <tr>
+                <td><strong>Sequence block</strong></td>
+                <td><code>BLOCK</code> module + schema + compiler callback</td>
+                <td>通常 0</td>
+                <td><span class="status strong">強</span> Registry、compiler、scan address 由同一模組擴展。</td>
+              </tr>
+              <tr>
+                <td><strong>Fit model</strong></td>
+                <td><code>register(name, fitter)</code></td>
+                <td>新增 registration；dispatcher 0</td>
+                <td><span class="status medium">中強</span> 無 <code>if/elif</code>，但不是 package auto-discovery。</td>
+              </tr>
+              <tr>
+                <td><strong>Synthetic experiment</strong></td>
+                <td>Model spec + registry</td>
+                <td>新增 registration；lane 0</td>
+                <td><span class="status medium">中強</span> 適合軟體實驗；不代表物理模型真實。</td>
+              </tr>
+              <tr>
+                <td><strong>Control optimizer</strong></td>
+                <td>Spec／runner registry</td>
+                <td>新增 registration；API runner 0</td>
+                <td><span class="status medium">中強</span> 可加入新 objective，但 output contract 要穩定。</td>
+              </tr>
+              <tr>
+                <td><strong>LivePoint chart</strong></td>
+                <td><code>LivePointViewRegistry</code> + immutable snapshot</td>
+                <td>新增 view spec；panel 0</td>
+                <td><span class="status strong">強</span> 新圖若使用既有 snapshot 欄位，完全符合 OCP。</td>
+              </tr>
+              <tr>
+                <td><strong>Device profile</strong></td>
+                <td>Built-in + <code>TISL_PROFILE_DIR</code> JSON</td>
+                <td>0（資料擴展）</td>
+                <td><span class="status strong">強</span> Collision 拒絕、SHA-256 provenance；值仍需實測。</td>
+              </tr>
+              <tr>
+                <td><strong>Device driver</strong></td>
+                <td>Strict JSON spec + explicit driver factory injection</td>
+                <td>新 factory + composition registration</td>
+                <td><span class="status medium">中強</span> 明示註冊比可執行 config 安全。</td>
+              </tr>
+              <tr>
+                <td><strong>API endpoint</strong></td>
+                <td>中央 <code>ROUTES</code> table + handler + policy</td>
+                <td>必須修改中央契約</td>
+                <td><span class="status intentional">刻意封閉</span> 安全敏感入口不應 auto-discover。</td>
+              </tr>
+              <tr>
+                <td><strong>Native primitive gate</strong></td>
+                <td>固定 typed circuit contract</td>
+                <td>parser、lowering、modality、simulator、驗證與 schema</td>
+                <td><span class="status intentional">刻意跨域</span> 量子語意變更需要完整治理，不是假裝成 plugin。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout">
+          <strong>判斷：</strong>
+          TISL 已避免最常見的「巨大 dispatcher」問題。真正需要改進的不是再做一個萬用 Registry，
+          而是替大規模 telemetry 定義新的、可版本化的 representation contract。
+        </div>
+      </section>
+
+      <section id="recipes">
+        <h2>5. 新增功能的標準方法</h2>
+        <p>以下是未來擴展時可直接採用的工程流程。每種變更都先找正確 extension seam，不把資料或邏輯塞進 GUI。</p>
+
+        <details open>
+          <summary>5.1 新增 execution adapter（例如新 AWG、真實控制器或另一模擬 lane）</summary>
+          <div>
+            <ol>
+              <li>在 <code>src/tisl/adapters/</code> 新增單一模組，實作 <code>ExecutionAdapter</code>；實體設備則實作更嚴格的 <code>HardwareExecutionAdapter</code>。</li>
+              <li>模組公開唯一 <code>DESCRIPTOR</code>，宣告 backend ID、capability、factory 與限制摘要。</li>
+              <li>不要在 Pipeline 加 <code>if backend == ...</code>；registry 自動發現。</li>
+              <li>加入 contract test：可發現、duplicate 拒絕、同一 Pipeline 執行、timeout／abort／safe-state 行為。</li>
+              <li>若是實體 lane，capability 與 safety document 必須由 server 產生，不能由 client 自我宣告。</li>
+            </ol>
+          </div>
+        </details>
+
+        <details>
+          <summary>5.2 新增物理 modality 或 sequence block</summary>
+          <div>
+            <ol>
+              <li>Modality：新增含 <code>MODALITY</code> 的 module，實作 profile validation、required channels、native-op lowering 與 limitation declaration。</li>
+              <li>Block：新增含 <code>BLOCK</code> 的 module，定義 typed arguments、compile callback 與可掃描 addresses。</li>
+              <li>Profile／capabilities 只宣告該 modality 或 block 真正支援的 channel、qubits、pairs 與 features。</li>
+              <li>測試至少覆蓋 invalid schema、missing channel、duplicate ID、lowering output 與 scan address。</li>
+            </ol>
+          </div>
+        </details>
+
+        <details>
+          <summary>5.3 新增 fit、synthetic experiment 或 optimizer</summary>
+          <div>
+            <ol>
+              <li>使用既有 registry 註冊純函式／runner，不修改 API lane 或 GUI dispatcher。</li>
+              <li>Model spec 必須同時宣告參數 schema、units、輸出語意與 claim limitation。</li>
+              <li>Fit 必須有 degeneracy／minimum-amplitude／minimum-points 等 fail-closed validation，不能只看 R²。</li>
+              <li>新增 deterministic fixture、bad-data fixture 與 seed reproducibility test。</li>
+            </ol>
+          </div>
+        </details>
+
+        <details>
+          <summary>5.4 新增 LivePoint 圖表並維持 OCP</summary>
+          <div>
+            <ol>
+              <li>若資料已存在 <code>LivePointSnapshot</code>，只新增一個 <code>LivePointView</code> 與一筆 <code>LivePointViewSpec</code>。</li>
+              <li>View 只 render snapshot，不直接呼叫 API、不持有 backend client、不重新推導物理語意。</li>
+              <li>資料 reducer 保持單一，所有 views 看到同一 immutable snapshot。</li>
+              <li>若新圖需要新 telemetry，先版本化 contract 與 reducer，再加 view；不要讓 view 解析任意 JSON。</li>
+              <li>測試 registry injection、duplicate ID、empty state、large qubit selection 與 view hide/show。</li>
+            </ol>
+          </div>
+        </details>
+
+        <details>
+          <summary>5.5 新增 device profile、qubit 或參數</summary>
+          <div>
+            <ol>
+              <li>優先在 <code>TISL_PROFILE_DIR</code> 放 schema-valid JSON，不改 Python 核心。</li>
+              <li>每個 qubit 使用穩定 ID；per-qubit calibration 放在 profile；可變操作值放 namespaced parameter workspace。</li>
+              <li>更新 server-owned <code>DeviceCapabilities</code> 的 addressable／measurable qubits、supported pairs 與 features。</li>
+              <li>Profile hash、workspace revision 與 capability identity 都要寫入 run provenance。</li>
+              <li>新增 schema migration／impact 測試，避免「畫面可輸入，但 compiler 不消費」的孤兒參數。</li>
+            </ol>
+          </div>
+        </details>
+      </section>
+
+      <section id="qubit-current">
+        <h2>6. 面對更多 Qubits：目前能做什麼</h2>
+        <h3>6.1 結構上已支援任意 n 的部分</h3>
+        <ul>
+          <li><strong>Circuit / NativeProgram：</strong>以 <code>n_qubits</code> 與 qubit indices 表示，compiler 主要成本隨 operations／pulses 線性成長。</li>
+          <li><strong>DeviceProfile：</strong>包含 per-qubit calibration；built-in profile generator 已接受 <code>n_qubits</code>。</li>
+          <li><strong>Capability admission：</strong>可明確列出 addressable、measurable qubits、supported pairs 與 features。</li>
+          <li><strong>Per-qubit telemetry：</strong>probability、mean count、photon histogram 可依 qubit 數量線性增加。</li>
+          <li><strong>Circuit SVG：</strong>繪圖層另有較高顯示上限；它不代表 simulator 或 readout 也具有相同上限。</li>
+        </ul>
+
+        <h3>6.2 目前的明確 ceiling</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>元件</th><th>目前上限／行為</th><th>原因</th><th>是否可直接調高</th></tr></thead>
+            <tbody>
+              <tr>
+                <td><code>RunConfig</code></td>
+                <td>最多 12 qubits</td>
+                <td>錯誤訊息明示 dense joint readout 為 2<sup>n</sup></td>
+                <td><strong>否</strong>，先改 telemetry contract</td>
+              </tr>
+              <tr>
+                <td>Exact state-vector</td>
+                <td>最多 12 qubits</td>
+                <td>state 與每個 gate 的工作量以 2<sup>n</sup> 成長；目前是 pure Python reference</td>
+                <td><strong>否</strong>，除非更換 backend 並重新量測</td>
+              </tr>
+              <tr>
+                <td><code>LivePoint.counts</code></td>
+                <td>長度必須等於 2<sup>k</sup></td>
+                <td>以 dense computational-basis bins 表示 k 個 measured qubits</td>
+                <td><strong>否</strong>，需 sparse／observable representation</td>
+              </tr>
+              <tr>
+                <td>Joint population GUI</td>
+                <td>每個 basis outcome 一條 series</td>
+                <td>curves 與記憶體以 points × 2<sup>k</sup> 成長</td>
+                <td><strong>否</strong>，改 selected subset</td>
+              </tr>
+              <tr>
+                <td>Compiler</td>
+                <td>受 profile qubit 數與 op validation 限制</td>
+                <td>主要隨 gate／pulse 數成長，並非必然 2<sup>n</sup></td>
+                <td><strong>可</strong>，但 topology／scheduler 要跟硬體一致</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout warn">
+          <strong>短期可行範圍：</strong>
+          在 ≤12 qubits 內，可以透過新增外部 profile、更新 capabilities、校準資料與 GUI qubit selection
+          擴展，不必改核心 Pipeline。要超過 12，則必須先處理 dense telemetry；否則只是把記憶體與 payload
+          爆炸延後幾個 qubits。
+        </div>
+      </section>
+
+      <section id="complexity">
+        <h2>7. Qubit 增加時的成長成本與瓶頸</h2>
+        <h3>7.1 Dense joint outcome 是第一個結構性瓶頸</h3>
+        <p>對 k 個被讀出的 qubits，computational basis outcome 數固定為：</p>
+        <p class="formula">joint_bins(k) = 2^k</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th class="num">Measured qubits k</th><th class="num">Dense bins</th><th>實務含義</th></tr></thead>
+            <tbody>
+              <tr><td class="num">2</td><td class="num">4</td><td>Joint population / parity 很輕量</td></tr>
+              <tr><td class="num">4</td><td class="num">16</td><td>適合直接顯示</td></tr>
+              <tr><td class="num">8</td><td class="num">256</td><td>仍可用，但不應每個 outcome 都疊線</td></tr>
+              <tr><td class="num">12</td><td class="num">4,096</td><td>目前 ceiling；GUI 與 JSON 已開始昂貴</td></tr>
+              <tr><td class="num">16</td><td class="num">65,536</td><td>每個 scan point 都傳 dense array 已不合理</td></tr>
+              <tr><td class="num">20</td><td class="num">1,048,576</td><td>單點即百萬 bins</td></tr>
+              <tr><td class="num">24</td><td class="num">16,777,216</td><td>不可把它當一般 GUI telemetry</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          當 shots 遠小於 2<sup>k</sup> 時，大部分 bins 必然為 0。此時 dense array 傳輸的是「不存在的資料」。
+          Sparse counts 的非零項上限則是 <code>min(shots, 2^k)</code>，通常遠小於 2<sup>k</sup>。
+        </p>
+
+        <h3>7.2 Exact state-vector 也具有 2<sup>n</sup> 成本</h3>
+        <p>
+          目前 simulator 以 Python complex amplitudes 保存 state。以下僅是約 40 bytes／amplitude 的結構估算，
+          不是跨平台 benchmark；實際值會因 Python、allocator 與中間暫存而變化。
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th class="num">Qubits n</th><th class="num">Amplitudes</th><th class="num">約略 state memory</th><th>判斷</th></tr></thead>
+            <tbody>
+              <tr><td class="num">12</td><td class="num">4,096</td><td class="num">0.16 MiB</td><td>適合作為 deterministic exact reference</td></tr>
+              <tr><td class="num">16</td><td class="num">65,536</td><td class="num">2.5 MiB</td><td>記憶體可行，但 pure Python gate time 要量測</td></tr>
+              <tr><td class="num">20</td><td class="num">1,048,576</td><td class="num">40 MiB</td><td>每個 gate 掃過百萬 amplitudes</td></tr>
+              <tr><td class="num">24</td><td class="num">16,777,216</td><td class="num">640 MiB</td><td>中間配置與多 run 會快速失控</td></tr>
+              <tr><td class="num">28</td><td class="num">268,435,456</td><td class="num">約 10 GiB</td><td>不適合作為本機 GUI 背後的預設 lane</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>7.3 各子系統的複雜度</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>子系統</th><th>主要成本</th><th>成長型態</th><th>建議</th></tr></thead>
+            <tbody>
+              <tr><td>Compile / lowering</td><td>gates + pulses</td><td>通常 O(G + P)</td><td>保留；只增加 topology／parallel scheduling</td></tr>
+              <tr><td>Per-qubit probability / mean</td><td>points × qubits</td><td>O(S·n)</td><td>作為預設 view</td></tr>
+              <tr><td>Photon histograms</td><td>points × qubits × bins</td><td>O(S·n·B)</td><td>限制 B、只顯示 selected qubits</td></tr>
+              <tr><td>Dense joint counts</td><td>points × basis outcomes</td><td>O(S·2<sup>k</sup>)</td><td>只允許小 k</td></tr>
+              <tr><td>Sparse joint counts</td><td>observed outcomes</td><td>O(S·min(shots, 2<sup>k</sup>))</td><td>大 k 的主要 wire format</td></tr>
+              <tr><td>State-vector gate</td><td>all amplitudes</td><td>O(2<sup>n</sup>) / gate</td><td>保留 exact 小 n；大 n 選不同 backend</td></tr>
+              <tr><td>Per-qubit calibration</td><td>qubits</td><td>O(n)</td><td>由 profile / graph 產生</td></tr>
+              <tr><td>Pair calibration</td><td>supported edges E</td><td>O(E)，all-to-all 最差 O(n²)</td><td>依 topology 校準，不建立不存在的 pair</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>7.4 現有非 qubit 專屬瓶頸</h3>
+        <ul>
+          <li><code>RunView.points</code>、Pipeline points 與 GUI series 目前會累積整次 run，長 scan 不是有界記憶體。</li>
+          <li>SSE replay event deque 有 500 筆上限，但 subscriber queue 沒有明確上限與 overflow policy。</li>
+          <li>Run registry 與 SQLite event history 沒有自動 retention／archive；長期服務會持續成長。</li>
+          <li>RunManager 以單機 thread 與共用 lock 管理，適合本地實驗室控制，不是 multi-tenant horizontal service。</li>
+          <li>1 MiB 限制是 request body ceiling，不能推論 SSE response 或累積 telemetry 也有相同保護。</li>
+        </ul>
+      </section>
+
+      <section id="target">
+        <h2>8. 建議的多 Qubit 目標架構</h2>
+        <p class="lede">
+          目標不是讓所有子系統都處理完整 2<sup>n</sup> state，而是把「控制多少 qubits」、
+          「同時讀出多少 qubits」、「需要哪些 joint observables」與「是否做 exact simulation」拆成獨立能力。
+        </p>
+
+        <h3>8.1 Versioned readout representation</h3>
+        <div class="grid-2">
+          <article class="card">
+            <h4>保留：per-qubit canonical data</h4>
+            <ul>
+              <li><code>per_qubit_counts</code></li>
+              <li><code>per_qubit_probability</code></li>
+              <li><code>per_qubit_photon_histograms</code></li>
+            </ul>
+            <p>這些資料以 O(n) 或 O(n·B) 成長，適合作為 GUI 與一般 scan 的預設資料。</p>
+          </article>
+          <article class="card">
+            <h4>新增：可選的 joint representation</h4>
+            <ul>
+              <li><code>sparse_joint_counts</code>：只傳非零 outcome。</li>
+              <li><code>selected_observables</code>：只傳 parity／correlators 等宣告過的量。</li>
+              <li><code>dense_joint_counts</code>：只有 k 未超過 capability ceiling 才允許。</li>
+            </ul>
+            <p>每一種都必須帶 ordered <code>readout_qubits</code>、encoding、shots 與 schema version。</p>
+          </article>
+        </div>
+        <p>
+          Adapter capability 應新增 <code>readout_formats</code> 與 <code>max_dense_readout_qubits</code>。
+          Admission 在 run 開始前拒絕超出能力的格式，不能執行到一半才因 payload 爆炸失敗。
+        </p>
+
+        <h3>8.2 Analysis 不再假設 dense input</h3>
+        <ul>
+          <li>每個 analysis 宣告最低輸入需求：<code>marginal</code>、<code>sparse_joint</code>、<code>selected_correlator</code> 或 <code>dense_joint</code>。</li>
+          <li>Parity 可直接從 sparse outcomes 串流計算：<span class="formula">Σ count(outcome) · (-1)^popcount(outcome) / shots</span>，無須建立 2<sup>k</sup> array。</li>
+          <li>Joint population 只針對使用者選定的 2–4 qubit subset；不要把全系統所有 basis states 放進 tab。</li>
+          <li>Fit 的 x/y 與 optimization objective 繼續保留在 backend contract，只是不需要另外畫一個重複的 Scan Curve tab。</li>
+        </ul>
+
+        <h3>8.3 GUI 對多 qubits 的呈現策略</h3>
+        <div class="grid-3">
+          <article class="card">
+            <h4>少量 qubits</h4>
+            <p>點圖顯示 probability／mean count；histogram 保持真正的 bar histogram；joint／parity 可直接呈現。</p>
+          </article>
+          <article class="card">
+            <h4>中量 qubits</h4>
+            <p>加入 qubit selector、group、search；只建立 selected curves；per-qubit summary 可用 heatmap 或 small multiples。</p>
+          </article>
+          <article class="card">
+            <h4>長 scan</h4>
+            <p>Durable store 保存精確資料；GUI 使用 rolling window／downsample，並清楚標記顯示資料已抽樣。</p>
+          </article>
+        </div>
+        <p>
+          新的 heatmap、correlator 或 sparse-joint view 繼續透過 <code>LivePointViewRegistry</code> 加入。
+          只有 telemetry snapshot 缺少所需資料時才改 contract；這能保持 OCP，而不是讓每張圖自行呼叫 API。
+        </p>
+
+        <h3>8.4 Simulation backend 的分工</h3>
+        <p>
+          現在不需要立刻建立龐大的 simulator framework。保留目前 exact state-vector 作為 ≤12-qubit
+          deterministic reference；當第一個真實 >12-qubit workload 出現時，再抽出
+          <code>SimulationBackend</code> Protocol，並要求每個 backend 宣告 supported gates、max qubits、
+          output representation、determinism、approximation 與 claim limitations。
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Backend 類型</th><th>適用工作</th><th>限制</th><th>是否現在就做</th></tr></thead>
+            <tbody>
+              <tr><td>現有 exact state-vector</td><td>小 n compiler correctness、reference</td><td>O(2<sup>n</sup>)</td><td><span class="status strong">保留</span></td></tr>
+              <tr><td>NumPy / native / GPU exact</td><td>中等 n exact simulation</td><td>仍是 O(2<sup>n</sup>)，只是常數較小</td><td>有 benchmark 需求再做</td></tr>
+              <tr><td>Stabilizer</td><td>Clifford-dominant 大 n circuit</td><td>不支援一般 non-Clifford exact state</td><td>只有此 workload 再做</td></tr>
+              <tr><td>MPS / tensor network</td><td>低 entanglement、局部 topology</td><td>成本取決於 bond dimension</td><td>只有 topology 證據再做</td></tr>
+              <tr><td>Shot / experiment model</td><td>控制流程、GUI、failure campaign</td><td>不是 circuit-exact 物理證據</td><td><span class="status strong">現有 registry 延伸</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="callout warn">
+          <strong>禁止 silent fallback：</strong>
+          若 exact backend 無法處理 n qubits，不得自動改用近似模型後仍標示 exact。Backend 與 claim level
+          必須由 run record 明確記錄。
+        </div>
+      </section>
+
+      <section id="physical">
+        <h2>9. 實體設備如何擴展到更多 Qubits</h2>
+        <p>
+          軟體接受更多 qubit IDs 只是第一步。實體擴展要同步處理 addressing、readout、coupling topology、
+          calibration 與 resource arbitration；這些資料應由 server-owned profile／capability 提供，而不是由 GUI
+          request 臨時宣告。
+        </p>
+
+        <h3>9.1 Profile 與 channel mapping</h3>
+        <div class="grid-2">
+          <article class="card">
+            <h4>Microwave near-field profile</h4>
+            <p>可共用 <code>mw_drive</code> channel，以 spectral offset 區分 qubit，因此實體 channel 數可能近似常數。</p>
+            <p>但 frequency crowding、crosstalk、individual calibration 與 usable spectral spacing 仍會隨 n 增加。</p>
+          </article>
+          <article class="card">
+            <h4>Raman profile</h4>
+            <p>目前 reference profile 為每顆 ion 建立 <code>raman_ind_{index}</code> addressing channel，channel mapping 約 O(n)。</p>
+            <p>真正硬體還需要 AOM/DDS/AWG resource、beam path、camera ROI 或 PMT channel 的明確 mapping。</p>
+          </article>
+        </div>
+
+        <h3>9.2 Capability 與 topology</h3>
+        <ol>
+          <li>擴充 external profile 的 qubit calibration rows，保持穩定的 physical/logical ID mapping。</li>
+          <li>更新 <code>DeviceCapabilities</code>：addressable、measurable、supported pairs、supported features。</li>
+          <li>以 canonical pair keys 管理耦合邊；對數十顆 qubits，explicit edge set 仍清楚且可稽核。</li>
+          <li>只有當 segmented chain／shuttling／zones 真正出現時，才新增 hash-bound <code>CouplingTopology</code> provider；不要現在預先做一個過度通用的 graph framework。</li>
+          <li>Compiler preflight 依 topology 驗證 two-qubit gate；若需要 routing，routing 結果也要進 provenance。</li>
+        </ol>
+
+        <h3>9.3 Calibration 的成長成本</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Calibration 類型</th><th>規模</th><th>擴展方法</th></tr></thead>
+            <tbody>
+              <tr><td>Single-qubit frequency / Rabi / readout threshold</td><td>O(n)</td><td>從 profile/topology 自動產生 DAG nodes；按 qubit partial recalibration</td></tr>
+              <tr><td>Two-qubit gate</td><td>O(E)</td><td>只校準 supported coupling edges，不假設 all-to-all</td></tr>
+              <tr><td>All-to-all pair model</td><td>最差 O(n²)</td><td>用 zones／connectivity 限制；用 priority、TTL 與 drift budget 排程</td></tr>
+              <tr><td>Motional-mode coupling</td><td>約 O(n·modes)，有時更高</td><td>將 mode identity、measurement provenance 與 gate pair 綁定</td></tr>
+              <tr><td>Readout mapping</td><td>O(n) channels/ROIs</td><td>typed capability + calibration，不接受任意 client mapping</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          現有 AutoCal dependency graph 是正確起點，但多 qubit 時 graph 不應手寫每一個 pair。
+          應從 topology 與 calibration template 產生 nodes，再由 staleness、成本與風險決定部分重校準。
+        </p>
+
+        <h3>9.4 Scheduler 與 concurrency</h3>
+        <p>
+          目前 compiler 可依序 lower operations，但沒有一般化的 parallel-gate scheduler。當硬體要同時驅動多顆
+          qubits 時，才需要加入 resource-aware scheduling：channel exclusivity、shared laser/AWG、cooling/readout
+          windows、zone occupancy 與 pair conflicts。Scheduler 應消費 profile/capability，不應把 ion 數寫死。
+        </p>
+      </section>
+
+      <section id="operations">
+        <h2>10. 長時間與多工作量的營運擴展</h2>
+        <p>多 qubit 往往伴隨更多 scan points、shots 與 telemetry。即使不做 exact simulation，也必須把記憶體與儲存變成有界。</p>
+        <div class="grid-2">
+          <article class="card">
+            <h3>下一階段應做</h3>
+            <ul>
+              <li>Subscriber queue 加 max size 與明確 overflow policy：disconnect + resume token，或 bounded drop + gap event。</li>
+              <li>Run points 以 paging/chunking 從 durable store 讀取，不把所有 LivePoint 永久保留在 RAM。</li>
+              <li>GUI 只保留 rolling window；完整資料仍寫入 SQLite／artifact。</li>
+              <li>歷史 run 增加 retention、archive、pagination 與 storage budget。</li>
+              <li>建立 target machine 上的 memory、latency、payload benchmark。</li>
+            </ul>
+          </article>
+          <article class="card">
+            <h3>現在不必做</h3>
+            <ul>
+              <li>不必立刻改成 Kubernetes／microservices。</li>
+              <li>不必讓多個 process 同時擁有同一台 physical controller。</li>
+              <li>不必因為 SQLite 是單機就立刻換 distributed database。</li>
+              <li>不必為尚不存在的 100-qubit hardware 建立通用 scheduler DSL。</li>
+              <li>只有量測顯示 analysis 壓住 control loop 時，才拆 analysis worker。</li>
+            </ul>
+          </article>
+        </div>
+        <div class="callout good">
+          <strong>推薦營運模型：</strong>
+          Physical control plane 維持單一 owner、fail-closed；analysis 與歷史查詢未來可從 durable event stream
+          水平擴展。這比讓多個服務競爭 DDS/AWG ownership 更安全。
+        </div>
+      </section>
+
+      <section id="roadmap">
+        <h2>11. 分階段擴展路線圖</h2>
+
+        <article class="phase" data-phase="0">
+          <h3>固定現況 ceiling，不調高常數</h3>
+          <p><strong>目的：</strong>保留可信 reference lane，避免假擴展。</p>
+          <p><strong>交付：</strong>在 API/GUI/docs 顯示 dense/exact ≤12 qubits、claim limitation 與拒絕原因。</p>
+          <p><strong>驗收：</strong>13+ qubit request 在 worker 建立前 HTTP 400；無大配置；既有 ≤12 測試保持通過。</p>
+        </article>
+
+        <article class="phase" data-phase="1">
+          <h3>Sparse telemetry + selected-qubit analysis／GUI</h3>
+          <p><strong>目的：</strong>先讓控制與 readout 數量擴展，不要求完整 exact state。</p>
+          <p><strong>交付：</strong>versioned readout union、sparse parity、readout format capabilities、qubit selector、bounded GUI series、subscriber overflow policy。</p>
+          <p><strong>驗收：</strong>16/32/64 qubit sparse fixture 不配置 2<sup>n</sup> array；payload 隨 shots/qubits 有界；bit ordering property tests 通過。</p>
+        </article>
+
+        <article class="phase" data-phase="2">
+          <h3>Profile、topology 與 readout resource 擴展</h3>
+          <p><strong>目的：</strong>把更多 qubits 映射到可稽核的裝置資源。</p>
+          <p><strong>交付：</strong>external multi-qubit profile、server-owned readout mapping、supported edges、per-qubit/pair calibration templates。</p>
+          <p><strong>驗收：</strong>未知 qubit、不可讀 qubit、unsupported pair 與 resource conflict 均在 preflight fail-closed。</p>
+        </article>
+
+        <article class="phase" data-phase="3">
+          <h3>第二個 simulation backend（只有真實需求才做）</h3>
+          <p><strong>目的：</strong>支援 >12-qubit 特定模擬工作，而不是承諾任意 circuit。</p>
+          <p><strong>交付：</strong><code>SimulationBackend</code> Protocol、descriptor registry、capability/admission、backend provenance。</p>
+          <p><strong>驗收：</strong>小 n 與 exact reference 比對；大 n 有資源 benchmark；近似 backend 不得冒充 exact。</p>
+        </article>
+
+        <article class="phase" data-phase="4">
+          <h3>硬體 topology scheduler + scalable AutoCal</h3>
+          <p><strong>目的：</strong>處理 parallel gates、zones、shared resources 與 O(E) calibration。</p>
+          <p><strong>交付：</strong>resource-aware schedule、topology-derived calibration DAG、partial recalibration、现场 readback。</p>
+          <p><strong>驗收：</strong>target hardware 上 timing/readback、safe-state、emergency stop、resource exclusion 與長時間 soak test。</p>
+        </article>
+
+        <article class="phase" data-phase="5">
+          <h3>只有量測需要時才拆服務</h3>
+          <p><strong>目的：</strong>在不分散 physical ownership 的前提下擴展 analysis/history。</p>
+          <p><strong>交付：</strong>analysis worker、remote artifact store 或更高併發 database。</p>
+          <p><strong>驗收：</strong>以實測瓶頸與 SLO 證明拆分有價值；控制延遲不依賴 analysis service。</p>
+        </article>
+      </section>
+
+      <section id="acceptance">
+        <h2>12. 多 Qubit 擴展的驗收與測試矩陣</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>層級</th><th>必要測試</th><th>成功條件</th></tr></thead>
+            <tbody>
+              <tr><td>Contract</td><td>n = 1, 2, 4, 8, 12 的 dense fixture；n = 16, 32, 64 的 sparse fixture</td><td>schema、sum(shots)、ordered qubits、encoding 全部一致</td></tr>
+              <tr><td>Property</td><td>bit ordering、marginalization、sparse parity、subset projection</td><td>隨機 cases 與 reference implementation 相同</td></tr>
+              <tr><td>Allocation</td><td>大 n sparse run 的 memory instrumentation</td><td>不得出現與 2<sup>n</sup> 成比例的配置</td></tr>
+              <tr><td>API</td><td>capability admission、payload budget、version negotiation、unsupported format</td><td>worker 前 fail-closed；錯誤可操作且無模糊 fallback</td></tr>
+              <tr><td>Streaming</td><td>慢 subscriber、disconnect/resume、gap detection、replay boundary</td><td>queue 有界；資料缺口可偵測，不 silent loss</td></tr>
+              <tr><td>GUI</td><td>64-qubit catalog、selected subset、hide/show、rolling window</td><td>不建立 64×所有 points 的無界 curves；UI 保持 responsive</td></tr>
+              <tr><td>Simulation</td><td>cross-backend small-n equivalence、determinism、unsupported gate</td><td>誤差門檻明示；unsupported fail-closed</td></tr>
+              <tr><td>Compiler</td><td>supported/unsupported pairs、resource conflict、parallel schedule</td><td>schedule 可重建；profile/capability hash 綁定</td></tr>
+              <tr><td>Hardware</td><td>readback、timeout、safe-state、emergency stop、soak</td><td>現場證據通過後才提升 claim level</td></tr>
+              <tr><td>Regression</td><td>既有 full suite、wheel install、demo smoke</td><td>無新增 failure/skip；packaged artifact 行為一致</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>建議 resource budgets</h3>
+        <p>
+          不應在設計文件中憑空承諾固定毫秒數。Phase 1 應先在目標 Mac 與未來控制主機跑 baseline，
+          再將以下項目寫成 CI／soak threshold：單 LivePoint payload bytes、1000-point GUI RSS 增量、
+          SSE subscriber queue ceiling、32/64-qubit sparse parity latency、SQLite 每日成長量與 archive 時間。
+        </p>
+      </section>
+
+      <section id="dont">
+        <h2>13. 不建議的做法</h2>
+        <div class="grid-2">
+          <article class="card">
+            <h3>不要只調高 <code>MAX_QUBITS</code></h3>
+            <p>它不會改變 2<sup>n</sup> 複雜度，只會讓失敗變得更晚、更昂貴，甚至卡死 GUI。</p>
+          </article>
+          <article class="card">
+            <h3>不要把每個功能都做成 auto-discovered plugin</h3>
+            <p>API、authorization policy 與 native gate semantics 必須集中審核；自動載入會擴大攻擊面與契約漂移。</p>
+          </article>
+          <article class="card">
+            <h3>不要讓每個 tab 保存自己的 parameters</h3>
+            <p>Profile、workspace、capabilities 各有 owner；tab 只消費與編輯，不建立第四份 JSON 真相源。</p>
+          </article>
+          <article class="card">
+            <h3>不要預設 all-to-all calibration</h3>
+            <p>以 hardware-supported edges E 為單位；不存在的 pair 不應產生校準任務或假資料。</p>
+          </article>
+          <article class="card">
+            <h3>不要把 per-qubit probability 當成所有物理資訊</h3>
+            <p>MS gate／Bell state 需要 joint population、parity 或 correlators；但只在選定 subset 上計算與呈現。</p>
+          </article>
+          <article class="card">
+            <h3>不要過早 microservice 化</h3>
+            <p>先讓 queue、points、retention 與 payload 有界；沒有 benchmark 的分散式重構只增加故障模式。</p>
+          </article>
+        </div>
+      </section>
+
+      <section id="assessment">
+        <h2>14. 最終評估</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>評估面向</th><th>現況</th><th>判斷依據</th><th>下一個提升門檻</th></tr></thead>
+            <tbody>
+              <tr><td>Extension architecture</td><td><span class="status strong">強</span></td><td>Protocol + discovery registries + zero-core-edit tests</td><td>維持契約穩定，不新增萬用抽象</td></tr>
+              <tr><td>Configuration / parameter SSOT</td><td><span class="status strong">強</span></td><td>Profile store、workspace、capability owner 分離</td><td>Migration 與 orphan-parameter checks</td></tr>
+              <tr><td>API governance</td><td><span class="status strong">強</span></td><td>一份 route table 驅動 router/docs/count；安全敏感入口明示註冊</td><td>Telemetry schema negotiation</td></tr>
+              <tr><td>≤12-qubit software lane</td><td><span class="status strong">強</span></td><td>Fail-closed cap、exact simulator、typed dense/per-qubit telemetry</td><td>維持 reference correctness</td></tr>
+              <tr><td>&gt;12-qubit readout / GUI</td><td><span class="status limited">有限</span></td><td>Dense counts 與 joint curves 為 2<sup>n</sup></td><td>Sparse schema + subset views + bounded state</td></tr>
+              <tr><td>&gt;12-qubit exact simulation</td><td><span class="status limited">有限</span></td><td>Pure Python state-vector cap 12</td><td>由真實 workload 選 backend，不能只調常數</td></tr>
+              <tr><td>Long-running operations</td><td><span class="status medium">中等</span></td><td>Durable SQLite 已有，但 RAM points、subscriber queue、retention 尚未全有界</td><td>Paging、overflow policy、archive budget</td></tr>
+              <tr><td>Physical multi-ion readiness</td><td><span class="status limited">NO-GO</span></td><td>沒有現場 timing/readout/calibration/soak evidence</td><td>Onsite hardware acceptance gates</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>給資深工程師的一句話</h3>
+        <div class="callout good">
+          TISL 不是靠「可以再加 if/else」來宣稱可擴展；它已用 Protocol、registry、typed contract、
+          server-owned capabilities 與 versioned API 建立清楚的 extension seams。下一個真正的工程挑戰是把
+          multi-qubit telemetry 從 dense 2<sup>n</sup> 表示改為 capability-negotiated sparse／observable data，
+          並讓 streaming、GUI 與 persistence 全部有界；實體規模則必須用 topology 與 onsite evidence 驗收。
+        </div>
+
+        <h3>推薦決策</h3>
+        <ol>
+          <li><strong>現在：</strong>維持 12-qubit exact/dense ceiling。</li>
+          <li><strong>下一個 PR：</strong>只做 Phase 1——sparse telemetry、sparse parity、selected-qubit GUI、bounded subscriber/series。</li>
+          <li><strong>有硬體資料後：</strong>做 profile/topology/readout mapping 與 AutoCal templates。</li>
+          <li><strong>有 >12 exact workload 後：</strong>才抽 SimulationBackend 並用 benchmark 選實作。</li>
+          <li><strong>通過 onsite gate 後：</strong>才把 physical multi-qubit claim 從 NO-GO 提升。</li>
+        </ol>
+      </section>
+
+      <section id="evidence">
+        <h2>15. 程式碼證據索引</h2>
+        <p class="small">
+          這份報告依據 2026-08-08 的目前 worktree；因尚有未提交變更，未綁定 commit SHA。
+          最近完整驗證基線為 913 tests passed、0 skipped、0 failed。以下連結指向本 repository 原始碼與測試。
+        </p>
+
+        <div class="grid-2">
+          <article class="card">
+            <h3>Extension architecture</h3>
+            <ul class="evidence-list">
+              <li><a href="../src/tisl/registry/__init__.py"><code>src/tisl/registry/__init__.py</code></a> — adapter discovery 與 descriptor。</li>
+              <li><a href="../src/tisl/core/ports.py"><code>src/tisl/core/ports.py</code></a> — execution／hardware Protocol。</li>
+              <li><a href="../src/tisl/compiler/modalities/__init__.py"><code>src/tisl/compiler/modalities/__init__.py</code></a> — modality discovery。</li>
+              <li><a href="../src/tisl/compiler/blocks/__init__.py"><code>src/tisl/compiler/blocks/__init__.py</code></a> — sequence block discovery。</li>
+              <li><a href="../src/tisl/gui/livepoint.py"><code>src/tisl/gui/livepoint.py</code></a> — LivePoint view registry。</li>
+              <li><a href="../tests/architecture/test_extensibility.py"><code>tests/architecture/test_extensibility.py</code></a> — zero-core-edit adapter test。</li>
+              <li><a href="../tests/unit/test_sequence_blocks.py"><code>tests/unit/test_sequence_blocks.py</code></a> — block registry extension test。</li>
+              <li><a href="../tests/unit/test_scan_livepoint_ui.py"><code>tests/unit/test_scan_livepoint_ui.py</code></a> — chart registry injection test。</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <h3>Profiles、parameters 與 API</h3>
+            <ul class="evidence-list">
+              <li><a href="../src/tisl/contracts/device.py"><code>src/tisl/contracts/device.py</code></a> — typed device profile。</li>
+              <li><a href="../src/tisl/compiler/profile_store.py"><code>src/tisl/compiler/profile_store.py</code></a> — external JSON store 與 collision policy。</li>
+              <li><a href="../src/tisl/compiler/profiles.py"><code>src/tisl/compiler/profiles.py</code></a> — n-qubit reference profile generators。</li>
+              <li><a href="../src/tisl/core/parameter_workspace.py"><code>src/tisl/core/parameter_workspace.py</code></a> — versioned parameter workspace。</li>
+              <li><a href="../src/tisl/contracts/capability.py"><code>src/tisl/contracts/capability.py</code></a> — server-owned qubit/pair capabilities。</li>
+              <li><a href="../src/tisl/service/api.py"><code>src/tisl/service/api.py</code></a> — declarative route contract 與 request limit。</li>
+              <li><a href="../src/tisl/schema_impact.py"><code>src/tisl/schema_impact.py</code></a> — schema impact registry。</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <h3>Multi-qubit complexity</h3>
+            <ul class="evidence-list">
+              <li><a href="../src/tisl/contracts/run.py"><code>src/tisl/contracts/run.py</code></a> — <code>MAX_RUN_QUBITS = 12</code>。</li>
+              <li><a href="../src/tisl/contracts/telemetry.py"><code>src/tisl/contracts/telemetry.py</code></a> — dense joint 與 per-qubit telemetry contract。</li>
+              <li><a href="../src/tisl/simulation/statevector.py"><code>src/tisl/simulation/statevector.py</code></a> — exact state-vector ceiling。</li>
+              <li><a href="../src/tisl/analysis/readout.py"><code>src/tisl/analysis/readout.py</code></a> — populations／parity analysis。</li>
+              <li><a href="../src/tisl/compiler/core.py"><code>src/tisl/compiler/core.py</code></a> — program/profile qubit admission 與 lowering。</li>
+              <li><a href="../src/tisl/gui/circuit_svg.py"><code>src/tisl/gui/circuit_svg.py</code></a> — diagram layer 的獨立 display cap。</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <h3>Runtime resource boundaries</h3>
+            <ul class="evidence-list">
+              <li><a href="../src/tisl/core/broker.py"><code>src/tisl/core/broker.py</code></a> — replay buffer、points 與 subscriber state。</li>
+              <li><a href="../src/tisl/core/pipeline.py"><code>src/tisl/core/pipeline.py</code></a> — per-run point accumulation。</li>
+              <li><a href="../src/tisl/gui/scan_tab.py"><code>src/tisl/gui/scan_tab.py</code></a> — GUI scan point state。</li>
+              <li><a href="../src/tisl/service/persistence.py"><code>src/tisl/service/persistence.py</code></a> — durable SQLite control store。</li>
+              <li><a href="../tests/contracts/test_service_http.py"><code>tests/contracts/test_service_http.py</code></a> — oversized qubit admission／HTTP contracts。</li>
+            </ul>
+          </article>
+        </div>
+
+        <p class="small">
+          記憶體估算是結構性 planning estimate，不是效能宣稱。所有 physical timing、readout fidelity、
+          crosstalk、drift 與安全行為仍須在指定硬體、指定 profile 與指定版本上重新驗證。
+        </p>
+      </section>
+    </main>
+  </div>
+
+  <footer>
+    TISL Control Studio · Scalability &amp; Multi-Qubit Expansion Report · 2026-08-08
+  </footer>
+</body>
+</html>

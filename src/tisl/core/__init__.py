@@ -4,7 +4,14 @@
 它只認識 :mod:`tisl.core.ports` 定義的 port。
 """
 
-from .broker import DEFAULT_COMMIT_TIMEOUT_S, StreamBroker, Subscriber
+from .broker import (
+    BrokerCapacityReservation,
+    DEFAULT_COMMIT_TIMEOUT_S,
+    StreamBroker,
+    StreamCapacityError,
+    StreamCapacityLimits,
+    Subscriber,
+)
 from .device_database import (
     DEVICE_DATABASE_SCHEMA,
     DeviceDatabase,
@@ -14,9 +21,10 @@ from .device_database import (
 from .device_registry import BoundDevice, DeviceFactory, DeviceRegistry, DeviceRegistryError
 from .evidence import build_bundle, limits_for
 from .faults import Fault, FaultKind, RetryPolicy
+from .hardware import HardwareAdmission, admit_hardware_execution
 from .lifecycle import InvalidTransition, RunLifecycle, derive_public_status
 from .pipeline import Pipeline, RunContext
-from .ports import ExecutionAdapter, PointSink
+from .ports import ExecutionAdapter, HardwareExecutionAdapter, PointSink
 from .parameter_workspace import (
     ParameterWorkspaceConflict,
     ParameterWorkspaceStore,
@@ -29,12 +37,15 @@ __all__ = [
     "DEFAULT_COMMIT_TIMEOUT_S",
     "DEVICE_DATABASE_SCHEMA",
     "BoundDevice",
+    "BrokerCapacityReservation",
     "DeviceFactory",
     "DeviceDatabase",
     "DeviceDatabaseError",
     "DeviceRegistry",
     "DeviceRegistryError",
     "ExecutionAdapter",
+    "HardwareExecutionAdapter",
+    "HardwareAdmission",
     "Experiment",
     "ExperimentRunResult",
     "ExperimentRuntime",
@@ -52,9 +63,12 @@ __all__ = [
     "RunContext",
     "RunLifecycle",
     "StreamBroker",
+    "StreamCapacityError",
+    "StreamCapacityLimits",
     "Subscriber",
     "StageTrace",
     "build_bundle",
+    "admit_hardware_execution",
     "derive_public_status",
     "limits_for",
     "load_device_database",

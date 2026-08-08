@@ -7,6 +7,7 @@ single knowledge point for the backend address and API version.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import threading
 import urllib.error
@@ -21,6 +22,27 @@ from ..contracts import API_PREFIX, PARAMETER_WORKSPACE_RESOURCE
 
 PARAMETER_WORKSPACE_PATH = PARAMETER_WORKSPACE_RESOURCE
 DEFAULT_API_URL = "http://127.0.0.1:8420"
+
+
+class _RejectRedirects(urllib.request.HTTPRedirectHandler):
+    """Turn every redirect response into HTTPError without issuing a follow-up."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_RejectRedirects())
+
+
+def _is_loopback_hostname(hostname: str | None) -> bool:
+    if hostname is None:
+        return False
+    if hostname.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(hostname).is_loopback
+    except ValueError:
+        return False
 
 
 class ApiError(RuntimeError):
@@ -47,15 +69,29 @@ class SseEvent:
 class ApiClient:
     """Small typed transport boundary shared by every PyQt screen."""
 
-    def __init__(self, base_url: str = DEFAULT_API_URL, *, timeout_s: float = 15.0) -> None:
+    def __init__(
+        self,
+        base_url: str = DEFAULT_API_URL,
+        *,
+        timeout_s: float = 15.0,
+        bearer_token: str | None = None,
+    ) -> None:
         normalized = base_url.rstrip("/")
         if normalized.endswith(API_PREFIX):
             normalized = normalized[: -len(API_PREFIX)]
         parsed = urllib.parse.urlparse(normalized)
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
             raise ValueError(f"invalid API base URL {base_url!r}")
+        if bearer_token is not None:
+            if not bearer_token or any(char in bearer_token for char in "\r\n"):
+                raise ValueError("bearer_token must be a non-empty single-line value")
+            if parsed.scheme == "http" and not _is_loopback_hostname(parsed.hostname):
+                raise ValueError(
+                    "bearer_token requires HTTPS unless the API host is loopback"
+                )
         self.base_url = normalized
         self.timeout_s = timeout_s
+        self._bearer_token = bearer_token
 
     def _url(self, path: str) -> str:
         suffix = path if path.startswith("/") else f"/{path}"
@@ -68,6 +104,8 @@ class ApiClient:
     def request(self, method: str, path: str, payload: dict[str, Any] | None = None) -> Any:
         data = None
         headers = {"Accept": "application/json"}
+        if self._bearer_token is not None:
+            headers["Authorization"] = f"Bearer {self._bearer_token}"
         if payload is not None:
             data = json.dumps(payload, allow_nan=False).encode("utf-8")
             headers["Content-Type"] = "application/json"
@@ -75,7 +113,7 @@ class ApiClient:
             self._url(path), data=data, method=method, headers=headers,
         )
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout_s) as response:
+            with _NO_REDIRECT_OPENER.open(request, timeout=self.timeout_s) as response:
                 raw = response.read()
         except urllib.error.HTTPError as exc:
             raw = exc.read()
@@ -130,6 +168,64 @@ class ApiClient:
             "autocalibration_graph": self.get("/autocalibration/graph"),
         }
 
+    def hardware_status(self) -> dict[str, Any]:
+        """Return the authenticated physical-control status document."""
+
+        return self.get("/hardware/status")
+
+    def prepare_hardware_run(self, run_config: dict[str, Any]) -> dict[str, Any]:
+        """Prepare a content-addressed plan without causing hardware output."""
+
+        return self.post("/hardware/runs/prepare", run_config)
+
+    def start_hardware_run(
+        self,
+        *,
+        plan_sha256: str,
+        approval_id: str,
+        idempotency_key: str,
+    ) -> dict[str, Any]:
+        """Start one exact prepared plan with an out-of-band approval."""
+
+        return self.post("/hardware/runs/start", {
+            "plan_sha256": plan_sha256,
+            "approval_id": approval_id,
+            "idempotency_key": idempotency_key,
+        })
+
+    def latch_software_inhibit(self, reason: str) -> dict[str, Any]:
+        """Latch the server software inhibit; this is not a physical E-stop."""
+
+        return self.post("/hardware/software-inhibit", {"reason": reason})
+
+    def run_events(self, run_id: str) -> list[dict[str, Any]]:
+        """Read the durable event history for one run."""
+
+        encoded_run_id = self.encode_segment(run_id)
+        after_sequence = 0
+        events: list[dict[str, Any]] = []
+        page_size = 1_000
+        while True:
+            page = self.get(
+                f"/runs/{encoded_run_id}/events"
+                f"?after_sequence={after_sequence}&limit={page_size}"
+            )
+            if not isinstance(page, list):
+                raise ApiError("backend returned a non-list durable event page")
+            expected = after_sequence + 1
+            for event in page:
+                if (
+                    not isinstance(event, dict)
+                    or type(event.get("sequence")) is not int
+                    or event["sequence"] != expected
+                ):
+                    raise ApiError("backend returned a non-contiguous durable event history")
+                events.append(event)
+                after_sequence = event["sequence"]
+                expected += 1
+            if len(page) < page_size:
+                return events
+
     def stream_run(
         self,
         run_id: str,
@@ -139,11 +235,19 @@ class ApiClient:
         quoted = self.encode_segment(run_id)
         request = urllib.request.Request(
             self._url(f"/runs/{quoted}/stream"),
-            headers={"Accept": "text/event-stream"},
+            headers={
+                "Accept": "text/event-stream",
+                **(
+                    {"Authorization": f"Bearer {self._bearer_token}"}
+                    if self._bearer_token is not None else {}
+                ),
+            },
         )
         try:
-            response = urllib.request.urlopen(request, timeout=310.0)
-        except (urllib.error.HTTPError, OSError, TimeoutError) as exc:
+            response = _NO_REDIRECT_OPENER.open(request, timeout=310.0)
+        except urllib.error.HTTPError as exc:
+            raise ApiError(f"cannot open run stream: {exc}", status=exc.code) from exc
+        except (OSError, TimeoutError) as exc:
             raise ApiError(f"cannot open run stream: {exc}") from exc
 
         event_name = "message"

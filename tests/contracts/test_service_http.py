@@ -12,7 +12,16 @@ import urllib.request
 
 import pytest
 
-from tisl.service import API_PREFIX, API_ROUTE_COUNT, ROUTE_COUNT, ROUTES, RunManager, make_server
+from tisl.contracts import RunConfig, ScanAxis
+from tisl.service import (
+    API_PREFIX,
+    API_ROUTE_COUNT,
+    ROUTE_COUNT,
+    ROUTES,
+    RunManager,
+    SqliteControlStore,
+    make_server,
+)
 
 
 @pytest.fixture()
@@ -910,6 +919,67 @@ def test_sse_stream_carries_run_id_on_every_event(server):
             for photon_count, frequency in photon_histogram.items()) / 50
     )
     assert events[-1]["type"] == "terminal"
+
+
+@pytest.mark.parametrize(
+    ("run_id", "expected_status", "expected_error"),
+    [
+        ("20260808-000000-missing-dead", 404, "unknown run"),
+        ("not-a-run-id", 400, "malformed run id"),
+    ],
+)
+def test_run_sse_rejects_unknown_or_malformed_identity_before_stream_headers(
+    server, run_id, expected_status, expected_error,
+):
+    base, _ = server
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        urllib.request.urlopen(
+            f"{base}{API_PREFIX}/runs/{run_id}/stream", timeout=5,
+        )
+
+    assert exc.value.code == expected_status
+    assert not exc.value.headers.get("Content-Type", "").startswith(
+        "text/event-stream"
+    )
+    assert expected_error in json.loads(exc.value.read())["error"]
+
+
+def test_recovered_run_requires_durable_events_instead_of_phantom_live_stream(
+    tmp_path,
+):
+    store = SqliteControlStore(tmp_path / "control.sqlite3")
+    original = RunManager(source_commit="before-restart", store=store)
+    config = RunConfig(
+        profile_id="rabi_time_scan",
+        adapter="sim",
+        axes=(ScanAxis("raman", "time", 0.0, 1.0, 2),),
+        shots=10,
+        seed=7,
+        analysis="rabi",
+        label="recovered-sse",
+    )
+    handle = original.submit(config, now="20260808-000000", blocking=True)
+    assert handle.durable_finalized is True
+
+    recovered = RunManager(source_commit="after-restart", store=store)
+    assert recovered.get(str(handle.run_id)) is not None
+    assert recovered.broker.view(handle.run_id) is None
+    httpd = make_server(recovered, host="127.0.0.1", port=0)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    try:
+        with pytest.raises(urllib.error.HTTPError) as exc:
+            urllib.request.urlopen(
+                f"{base}{API_PREFIX}/runs/{handle.run_id}/stream", timeout=5,
+            )
+        assert exc.value.code == 409
+        body = json.loads(exc.value.read())
+        assert "durable events endpoint" in body["error"]
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=5)
 
 
 def test_cancellation_produces_a_partial_run(server):

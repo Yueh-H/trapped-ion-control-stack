@@ -19,6 +19,9 @@
 
 完整架構、clean-room ARTIQ-like compatibility、device-db schema、擴充指南、安全邊界與已知限制：
 **[Control Stack Guide](docs/CONTROL_STACK.html)**。
+實體接線前的軟體／部署邊界與維運演練：
+**[Pre-Hardware Readiness](docs/PRE_HARDWARE_READINESS.md)**、
+**[Operations & Recovery](docs/PRE_HARDWARE_OPERATIONS.md)**。
 
 ## 三個指令跑起來
 
@@ -51,13 +54,13 @@ python demos/d14_laser_free_compiler/run.py # Raman vs MAGIC-inspired reference 
 | 執行 lane | 5 | `len(registry.all_descriptors())` |
 | 閘的物理機制（modality） | 2 | `len(compiler.modality_ids())` |
 | 內建裝置設定檔 | 2 | `len(profile_store.builtin())` |
-| HTTP 路由（**自己寫的**） | 34 | `len(service.ROUTES)`——其中 34 個是 API |
+| HTTP 路由（**自己寫的**） | 41 | `len(service.ROUTES)`——其中 41 個是 API |
 | 故障目錄 | 9 | `len(FAILURE_CATALOG)` |
 | 擬合模型 | 5 | `len(analysis.names())` |
 | 證據等級 | 8 | `len(ClaimLevel)` |
-| 測試函式 | 502 | AST parse of `tests/**/*.py` |
-| 測試案例（參數化展開後） | 672 | `pytest --collect-only -q` |
-| 盤點的能力 | 79 | `capabilities.yaml` |
+| 測試函式 | 741 | AST parse of `tests/**/*.py` |
+| 測試案例（參數化展開後） | 1008 | `pytest --collect-only -q` |
+| 盤點的能力 | 84 | `capabilities.yaml` |
 | 規劃的 demo | 14 | `demos.yaml` |
 | 非功能性需求 | 20 | `quality_attributes.yaml` |
 
@@ -127,31 +130,31 @@ src/tisl/gui/            ← optional PyQt6 desktop，只透過 /api/v1 說話
 
 ## 非功能性能力
 
-每一項都有 mechanism、自動化檢查、metric 與 acceptance。
-**只有形容詞、沒有 mechanism 的條目不得進入 SSOT。**
+每一項都有 mechanism、自動化檢查規格、metric 與 acceptance；檢查狀態明分為 current/planned。
+**只有 `current` 且路徑存在，才代表自動化檢查已實作；`planned` 是驗收規格，不是通過證據。**
 
-| Attribute | Metric | Acceptance |
-|---|---|---|
-| Maintainability | 手寫且會漂移的清單數量 | = 0 |
-| Extensibility | 新增一個 backend 所需修改的既有檔案數 | = 0（新增檔案不限） |
-| Automation | 一次完整例行流程所需的人工介入次數（不含刻意設計的核准點） | <= 1（僅核准點） |
-| Reliability | 故障注入後仍收斂到明確 terminal state 的比例 | 100%（無「不明狀態」） |
-| Correctness | 等價檢查通過率；雙路比對的 worst-case TV / BH | 等價 100% 通過；TV <= 0.02 且 BH >= 0.999 |
-| Testability | 需要真實硬體才能跑的測試比例 | 核心套件 = 0% |
-| Observability | 「執行中無法得知目前在哪一步」的狀態數 | = 0 |
-| Traceability | 可完整溯源的結果比例 | 100% |
-| Reproducibility | 重播 hash 相符率 | 100%（模擬 lane） |
-| Safety | 繞過 admission 觸發受限動作的已知路徑數 | = 0 |
-| Fail-closed behavior | 故障情境中「靜默降級或部分成功而未標記」的數量 | = 0 |
-| Portability | 硬編主機/路徑的數量 | = 0 |
-| Scalability | 無界成長的資料結構數 | = 0 |
-| Configuration management | 未經 schema 驗證即進入執行路徑的設定欄位數 | = 0 |
-| Security | repo 與歷史中的密鑰數 | = 0 |
-| CI/CD | 被靜默跳過的測試數 | = 0（所有 skip 必須在摘要中顯示並有理由） |
-| Deployment | 從 clone 到跑出第一個 demo 所需指令數 | <= 3 |
-| Operability | 只有 stack trace 沒有可讀訊息的失敗路徑數 | = 0 |
-| Documentation quality | 未標 claim level 的宣稱數；does_not_prove 為空的證據數 | 皆 = 0 |
-| Team onboarding | 新人從 clone 到提交第一個有意義 PR 所需時間 | <= 1 個工作天（以 D5「新增一個 adapter」作為標準入門任務） |
+| Attribute | Check status | Automated check | Metric | Acceptance |
+|---|---|---|---|---|
+| Maintainability | planned | tools/check_ssot_render.py —— 重新生成所有衍生文件並與 committed 版本 diff，不符即 fail | 手寫且會漂移的清單數量 | = 0 |
+| Extensibility | current | drop-in adapter 測試量出既有檔案修改數；exporter 測試只注入 ObservationSink 即接收既有 emitters 的事件 | 新增一個 backend 所需修改的既有檔案數；新增 exporter 所需修改的既有 emitter 數 | 兩者皆 = 0（新增檔案與 composition wiring 不限） |
+| Automation | planned | tests/test_agent_policy.py —— 斷言任何輸入都無法讓 agent 繞過 human approval 觸發硬體寫入 | 一次完整例行流程所需的人工介入次數（不含刻意設計的核准點） | <= 1（僅核准點） |
+| Reliability | planned | tests/test_failure_lab.py —— 9 種故障各自斷言 terminal state 與證據完整性 | 故障注入後收斂到 terminal 或明確 indeterminate/unsafe state 的比例 | 100%；未標記 uncertainty 的 silent clean success = 0 |
+| Correctness | planned | tests/test_compiler_equivalence.py（含刻意植入半角 bug 的 negative test） | 等價檢查通過率；雙路比對的 worst-case TV / BH | 等價 100% 通過；TV <= 0.02 且 BH >= 0.999 |
+| Testability | planned | 全套測試在無任何實驗室網路的環境可跑（CI 以 network-block fixture 強制） | 需要真實硬體才能跑的測試比例 | 核心套件 = 0% |
+| Observability | current | 真 socket 提交 run並讀 SSE，斷言 HTTP/Pipeline/Adapter/SQLite/run/SSE 共用 trace，且 hardware watchdog 不掉 trace；另以 idle socket/unsupported methods 驗證 access coverage、worker hard cap/timeout/recovery，並驗證 direct/hostile exporter secret redaction、metrics、priority alerts、concurrent queue gap、manager/broker single-owner reservation、run/in-flight/adapter-domain hard capacity、actual LivePoint/non-replay/finite-fit guard、photon-histogram bin/cell reservation 與 storage admission estimate | 重要 execution hop 缺 correlation 的數量；無界 queue/history 數量；server request 缺 structured access event 的比例 | 缺 correlation = 0；無界 growth point = 0；HTTP access event coverage = 100% |
+| Traceability | planned | tests/test_trace_completeness.py —— 對每個 demo 的產出跑 trace，斷言無 MISSING 環節 | 可完整溯源的結果比例 | 100% |
+| Reproducibility | planned | tests/test_replay_determinism.py —— 同 seed 兩次執行的證據包 hash 必須相同 | 重播 hash 相符率 | 100%（模擬 lane） |
+| Safety | planned | tests/test_admission.py —— 斷言四層任一缺失即拒絕 | 繞過 admission 觸發受限動作的已知路徑數 | = 0 |
+| Fail-closed behavior | planned | tests/test_failure_lab.py（9 種故障） | 故障情境中「靜默降級或部分成功而未標記」的數量 | = 0 |
+| Portability | planned | tests/test_no_hardcoded_hosts.py —— grep 斷言原始碼中無硬編 IP/主機名 | 硬編主機/路徑的數量 | = 0 |
+| Scalability | planned | tests/test_bounded_resources.py —— 斷言事件緩衝、脈衝段數、點數皆有上限且超限時明確報錯 | 無界成長的資料結構數 | = 0 |
+| Configuration management | planned | tests/test_config_schema.py —— schema 變更未升版即 fail | 未經 schema 驗證即進入執行路徑的設定欄位數 | = 0 |
+| Security | planned | CI 跑 secret scanner（含 git 歷史全量掃描），命中即 fail | repo 與歷史中的密鑰數 | = 0 |
+| CI/CD | planned | CI 自身 | 被靜默跳過的測試數 | = 0（所有 skip 必須在摘要中顯示並有理由） |
+| Deployment | planned | CI 在乾淨容器中安裝並跑完所有 demo 的 smoke path | 從 clone 到跑出第一個 demo 所需指令數 | <= 3 |
+| Operability | planned | tests/test_error_messages.py —— 斷言每個錯誤類別都有非空的 user_message 與 suggested_action | 只有 stack trace 沒有可讀訊息的失敗路徑數 | = 0 |
+| Documentation quality | planned | tools/check_ssot_render.py + tests/test_claim_boundaries.py（斷言每個 evidence 的 does_not_prove 非空） | 未標 claim level 的宣稱數；does_not_prove 為空的證據數 | 皆 = 0 |
+| Team onboarding | planned | CI 檢查每個 platform 子模組在 OWNERS 表中有對應條目 | 新人從 clone 到提交第一個有意義 PR 所需時間 | <= 1 個工作天（以 D5「新增一個 adapter」作為標準入門任務） |
 
 ## 文件
 

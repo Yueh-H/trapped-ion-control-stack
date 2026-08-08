@@ -27,9 +27,9 @@ QPushButton:disabled { color: #9aa8b8; background: #edf1f5; border-color: #dce3e
 #primaryButton:hover { background: #0b796d; }
 #globalStartButton { background: #0f8f80; border-color: #0f8f80; color: white; font-weight: 800; min-width: 76px; }
 #globalStartButton:hover { background: #0b796d; }
-#emergencyStopButton { background: #c62828; border-color: #a91f1f; color: white; font-weight: 800; min-width: 132px; }
-#emergencyStopButton:hover { background: #a91f1f; border-color: #8f1919; }
-#emergencyStopButton:pressed { background: #7f1515; }
+#gracefulStopButton { background: #c62828; border-color: #a91f1f; color: white; font-weight: 800; min-width: 100px; }
+#gracefulStopButton:hover { background: #a91f1f; border-color: #8f1919; }
+#gracefulStopButton:pressed { background: #7f1515; }
 #controlStatusBadge { background: #e8eef5; color: #425b78; padding: 6px 9px; border-radius: 6px; font-weight: 700; }
 QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QDoubleSpinBox, QTableWidget {
   background: #ffffff; color: #1f2937; border: 1px solid #c7d2df; border-radius: 4px; padding: 4px;

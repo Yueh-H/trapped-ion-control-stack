@@ -1,3 +1,4 @@
+<!-- Manually maintained engineering guide. Machine-generated capability status lives in CAPABILITY_MAP.html. -->
 <!doctype html>
 <html lang="zh-Hant">
 <head>
@@ -50,7 +51,7 @@
     p { max-width: 78ch; }
     .lede { color: var(--muted); font-size: 1.16rem; max-width: 74ch; }
     .truth-grid, .cards, .extend-grid { display: grid; gap: 1rem; }
-    .truth-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 2rem; }
+    .truth-grid { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); margin-top: 2rem; }
     .truth, .card, section {
       border: 1px solid var(--line);
       background: linear-gradient(145deg, rgba(19, 38, 49, .92), rgba(13, 27, 35, .94));
@@ -116,6 +117,7 @@
       <div class="truth"><strong>Strict JSON SSOT</strong><span>設定不執行 Python，也不解析 module path</span></div>
       <div class="truth"><strong>Ideal simulation</strong><span>驗證軟體語意，不代表 hardware fidelity</span></div>
       <div class="truth"><strong>Reference only</strong><span>MAGIC-inspired、非 eleQtron vendor-certified</span></div>
+      <div class="truth"><strong>Physical NO-GO</strong><span>有 pre-hardware software boundary；沒有 real adapter、interlock 或 onsite evidence</span></div>
     </div>
   </header>
 
@@ -123,7 +125,7 @@
     <a href="#quickstart">Quickstart</a><a href="#architecture">Architecture</a>
     <a href="#comparison">ARTIQ 對標</a><a href="#devices">Device DB</a><a href="#automation">Automation</a>
     <a href="#experiment">Experiment</a><a href="#vertical">Vertical slice</a>
-    <a href="#extend">擴充</a><a href="#security">Security</a><a href="#limits">限制</a>
+    <a href="#readiness">Pre-hardware</a><a href="#extend">擴充</a><a href="#security">Security</a><a href="#limits">限制</a>
   </div></nav>
 
   <main>
@@ -159,7 +161,7 @@ PYTHONPATH=src python -m tisl.cli gui --start-server
           <div class="layer"><b>adapters</b><br><span>ExecutionAdapter boundary</span></div>
           <div class="layer"><b>service</b><br><span>stdlib HTTP/SSE composition</span></div>
           <div class="layer"><b>PyQt6 GUI</b><br><span>optional desktop, versioned API only</span></div>
-          <div class="layer"><b>records</b><br><span>evidence + replay</span></div>
+          <div class="layer"><b>durable control state</b><br><span>configured SQLite journal/recovery；live broker/SSE buffer 仍在記憶體</span></div>
         </div>
       </div>
       <div class="notice">依賴只往下層契約走。Core 不 import concrete adapter；service 不實作 compiler、optimization 或 lifecycle business rules。</div>
@@ -174,7 +176,7 @@ PYTHONPATH=src python -m tisl.cli gui --start-server
           <tr><td><code>get_device()</code> / <code>setattr_device()</code></td><td><code>DeviceRegistry</code> 與 <code>Experiment</code> 同名能力</td><td>只可呼叫 schema allowlist methods，輸入輸出需 JSON-safe</td></tr>
           <tr><td>Experiment environment</td><td><code>build → prepare → run → analyze</code>，產生 stage trace 與 canonical lifecycle events</td><td>host-side Python；沒有 ARTIQ kernel compiler 或 kernel invariants</td></tr>
           <tr><td>Device/controller driver</td><td>local、remote、simulated <code>DeviceTransport</code> + opaque driver id</td><td>不實作 SiPyCo RPC、controller manager 或 vendor protocol</td></tr>
-          <tr><td>Master/dashboard</td><td>headless stdlib HTTP/SSE API、run manager、PyQt6 desktop</td><td>沒有 ARTIQ scheduler wire compatibility 或 dataset DB</td></tr>
+          <tr><td>Master/dashboard</td><td>41-route headless stdlib HTTP/SSE API、bounded operational observability、durable run journal、protected maintenance status、PyQt6 desktop</td><td>沒有 ARTIQ scheduler wire compatibility、dataset DB 或 production TLS gateway</td></tr>
           <tr><td>RTIO timeline</td><td>pulse schedule 與 deterministic host simulation</td><td>沒有 gateware deadline、underflow、DMA 或 real-time guarantee</td></tr>
         </tbody>
       </table>
@@ -239,7 +241,7 @@ registry = database.create_registry({
       </div>
       <p>AutoCalibration 提供 schema-versioned Rabi π-time 與 MS phase recipe、fit-quality gate、TTL/upstream-hash dependency DAG 與 dependency-first recalibration plan。
         Preview 只從 server 已完成 run 取 fit/evidence；client payload 不能自稱 real。這個 reference service 沒有 trusted-real provider，所以 synthetic candidate 永遠不可寫入 baseline，commit endpoint 明確回 409。</p>
-      <p>PyQt 的 <strong>Automation &amp;&amp; AutoCal</strong> workspace 直接由上述 API schema 建立 numeric/boolean/JSON controls；Scan 的 Profile、QASM、qubits、block 或 axis 一變，舊 compiled acknowledgement 立即失效，late response 也不能覆寫較新的 plan。左右 Profile selector 雙向同步；Scan 最左 Profile pane 與最右 LivePoint pane 都可用 splitter 拖曳縮放或一鍵收合，尺寸存入 QSettings。LivePoint 只使用 server typed telemetry，分成 <code>per_qubit_mean_count</code>、<code>per_qubit_histogram</code>、<code>per_qubit_probability</code> 三個視圖。</p>
+      <p>PyQt 的 <strong>Automation &amp;&amp; AutoCal</strong> workspace 直接由上述 API schema 建立 numeric/boolean/JSON controls；Scan 的 Profile、QASM、qubits、block 或 axis 一變，舊 compiled acknowledgement 立即失效，late response 也不能覆寫較新的 plan。左右 Profile selector 雙向同步；Scan 最左 Profile pane 與最右 LivePoint pane 都可用 splitter 拖曳縮放或一鍵收合，尺寸存入 QSettings。LivePoint 只使用 server typed telemetry，並由 registry 提供 probability、mean count、photon histogram、joint population 與 parity 五個可擴充視圖。Photon/count 資料仍是 synthetic。</p>
     </section>
 
     <section id="experiment">
@@ -275,6 +277,22 @@ result = ExperimentRuntime(registry, now=clock).execute(Demo())</code></pre>
       <p>PyQt GUI 分成兩個責任邊界：<strong>Scan</strong> 組合可掃描的 experiment blocks、訂閱 SSE 並呈現 evidence；<strong>Quantum Fullstack</strong> 才處理 device registry、QASM、optimizer 與 pulse timing。兩個 workspace 都由 API schema 生成選項，不複製 backend registry。</p>
     </section>
 
+    <section id="readiness">
+      <h2>Pre-hardware control boundary</h2>
+      <div class="flow" aria-label="physical control authorization flow">
+        <b>Authenticate operator</b><i>→</i><b>Prepare + fresh readiness</b><i>→</i>
+        <b>Out-of-band one-shot approval</b><i>→</i><b>Idempotent start + host lease</b><i>→</i>
+        <b>Durable events + safe-state request</b>
+      </div>
+      <p>41 個 route 都宣告 effect、idempotency、safety class 與 role policy；JSON request body 上限為 1 MiB。普通 <code>POST /runs</code> 只接受 non-physical lane；未來的 physical adapter 必須走獨立的 authenticated prepare/start boundary。Prepare 把 adapter 提供的 exact limits、calibration、command-manifest documents 與 hashes 綁到 device、effective config、readiness 與 plan；Start 重新 hash 並要求 current documents exact-match，client forgery、persisted tampering 或 prepare 後變更都拒絕。接著才取得獨立的 per-run lease、消耗 plan/principal/expiry-bound approval。Completed exact idempotency replay 即使後來已 inhibit，仍只讀回原 <code>run_id</code>；任何 new START 仍被 inhibit 阻擋。唯讀 maintenance status 另以 <code>control_auditor</code> 保護。Lease 使用 POSIX <code>fcntl.flock</code>，目前只支援 macOS/Linux，Windows physical control boundary 不支援。沒有 independent hardware evidence issuer 時，evidence claim 仍封頂在 <code>implemented</code>。</p>
+      <p>Operational observability 使用 ingress-redacted immutable observation、固定 route id／bounded method 的 pure-JSONL access event、低基數 latency/rate/queue/resource metrics、跨 HTTP/background thread/hardware watchdog/Pipeline/Adapter/SQLite/SSE trace，以及集中 P0/P1/P2 alert policy。所有 run work/in-flight budgets、adapter id domain、live cache、subscriber queue、recent event、metric series 與 durable run history 都有明示容量；詳細契約見 <a href="OBSERVABILITY_AND_CAPACITY.md">Observability &amp; Capacity</a>。</p>
+      <p><code>HardwareControlPlane</code> 與 <code>RunManager</code> 必須共享同一個 exact SQLite store；physical manager 必須設定 <code>recover_incomplete=False</code>。Process-lifetime controller-instance lock 由 resolved control-store path canonical 決定，與可另行設定的 per-run lease 分開；改 <code>lease_path</code> 不能為同一 store 建立第二 owner。Generic recovery 遇到任何 active physical/unknown row 會 atomic 拒絕；只有取得 canonical ownership 後才可 recovery、標成 indeterminate 並 latch restart inhibit，避免第二個 process 誤改 live journal。每個 acquired per-run lease 都會被追蹤；caller 必須 <code>close()</code>，而 active run 或任何 open/retained lease 都會讓 close 拒絕並保留 canonical ownership，alternate lease path 也無法繞過。Unsafe retained lease 仍需 process shutdown 與 out-of-band recovery；process crash 釋放 OS lock 不代表 physical safe state。配置 store 時會保存 prepared plans、principal-scoped idempotency、run intent/events/final snapshot、latched software inhibit 與 local audit hash chain。Required schema signature 由 DDL 產生，包含 constraints/FK、implicit indexes 與 <code>sqlite_sequence</code>；existing store 在任何 writable open/DDL 前先 read-only 比對，絕不 bootstrap/repair。Latched inhibit row 與唯一 canonical latch audit 會雙向綁定 payload、principal、target 與 timestamps；malformed storage/JSON 或 missing/extra/mismatch 都 fail closed。Online backup 納入 committed WAL，以 no-replace directory 與 <code>O_EXCL</code> 發布 exact two files（DB first、UTC manifest last），fsync 後再做 full post-publish verify；partial/extra artifacts 無效。Local chain 是 unkeyed，能重寫整個 DB 的 writer 也能重算，仍需 keyed/signature-backed off-host anchor。Live <code>StreamBroker</code> fanout、subscriber queues 與 SSE buffer 仍在 process memory，restart 不重播；unknown/malformed run 在 SSE headers 前回 404/400，recovered run stream 回 409 並要求改讀 durable events。這仍是 single-host partial foundation，沒有 restore、automatic prune/migration、HA、off-host anchor 或 remote attestation。</p>
+      <p>Software-inhibit durable latch 成功回 HTTP 200；持久化失敗仍保留 volatile inhibit、persistence error 與 adapter stop details，但回 503。Hardware status 的 audit verification 失敗則維持 degraded HTTP 200，明列 <code>audit.verified=false</code>、<code>audit.valid=false</code>、<code>audit_error</code> 與 <code>degraded=true</code>。先前 durable latch 失敗後，status 另持續揭露 sticky <code>durable_inhibit_failure=true</code> 與 <code>open_run_leases</code>，後續讀取仍保持 degraded，不冒充 healthy control state。</p>
+      <p><code>ApiClient</code> 已能攜帶 bearer token 並呼叫 status/prepare/start/inhibit/events；JSON 與 SSE 共用 no-redirect opener，所有 3xx 都轉成 <code>ApiError</code>，防止跨 origin bearer 轉送與 HTTPS-to-HTTP downgrade。Shipped GUI 沒有 physical START workflow，也不是 safety console。</p>
+      <div class="notice danger"><strong>Physical output remains NO-GO.</strong> 現在沒有 bundled real adapter、vendor transport qualification、independent E-stop/interlock、TLS/production identity、PMT/camera acquisition 或 onsite acceptance evidence。Repository fault/tests 已實作不等於 exact-deployment restore/fault drill 已驗收。Software inhibit 是持久化的 software control，不是 physical E-stop。</div>
+      <p>完整 API 流程、deployment trust boundary、operator approval contract 與 G1–G6 onsite gates：<a href="PRE_HARDWARE_READINESS.md">Pre-Hardware Readiness</a>。</p>
+    </section>
+
     <section id="extend">
       <h2>擴充指南</h2>
       <div class="cards">
@@ -294,8 +312,10 @@ result = ExperimentRuntime(registry, now=clock).execute(Demo())</code></pre>
         <div class="card"><h3>設定不是程式</h3><p>Device JSON 禁止 executable config；沒有 <code>eval</code>、<code>exec</code>、<code>importlib</code> 或 <code>__import__</code> 路徑。</p></div>
         <div class="card"><h3>Method allowlist</h3><p>Proxy 只暴露 schema 宣告的 method；parameter/return type 與 JSON safety 在 driver boundary 驗證。</p></div>
         <div class="card"><h3>Evidence ceiling</h3><p>Simulated lane 無法產生 electrical/physical claim。Result 需列出 <code>does_not_prove</code>。</p></div>
-        <div class="card"><h3>API boundary</h3><p>Reference server 沒有 authentication；預設只綁 localhost，不得直接暴露公網或接實驗硬體 write path。</p></div>
-        <div class="card"><h3>Physical write refusal</h3><p>Raw device-call route 只接受 simulated transport。Physical automation 預設也拒絕；production executor 必須另行提供 authentication、authorization、interlock 與 trusted evidence provider。</p></div>
+        <div class="card"><h3>API boundary</h3><p>Injected RBAC 只覆蓋 physical-control routes、maintenance status 與 physical-run graceful terminate；default authenticator 拒絕 protected control routes，但沒有 global AuthN/AuthZ、TLS 或 rate limit。Built-in server 只接受 <code>127.0.0.0/8</code> 或 <code>::1</code> numeric loopback，包含 <code>localhost</code> 的 hostname 會被拒絕；remote deployment 必須由同機 reverse proxy 終止 TLS/network auth，且 policy 要涵蓋全部 41 routes。<code>ApiClient</code> JSON/SSE 拒絕所有 redirect，避免 bearer 外洩或 protocol downgrade。Physical run result/events 在 reference-server layer 仍可匿名讀取。</p></div>
+        <div class="card"><h3>Approval boundary</h3><p>Prepare 不授權輸出；start 需要 exact-plan、principal、expiry 與 single-use 綁定的 out-of-band approval。Repo 刻意沒有 HTTP approval-grant endpoint，bundled provider 仍是 process-local reference implementation。</p></div>
+        <div class="card"><h3>Physical write refusal</h3><p>Raw device-call route 只接受 simulated transport，普通 run route 拒絕 physical adapter。Physical prepare/start seam 已實作但沒有 real adapter；production 必須另行提供 vendor transport、TLS/identity、independent interlock 與 trusted evidence provider。</p></div>
+        <div class="card"><h3>Durable control state</h3><p>配置 SQLite store 時，single-host run/events journal、owner-gated restart recovery、prepared plan、idempotency、software inhibit 與 audit hash chain 會持久化；generic recovery 不得處理 active physical/unknown rows。Canonical ownership 後 audit hash-chain failure 會 latch recovery 並拒絕 recovery/new PREPARE/START；已完成且完全 bound 的 idempotent replay 只 read-back，不是新 START。Existing store 在 writable open/DDL 前做 DDL-derived exact-schema read-only check，且 inhibit row 與唯一 canonical latch audit 雙向綁定；malformed storage/JSON fail closed。CLI verify/backup 也強制 exact two-file manifest-last backup 與 post-publish verification。Unkeyed chain 不是獨立 custody，仍需 keyed/off-host anchor。Live broker/SSE buffer 仍在記憶體；沒有 HA、restore、automatic prune/migration 或 off-host anchor。</p></div>
       </div>
     </section>
 
@@ -321,11 +341,16 @@ result = ExperimentRuntime(registry, now=clock).execute(Demo())</code></pre>
       <ul>
         <li>Ideal statevector 不模擬 decoherence、crosstalk、SPAM、drift、readout discrimination 或 analog electronics。</li>
         <li>沒有 hard real-time core、RTIO、FPGA gateware、DMA、distributed scheduler 或 controller manager。</li>
+        <li>沒有 bundled real non-synthetic adapter；hardware HTTP tests 使用不做外部 I/O 的 physical-shaped fake。</li>
+        <li>Process-lifetime controller ownership 由 resolved control-store path canonical 決定，per-run lease 另存且全部追蹤；改 lease path 不能取得第二 ownership。Caller 必須 close，active 或任何 open/retained lease 都會拒絕並保留 ownership。Unsafe retention 仍需 process shutdown/out-of-band recovery；process-crash lock release 不等於 safe-state evidence。此 boundary 目前只支援 macOS/Linux；Windows 不支援。</li>
         <li>Remote transport 是契約類型，不等於已提供 production RPC/security implementation。</li>
         <li>AutoCalibration 的 synthetic preview、DAG 與 write gate 已實作；沒有 trusted-real provider，因此不宣稱已完成真實設備校正寫回。</li>
-        <li>stdlib HTTP server 適合 reference/local development，不是 production internet deployment。</li>
+        <li>Physical-control routes、maintenance status 與 conditional physical-run terminate 的 injected RBAC、one-shot approval 與 local audit 已實作；所有 built-in server composition 只接受 <code>127.0.0.0/8</code> 或 <code>::1</code> numeric loopback 並拒絕 hostname/localhost，但 repo 沒有 TLS/reverse-proxy deployment、外部 IdP、credential lifecycle、durable approval workflow、global AuthN/AuthZ、rate limit 或 physical result/event confidentiality。</li>
+        <li>Software inhibit、watchdog 與 adapter stop report 都不是 certified physical E-stop、independent interlock 或 measured safe state。</li>
+        <li>stdlib HTTP + single-host SQLite 適合 reference/local pre-hardware validation，不是 production internet/plant deployment 或 HA control plane。</li>
         <li>MAGIC reference numbers/profile 必須由實際 lab characterization 取代，才能進入受控硬體路徑。</li>
       </ul>
+      <p>Physical bring-up 的目前裁決與 blocking gates 見 <a href="PRE_HARDWARE_READINESS.md">PRE_HARDWARE_READINESS.md</a>；所有 gates 在有 onsite evidence 前都是 NO-GO。</p>
       <p>背景來源：eleQtron 官方 <a href="https://eleqtron.com/en/product/">MAGIC product overview</a>；DLR QCI 官方 <a href="https://qci.dlr.de/en/qsea-ii/">QSea II project</a>。這些連結只支持公開技術背景，不代表本 repo 受其認證或與其私有系統相容。</p>
       <div>
         <span class="tag">clean-room</span><span class="tag">Apache-2.0</span>
@@ -335,6 +360,6 @@ result = ExperimentRuntime(registry, now=clock).execute(Demo())</code></pre>
     </section>
   </main>
 
-  <footer>Generated as a self-contained engineering guide. No CDN, external script, font, image, or stylesheet dependency.</footer>
+  <footer>Manually maintained self-contained engineering guide; machine-generated capability status is in CAPABILITY_MAP.html. No CDN, external script, font, image, or stylesheet dependency.</footer>
 </body>
 </html>

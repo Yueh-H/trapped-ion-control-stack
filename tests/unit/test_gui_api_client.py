@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import threading
 import urllib.error
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
@@ -20,6 +23,54 @@ def api_server():
         yield f"http://127.0.0.1:{server.server_address[1]}"
     finally:
         server.shutdown(); server.server_close(); thread.join(timeout=2)
+
+
+@pytest.fixture()
+def redirect_origins():
+    observed: dict[str, list[str | None]] = {"source_auth": [], "target_auth": []}
+
+    class TargetHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            observed["target_auth"].append(self.headers.get("Authorization"))
+            body = b'{}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, _format, *_args):
+            return
+
+    target = ThreadingHTTPServer(("127.0.0.1", 0), TargetHandler)
+    target_url = f"http://127.0.0.1:{target.server_address[1]}/capture"
+
+    class RedirectHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            observed["source_auth"].append(self.headers.get("Authorization"))
+            self.send_response(302)
+            self.send_header("Location", target_url)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, _format, *_args):
+            return
+
+    source = ThreadingHTTPServer(("127.0.0.1", 0), RedirectHandler)
+    threads = [
+        threading.Thread(target=server.serve_forever, daemon=True)
+        for server in (source, target)
+    ]
+    for thread in threads:
+        thread.start()
+    try:
+        yield f"http://127.0.0.1:{source.server_address[1]}", observed
+    finally:
+        for server in (source, target):
+            server.shutdown()
+            server.server_close()
+        for thread in threads:
+            thread.join(timeout=2)
 
 
 def test_client_normalizes_a_url_that_already_contains_the_api_prefix(api_server):
@@ -51,7 +102,134 @@ def test_client_exposes_json_api_errors_without_html_or_transport_details(api_se
     assert exc.value.status == 400
 
 
+def test_authenticated_hardware_helpers_use_the_versioned_api(monkeypatch):
+    requests = []
+
+    class Response:
+        def __init__(self, body: object) -> None:
+            self._body = json.dumps(body).encode()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self) -> bytes:
+            return self._body
+
+    def urlopen(request, *, timeout):
+        assert timeout == 3.0
+        requests.append(request)
+        body = [] if "/runs/run%2F1/events?" in request.full_url else {}
+        return Response(body)
+
+    monkeypatch.setattr("tisl.gui.api_client._NO_REDIRECT_OPENER.open", urlopen)
+    client = ApiClient("https://control.invalid", timeout_s=3.0, bearer_token="operator-token")
+
+    client.hardware_status()
+    client.prepare_hardware_run({"adapter": "physical"})
+    client.start_hardware_run(
+        plan_sha256="a" * 64,
+        approval_id="approval-1",
+        idempotency_key="start-1",
+    )
+    client.latch_software_inhibit("operator requested stop")
+    assert client.run_events("run/1") == []
+
+    assert [request.method for request in requests] == ["GET", "POST", "POST", "POST", "GET"]
+    assert all(request.get_header("Authorization") == "Bearer operator-token" for request in requests)
+    assert requests[0].full_url.endswith(f"{API_PREFIX}/hardware/status")
+    assert json.loads(requests[2].data) == {
+        "plan_sha256": "a" * 64,
+        "approval_id": "approval-1",
+        "idempotency_key": "start-1",
+    }
+    assert requests[4].full_url.endswith(
+        f"{API_PREFIX}/runs/run%2F1/events?after_sequence=0&limit=1000"
+    )
+
+
+def test_run_events_reads_every_page_and_validates_contiguous_sequence(monkeypatch):
+    requested_after: list[int] = []
+
+    class Response:
+        def __init__(self, body: object) -> None:
+            self._body = json.dumps(body).encode()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self) -> bytes:
+            return self._body
+
+    def urlopen(request, *, timeout):
+        del timeout
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(request.full_url).query)
+        after = int(query["after_sequence"][0])
+        requested_after.append(after)
+        stop = 1000 if after == 0 else 1005
+        return Response([
+            {"sequence": sequence, "event_type": "point", "payload": {}}
+            for sequence in range(after + 1, stop + 1)
+        ])
+
+    monkeypatch.setattr("tisl.gui.api_client._NO_REDIRECT_OPENER.open", urlopen)
+    events = ApiClient("https://control.invalid").run_events("large-run")
+    assert len(events) == 1005
+    assert events[-1]["sequence"] == 1005
+    assert requested_after == [0, 1000]
+
+
+@pytest.mark.parametrize("transport", ["json", "sse"])
+def test_authenticated_transports_reject_cross_origin_redirect_without_token_leak(
+    redirect_origins, transport,
+):
+    source_url, observed = redirect_origins
+    client = ApiClient(source_url, bearer_token="operator-token")
+
+    with pytest.raises(ApiError) as exc:
+        if transport == "json":
+            client.get("/health")
+        else:
+            list(client.stream_run("20260808-000000-missing-dead", threading.Event()))
+
+    assert exc.value.status == 302
+    assert observed["source_auth"] == ["Bearer operator-token"]
+    assert observed["target_auth"] == []
+
+
+def test_stream_preserves_http_error_status(api_server):
+    client = ApiClient(api_server)
+
+    with pytest.raises(ApiError, match="HTTP Error 404") as exc:
+        list(client.stream_run("20260808-000000-missing-dead", threading.Event()))
+
+    assert exc.value.status == 404
+
+
 @pytest.mark.parametrize("url", ["", "127.0.0.1:8420", "file:///tmp/backend"])
 def test_client_rejects_non_http_backend_addresses(url):
     with pytest.raises(ValueError, match="invalid API base URL"):
         ApiClient(url)
+
+
+@pytest.mark.parametrize("token", ["", "line\nbreak", "carriage\rreturn"])
+def test_client_rejects_invalid_bearer_tokens(token):
+    with pytest.raises(ValueError, match="bearer_token"):
+        ApiClient("http://127.0.0.1:8420", bearer_token=token)
+
+
+def test_client_never_sends_a_bearer_token_over_remote_plain_http():
+    with pytest.raises(ValueError, match="requires HTTPS"):
+        ApiClient("http://control.example:8420", bearer_token="operator-token")
+
+    assert ApiClient(
+        "http://127.0.0.1:8420", bearer_token="operator-token",
+    ).base_url == "http://127.0.0.1:8420"
+    assert ApiClient(
+        "https://control.example", bearer_token="operator-token",
+    ).base_url == "https://control.example"

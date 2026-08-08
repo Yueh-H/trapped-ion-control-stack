@@ -34,6 +34,7 @@ STRATEGIES = {
     "reuse_with_license", "clean_room_reimplementation", "sanitized_recreation",
     "description_only", "withhold", "requires_permission",
 }
+AUTOMATED_TEST_STATUSES = {"current", "planned"}
 STATUSES = {"not_started", "planned", "in_progress", "shipped"}
 CLAIM_ORDER = (
     "planned_only", "implemented", "unit_tested", "integration_tested",
@@ -196,6 +197,30 @@ def test_every_quality_attribute_has_a_mechanism_and_a_test(qas):
         for field in ("mechanism", "automated_test", "metric", "acceptance",
                       "failure_mode", "known_limitation"):
             assert str(qa.get(field, "")).strip(), f"{qa['id']} is missing {field}"
+
+
+def test_current_quality_attribute_checks_point_to_existing_repo_paths(qas):
+    """A planned check is a spec; only current may claim executable evidence."""
+
+    for qa in qas["quality_attributes"]:
+        status = qa.get("automated_test_status")
+        assert status in AUTOMATED_TEST_STATUSES, (
+            f"{qa['id']}.automated_test_status = {status!r}"
+        )
+        paths = qa.get("automated_test_paths")
+        assert isinstance(paths, list), f"{qa['id']}.automated_test_paths must be a list"
+        if qa.get("implementation_status") == "shipped":
+            assert status == "current", (
+                f"{qa['id']} is shipped but its automated check is {status!r}"
+            )
+        if status != "current":
+            continue
+        assert paths, f"{qa['id']} claims a current check without a repo path"
+        for reference in paths:
+            relative = str(reference).split(":", 1)[0]
+            assert (ROOT / relative).is_file(), (
+                f"{qa['id']} claims missing current check path {reference!r}"
+            )
 
 
 def test_test_function_count_ignores_cache_and_non_python_artifacts(tmp_path):

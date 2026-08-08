@@ -40,7 +40,7 @@ class ControlStudio(QMainWindow):
     def __init__(self, client: ApiClient) -> None:
         super().__init__()
         self.client = client
-        self._emergency_stop_latched = False
+        self._stop_run_latched = False
         self.pool = QThreadPool.globalInstance()
         self._tasks: set[object] = set()
         self._streams: dict[str, SseTask] = {}
@@ -78,18 +78,21 @@ class ControlStudio(QMainWindow):
         self.start_button.setToolTip("Submit the current Scan configuration through the API.")
         self.start_button.setEnabled(False)
         self.start_button.clicked.connect(self._start_current_scan)
-        self.emergency_stop_button = QPushButton("EMERGENCY STOP")
-        self.emergency_stop_button.setObjectName("emergencyStopButton")
-        self.emergency_stop_button.setAccessibleName("Emergency stop active Scan")
-        self.emergency_stop_button.setToolTip(
-            "Software termination at the next point boundary; this is not a physical interlock."
+        self.stop_run_button = QPushButton("STOP RUN")
+        self.stop_run_button.setObjectName("gracefulStopButton")
+        self.stop_run_button.setAccessibleName("Gracefully stop the active Scan after its current point")
+        graceful_stop_description = (
+            "Graceful stop after the current point boundary; partial evidence is retained. "
+            "This is not a software inhibit, physical E-stop, or safety interlock."
         )
-        self.emergency_stop_button.setEnabled(False)
-        self.emergency_stop_button.clicked.connect(self._emergency_stop)
+        self.stop_run_button.setAccessibleDescription(graceful_stop_description)
+        self.stop_run_button.setToolTip(graceful_stop_description)
+        self.stop_run_button.setEnabled(False)
+        self.stop_run_button.clicked.connect(self._stop_run)
         self.control_status = QLabel("CONTROL OFFLINE")
         self.control_status.setObjectName("controlStatusBadge")
         header.addWidget(self.start_button)
-        header.addWidget(self.emergency_stop_button)
+        header.addWidget(self.stop_run_button)
         header.addWidget(self.control_status)
         self.api_status = QLabel("Connecting")
         self.api_status.setObjectName("statusBadge")
@@ -441,7 +444,7 @@ class ControlStudio(QMainWindow):
     def _bootstrap_failed(self, message: str) -> None:
         self.api_status.setText("Unavailable")
         self.start_button.setEnabled(False)
-        self.emergency_stop_button.setEnabled(False)
+        self.stop_run_button.setEnabled(False)
         self.control_status.setText("CONTROL OFFLINE")
         self.statusBar().showMessage(message)
         QMessageBox.critical(
@@ -511,18 +514,29 @@ class ControlStudio(QMainWindow):
         self.control_status.setText("SUBMITTING")
         self.scan.request_run()
 
-    def _emergency_stop(self) -> None:
+    def _stop_run(self) -> None:
         disposition = self.scan.request_emergency_stop()
         if disposition == "idle":
             self.control_status.setText("READY · NO ACTIVE RUN")
-            self.statusBar().showMessage("No active Scan run to terminate.", 6000)
+            self.statusBar().showMessage("No active Scan run to stop.", 6000)
             return
-        self._emergency_stop_latched = True
+        self._stop_run_latched = True
         self.start_button.setEnabled(False)
         self.control_status.setText("STOP REQUESTED")
+        if disposition == "awaiting_run_id":
+            self.scan.run_state.setText(
+                "STOP RUN armed · graceful stop after the first point boundary · "
+                "partial evidence retained"
+            )
+        else:
+            self.scan.run_state.setText(
+                "STOP RUN requested · graceful stop after the current point boundary · "
+                "partial evidence retained"
+            )
         self.statusBar().showMessage(
-            "EMERGENCY STOP requested: software termination at the next point boundary; "
-            "this is not a physical interlock.",
+            "STOP RUN requested: graceful termination after the current point boundary; "
+            "partial evidence will be retained. This is not a software inhibit, "
+            "physical E-stop, or safety interlock.",
             12000,
         )
 
@@ -536,10 +550,10 @@ class ControlStudio(QMainWindow):
             and not self._workspace_pending_values
             and not self._workspace_pending_selection
             and all(self._workspace_inputs_valid.values())
-            and not self._emergency_stop_latched
+            and not self._stop_run_latched
         )
-        self.emergency_stop_button.setEnabled(connected)
-        if self._emergency_stop_latched:
+        self.stop_run_button.setEnabled(connected)
+        if self._stop_run_latched:
             self.control_status.setText("STOP REQUESTED")
         elif active:
             self.control_status.setText("RUNNING")
@@ -547,7 +561,7 @@ class ControlStudio(QMainWindow):
             self.control_status.setText("READY")
 
     def _submission_rejected(self, message: str) -> None:
-        self._emergency_stop_latched = False
+        self._stop_run_latched = False
         self.scan.submission_rejected(message)
 
     def _set_program(self, qasm: str) -> None:
@@ -580,8 +594,12 @@ class ControlStudio(QMainWindow):
         )
         stream.signals.finished.connect(lambda run_id=run_id, task=stream: self._stream_finished(run_id, task))
         self.pool.start(stream)
-        if self._emergency_stop_latched:
+        if self._stop_run_latched:
             self.scan.request_emergency_stop()
+            self.scan.run_state.setText(
+                "STOP RUN requested · graceful stop after the current point boundary · "
+                "partial evidence retained"
+            )
 
     def _stream_finished(self, run_id: str, task: SseTask) -> None:
         self._tasks.discard(task)
@@ -601,7 +619,7 @@ class ControlStudio(QMainWindow):
         self._request(lambda: self.client.get(f"/runs/{quoted}"), self._run_finished)
 
     def _run_finished(self, info: dict[str, Any]) -> None:
-        self._emergency_stop_latched = False
+        self._stop_run_latched = False
         self.scan.finish_run(info)
         terminal = str(info.get("terminal_state") or "done").upper()
         self.control_status.setText(f"READY · {terminal}")

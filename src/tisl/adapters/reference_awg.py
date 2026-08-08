@@ -12,7 +12,7 @@ from collections.abc import Mapping
 
 from ..contracts import AdapterCapability, ClaimLevel, DeviceCapabilities
 from ..registry import AdapterDescriptor, RegistryError
-from .sim import SimAdapter
+from .software_sim import SoftwareSimulationAdapter
 
 
 PARAMETER_CODES: tuple[tuple[str, int], ...] = (
@@ -78,7 +78,7 @@ REFERENCE_CAPABILITY = AdapterCapability(
 )
 
 
-class ReferenceAwgAdapter(SimAdapter):
+class ReferenceAwgAdapter(SoftwareSimulationAdapter):
     """Synthetic AWG-shaped reference lane using the shared simulation executor."""
 
     name = "reference_awg"

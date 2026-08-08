@@ -79,10 +79,21 @@ def test_desktop_bootstraps_both_native_workspaces_from_the_api(application, api
         assert window.start_button.text() == "START"
         assert window.start_button.objectName() == "globalStartButton"
         assert window.start_button.isEnabled()
-        assert window.emergency_stop_button.text() == "EMERGENCY STOP"
-        assert window.emergency_stop_button.objectName() == "emergencyStopButton"
-        assert window.emergency_stop_button.isEnabled()
-        assert "not a physical interlock" in window.emergency_stop_button.toolTip()
+        assert window.stop_run_button.text() == "STOP RUN"
+        assert window.stop_run_button.objectName() == "gracefulStopButton"
+        assert window.stop_run_button.isEnabled()
+        assert "Gracefully" in window.stop_run_button.accessibleName()
+        semantics = " ".join(
+            (
+                window.stop_run_button.accessibleDescription(),
+                window.stop_run_button.toolTip(),
+            )
+        )
+        assert "Graceful stop" in semantics
+        assert "partial evidence" in semantics
+        assert "not a software inhibit" in semantics
+        assert "physical E-stop" in semantics
+        assert "safety interlock" in semantics
         assert window.control_status.text() == "READY"
         assert window.tabs.count() == 5
         assert [window.tabs.tabText(index).split(" · ", 1)[0] for index in range(5)] == [
@@ -399,7 +410,7 @@ def test_scan_workspace_compiles_a_sequence_and_streams_evidence(application, ap
         window.pool.waitForDone(5000)
 
 
-def test_global_emergency_stop_targets_the_active_scan_without_hardware_claim(
+def test_global_stop_run_is_graceful_and_makes_no_inhibit_or_interlock_claim(
     application, api_server,
 ):
     window = ControlStudio(ApiClient(api_server))
@@ -412,14 +423,20 @@ def test_global_emergency_stop_targets_the_active_scan_without_hardware_claim(
         window.scan.stop_button.setEnabled(True)
         window.scan._refresh_run_button_state()
 
-        window.emergency_stop_button.click()
+        window.stop_run_button.click()
 
         assert requested == ["software-run"]
-        assert window._emergency_stop_latched
+        assert window._stop_run_latched
         assert window.control_status.text() == "STOP REQUESTED"
         assert not window.start_button.isEnabled()
         assert "point boundary" in window.scan.run_state.text()
-        assert "not a physical interlock" in window.emergency_stop_button.toolTip()
+        assert "graceful stop" in window.scan.run_state.text().lower()
+        assert "partial evidence" in window.scan.run_state.text()
+        assert "EMERGENCY" not in window.scan.run_state.text()
+        assert "not a software inhibit" in window.stop_run_button.toolTip()
+        assert "physical E-stop" in window.stop_run_button.toolTip()
+        assert "safety interlock" in window.stop_run_button.toolTip()
+        assert "partial evidence" in window.statusBar().currentMessage()
     finally:
         window.close()
         window.pool.waitForDone(5000)

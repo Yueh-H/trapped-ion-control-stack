@@ -11,7 +11,11 @@ import pytest
 from tisl.contracts import (
     LifecycleEvent, LivePoint, Outcome, Phase, RunConfig, RunId, ScanAxis,
 )
-from tisl.core import StreamBroker
+from tisl.core import (
+    BrokerCapacityReservation,
+    StreamBroker,
+    StreamCapacityLimits,
+)
 from tisl.service import RunManager
 
 
@@ -48,6 +52,35 @@ def test_points_are_bound_to_their_own_run():
     broker.begin(RUN_A)
     assert broker.observe_point(_point(RUN_A, 0)) is True
     assert len(broker.view(RUN_A).points) == 1
+
+
+def test_broker_reservation_must_be_owned_pending_and_single_use() -> None:
+    limits = StreamCapacityLimits(max_run_views=1)
+    broker = StreamBroker(clock=FakeClock(), capacity=limits)
+    broker.begin(RUN_A)
+
+    forged = BrokerCapacityReservation()
+    with pytest.raises(RuntimeError, match="forged, foreign, or already used"):
+        broker.begin(RUN_B, reservation=forged)
+    assert broker.stats()["runs"] == 1
+    assert broker.stats()["pending_run_views"] == 0
+
+    owner = StreamBroker(clock=FakeClock(), capacity=limits)
+    foreign = owner.reserve_run_view()
+    with pytest.raises(RuntimeError, match="forged, foreign, or already used"):
+        broker.begin(RUN_B, reservation=foreign)
+    owner.release_run_view(foreign)
+
+    reusable = StreamBroker(
+        clock=FakeClock(),
+        capacity=StreamCapacityLimits(max_run_views=2),
+    )
+    token = reusable.reserve_run_view()
+    reusable.begin(RUN_A, reservation=token)
+    with pytest.raises(RuntimeError, match="forged, foreign, or already used"):
+        reusable.begin(RUN_B, reservation=token)
+    assert reusable.stats()["runs"] == 1
+    assert reusable.stats()["pending_run_views"] == 0
 
 
 def test_live_point_event_carries_typed_per_qubit_marginals():
@@ -139,12 +172,13 @@ def test_stale_point_from_previous_run_is_rejected():
     assert broker.stats()["rejected_after_commit"] == 1
 
 
-def test_points_for_a_non_current_run_are_rejected_even_before_commit():
+def test_points_for_a_non_current_uncommitted_run_are_accepted():
     broker = StreamBroker(clock=FakeClock())
     broker.begin(RUN_A)
     broker.begin(RUN_B)
-    assert broker.observe_point(_point(RUN_A, 0)) is False
-    assert broker.view(RUN_A).rejected_stale == 1
+    assert broker.observe_point(_point(RUN_A, 0)) is True
+    assert broker.view(RUN_A).points == [_point(RUN_A, 0)]
+    assert broker.view(RUN_A).rejected_stale == 0
 
 
 # --- failure injection: rid_reuse -------------------------------------------
@@ -245,15 +279,46 @@ def test_run_scoped_subscriber_does_not_see_other_runs():
     assert all(e["run_id"] == str(RUN_A) for e in sub.drain())
 
 
+def test_interleaved_runs_keep_explicit_subscriptions_separate_and_follow_current_only():
+    broker = StreamBroker(clock=FakeClock())
+    broker.begin(RUN_A)
+    run_a = broker.subscribe(RUN_A)
+    follow = broker.subscribe(None)
+    run_a.drain()
+    follow.drain()
+
+    broker.begin(RUN_B)
+    run_b = broker.subscribe(RUN_B)
+    run_b.drain()
+
+    assert broker.observe_point(_point(RUN_A, 0)) is True
+    assert broker.observe_point(_point(RUN_B, 0)) is True
+    assert broker.observe_point(_point(RUN_A, 1)) is True
+    assert broker.observe_point(_point(RUN_B, 1)) is True
+
+    assert [point.index for point in broker.view(RUN_A).points] == [0, 1]
+    assert [point.index for point in broker.view(RUN_B).points] == [0, 1]
+    assert [event["index"] for event in run_a.drain() if event["type"] == "point"] == [0, 1]
+    assert [event["index"] for event in run_b.drain() if event["type"] == "point"] == [0, 1]
+
+    follow_points = [event for event in follow.drain() if event["type"] == "point"]
+    assert [event["run_id"] for event in follow_points] == [str(RUN_B), str(RUN_B)]
+    assert [event["index"] for event in follow_points] == [0, 1]
+
+
 def test_terminal_event_reports_how_much_was_rejected():
     """被丟掉多少資料本身就是可觀測性的一部分。"""
     broker = StreamBroker(clock=FakeClock())
     broker.begin(RUN_A)
     sub = broker.subscribe(RUN_A)
     broker.observe_point(_point(RUN_A, 0))
-    broker.begin(RUN_B)
-    broker.observe_point(_point(RUN_A, 1))  # 被拒
-    broker.observe_lifecycle(_finalize(RUN_A, 1))
+    broker.observe_lifecycle(
+        LifecycleEvent(RUN_A, Phase.RUNNING, Outcome.PENDING, state_rev=2)
+    )
+    broker.observe_lifecycle(
+        LifecycleEvent(RUN_A, Phase.RUNNING, Outcome.PENDING, state_rev=1)
+    )  # 亂序，拒絕
+    broker.observe_lifecycle(_finalize(RUN_A, 3))
 
     terminal = [e for e in sub.drain() if e["type"] == "terminal"]
     assert terminal and terminal[0]["rejected_stale"] == 1

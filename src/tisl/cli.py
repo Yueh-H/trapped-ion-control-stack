@@ -90,6 +90,40 @@ def _print_json(payload: object) -> None:
     print(json.dumps(payload, ensure_ascii=False, allow_nan=False, indent=2, sort_keys=True))
 
 
+def cmd_control_store_verify(args: argparse.Namespace) -> int:
+    from .service.control_store_ops import (
+        ControlStoreOperationsError,
+        verify_control_store,
+    )
+
+    try:
+        report = verify_control_store(args.store, full=args.full)
+    except ControlStoreOperationsError as exc:
+        _print_json({"valid": False, "verified": False, "error": str(exc)})
+        return 2
+    _print_json(report.to_public_dict())
+    return 0 if report.valid else 1
+
+
+def cmd_control_store_backup(args: argparse.Namespace) -> int:
+    from .service.control_store_ops import (
+        ControlStoreInvalid,
+        ControlStoreOperationsError,
+        backup_control_store,
+    )
+
+    try:
+        result = backup_control_store(args.store, args.output)
+    except ControlStoreInvalid as exc:
+        _print_json(exc.report.to_public_dict())
+        return 1
+    except ControlStoreOperationsError as exc:
+        _print_json({"valid": False, "verified": False, "error": str(exc)})
+        return 2
+    _print_json(result.to_public_dict())
+    return 0
+
+
 def cmd_device_db_validate(args: argparse.Namespace) -> int:
     database = _device_database(args)
     if database is None:
@@ -291,6 +325,25 @@ def build_parser() -> argparse.ArgumentParser:
     device_db_describe.add_argument("--path", type=Path, default=default_device_db)
     device_db_describe.set_defaults(fn=cmd_device_db_describe)
 
+    control_store = sub.add_parser(
+        "control-store", help="verify or back up the durable controller store"
+    )
+    control_store_sub = control_store.add_subparsers(
+        dest="control_store_command", required=True
+    )
+    control_store_verify = control_store_sub.add_parser(
+        "verify", help="verify a database or backup without changing it"
+    )
+    control_store_verify.add_argument("--store", type=Path, required=True)
+    control_store_verify.add_argument("--full", action="store_true")
+    control_store_verify.set_defaults(fn=cmd_control_store_verify)
+    control_store_backup = control_store_sub.add_parser(
+        "backup", help="create a verified online backup in a new directory"
+    )
+    control_store_backup.add_argument("--store", type=Path, required=True)
+    control_store_backup.add_argument("--output", type=Path, required=True)
+    control_store_backup.set_defaults(fn=cmd_control_store_backup)
+
     pf = sub.add_parser("profiles", help="list device profiles (built-in plus TISL_PROFILE_DIR)")
     pf.add_argument("-v", "--verbose", action="store_true", help="also print each profile's notes")
     pf.set_defaults(fn=cmd_profiles)
@@ -320,8 +373,12 @@ def build_parser() -> argparse.ArgumentParser:
     fl.add_argument("--failure", default=None)
     fl.set_defaults(fn=cmd_faultlab)
 
-    sv = sub.add_parser("serve", help="run the HTTP/SSE service")
-    sv.add_argument("--host", default="127.0.0.1")
+    sv = sub.add_parser("serve", help="run the loopback-only HTTP/SSE service")
+    sv.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="numeric IPv4 or IPv6 loopback bind address only; no hostnames",
+    )
     sv.add_argument("--port", type=int, default=8420)
     sv.set_defaults(fn=cmd_serve)
 
