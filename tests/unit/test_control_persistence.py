@@ -128,6 +128,156 @@ def _completed_idempotency_fixture(subject: SqliteControlStore) -> dict:
     }
 
 
+def test_hardware_finalization_reconciles_commit_success_with_lost_ack(
+    tmp_path, monkeypatch,
+) -> None:
+    subject = store(tmp_path)
+    cfg = _run_config("ambiguous-commit", adapter="physical-test")
+    run_id = "20260808-000000-ambiguous-commit-0001"
+    active = _run_snapshot(
+        cfg,
+        run_id,
+        synthetic=False,
+        principal="physical-operator",
+        request_sha256="d" * 64,
+        plan_sha256="e" * 64,
+    )
+    subject.record_run_intent(
+        run_id=run_id, config=cfg.to_dict(), snapshot=active,
+    )
+    final_snapshot = {
+        **active,
+        "done": True,
+        "durable_finalized": True,
+        "unsafe": False,
+        "terminal_snapshot_staged": True,
+        "terminal_audit_complete": True,
+        "hardware_cleanup_complete": False,
+        "settlement_stage": "terminal_committed",
+        "terminal_state": "completed",
+        "completed_points": 1,
+        "is_partial": False,
+        "fit": None,
+        "evidence": {"schema_version": "test-evidence/v1"},
+    }
+    audit_payload = {
+        **final_snapshot,
+        "provisional": False,
+        "terminal_lifecycle_committed": True,
+        "settlement_stage_audit_succeeded": True,
+    }
+    terminal_events = [{
+        "type": "lifecycle",
+        "run_id": run_id,
+        "phase": "finalized",
+        "outcome": "completed",
+        "state_rev": 1,
+        "detail": {"durable_lifecycle_complete": True},
+    }]
+    original_connect = subject._connect
+    connection_count = 0
+
+    class CommitThenRaise:
+        def __init__(self, connection):
+            self._connection = connection
+
+        def __enter__(self):
+            self._connection.__enter__()
+            return self
+
+        def __exit__(self, exc_type, exc, traceback):
+            return self._connection.__exit__(exc_type, exc, traceback)
+
+        def __getattr__(self, name):
+            return getattr(self._connection, name)
+
+        def commit(self):
+            self._connection.commit()
+            raise sqlite3.OperationalError("injected lost commit acknowledgement")
+
+    def connect_with_one_ambiguous_commit():
+        nonlocal connection_count
+        connection_count += 1
+        connection = original_connect()
+        if connection_count == 1:
+            return CommitThenRaise(connection)
+        return connection
+
+    monkeypatch.setattr(subject, "_connect", connect_with_one_ambiguous_commit)
+    digest = subject.finalize_hardware_run(
+        run_id=run_id,
+        snapshot=final_snapshot,
+        status="completed",
+        principal="physical-operator",
+        audit_payload=audit_payload,
+        terminal_events=terminal_events,
+    )
+
+    durable = subject.load_run_row(run_id)
+    assert durable is not None and durable["status"] == "completed"
+    assert durable["snapshot"]["terminal_evidence_sha256"] == digest
+    assert subject.verify_audit()["valid"] is True
+    lifecycle = [
+        event["payload"]
+        for event in subject.run_events(run_id)
+        if event["event_type"] == "lifecycle"
+    ]
+    assert [(event["state_rev"], event["outcome"]) for event in lifecycle] == [
+        (1, "completed")
+    ]
+
+    recovered_manager = RunManager(
+        source_commit="ambiguous-commit-recovery",
+        store=subject,
+        recover_incomplete=False,
+    )
+    recovered_control = HardwareControlPlane(
+        recovered_manager,
+        store=subject,
+        authenticator=DisabledAuthenticator(),
+        approvals=InMemoryOneShotApprovalProvider(),
+        lease_path=tmp_path / "ambiguous-commit-recovery.lease",
+    )
+    recovery_status = recovered_control.status()
+    assert recovery_status["restart_recovery_required"] is True
+    assert recovery_status["degraded"] is True
+    assert recovery_status["software_inhibit"]["latched_by"] == (
+        "system:restart-recovery"
+    )
+    recovered = subject.load_run_row(run_id)
+    assert recovered is not None
+    assert recovered["status"] == "completed"
+    assert recovered["snapshot"]["hardware_cleanup_complete"] is False
+    assert "operator verification" in recovered["snapshot"]["cleanup_warning"]
+    recovered_control.close()
+
+    with pytest.raises(ControlStoreConflict, match="settlement warnings"):
+        subject.record_run_event(
+            run_id=run_id,
+            event_type="point",
+            payload={"type": "point", "run_id": run_id, "index": 99},
+        )
+
+    forged_event = dict(terminal_events[0])
+    forged_event["detail"] = {"durable_lifecycle_complete": False}
+    with sqlite3.connect(subject.path) as connection:
+        connection.execute(
+            "UPDATE run_events SET payload_json = ? WHERE run_id = ? AND sequence = 1",
+            (
+                json.dumps(
+                    forged_event,
+                    ensure_ascii=False,
+                    allow_nan=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ),
+                run_id,
+            ),
+        )
+    with pytest.raises(ControlStoreError):
+        subject.verify_audit()
+
+
 def test_software_inhibit_is_persistent_and_idempotent(tmp_path):
     first = store(tmp_path).latch_inhibit(
         principal="operator-1", reason="operator requested stop",
@@ -588,3 +738,37 @@ def test_controller_owned_physical_run_recovery_atomically_latches_inhibit(tmp_p
         {"run_id": run_id, "recovered_after_restart": True}
     ]
     assert subject.verify_audit()["entries"] == 1
+
+
+def test_direct_run_events_default_preserves_complete_bounded_history(tmp_path):
+    subject = store(tmp_path)
+    cfg = _run_config("direct-history")
+    run_id = "20260808-000000-direct-history-0001"
+    subject.record_run_intent(
+        run_id=run_id,
+        config=cfg.to_dict(),
+        snapshot=_run_snapshot(cfg, run_id, synthetic=True),
+    )
+    with sqlite3.connect(subject.path) as connection:
+        connection.executemany(
+            """INSERT INTO run_events(
+                   run_id, sequence, event_type, payload_json, occurred_at_s
+               ) VALUES (?, ?, 'point', ?, 1000.0)""",
+            [
+                (
+                    run_id,
+                    sequence,
+                    json.dumps(
+                        {"index": sequence - 1},
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    ),
+                )
+                for sequence in range(1, 1_002)
+            ],
+        )
+
+    complete = subject.run_events(run_id)
+    assert len(complete) == 1_001
+    assert complete[-1]["sequence"] == 1_001
+    assert len(subject.run_events(run_id, limit=1_000)) == 1_000

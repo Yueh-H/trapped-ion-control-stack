@@ -54,13 +54,13 @@ python demos/d14_laser_free_compiler/run.py # Raman vs MAGIC-inspired reference 
 | 執行 lane | 5 | `len(registry.all_descriptors())` |
 | 閘的物理機制（modality） | 2 | `len(compiler.modality_ids())` |
 | 內建裝置設定檔 | 2 | `len(profile_store.builtin())` |
-| HTTP 路由（**自己寫的**） | 40 | `len(service.ROUTES)`——其中 40 個是 API |
+| HTTP 路由（**自己寫的**） | 41 | `len(service.ROUTES)`——其中 41 個是 API |
 | 故障目錄 | 9 | `len(FAILURE_CATALOG)` |
 | 擬合模型 | 5 | `len(analysis.names())` |
 | 證據等級 | 8 | `len(ClaimLevel)` |
-| 測試函式 | 661 | AST parse of `tests/**/*.py` |
-| 測試案例（參數化展開後） | 913 | `pytest --collect-only -q` |
-| 盤點的能力 | 83 | `capabilities.yaml` |
+| 測試函式 | 741 | AST parse of `tests/**/*.py` |
+| 測試案例（參數化展開後） | 1008 | `pytest --collect-only -q` |
+| 盤點的能力 | 84 | `capabilities.yaml` |
 | 規劃的 demo | 14 | `demos.yaml` |
 | 非功能性需求 | 20 | `quality_attributes.yaml` |
 
@@ -136,12 +136,12 @@ src/tisl/gui/            ← optional PyQt6 desktop，只透過 /api/v1 說話
 | Attribute | Check status | Automated check | Metric | Acceptance |
 |---|---|---|---|---|
 | Maintainability | planned | tools/check_ssot_render.py —— 重新生成所有衍生文件並與 committed 版本 diff，不符即 fail | 手寫且會漂移的清單數量 | = 0 |
-| Extensibility | planned | tests/test_extensibility.py —— 在暫存目錄加一個假 adapter，斷言既有檔案修改數為 0 且它自動出現在契約測試矩陣 | 新增一個 backend 所需修改的既有檔案數 | = 0（新增檔案不限） |
+| Extensibility | current | drop-in adapter 測試量出既有檔案修改數；exporter 測試只注入 ObservationSink 即接收既有 emitters 的事件 | 新增一個 backend 所需修改的既有檔案數；新增 exporter 所需修改的既有 emitter 數 | 兩者皆 = 0（新增檔案與 composition wiring 不限） |
 | Automation | planned | tests/test_agent_policy.py —— 斷言任何輸入都無法讓 agent 繞過 human approval 觸發硬體寫入 | 一次完整例行流程所需的人工介入次數（不含刻意設計的核准點） | <= 1（僅核准點） |
 | Reliability | planned | tests/test_failure_lab.py —— 9 種故障各自斷言 terminal state 與證據完整性 | 故障注入後收斂到 terminal 或明確 indeterminate/unsafe state 的比例 | 100%；未標記 uncertainty 的 silent clean success = 0 |
 | Correctness | planned | tests/test_compiler_equivalence.py（含刻意植入半角 bug 的 negative test） | 等價檢查通過率；雙路比對的 worst-case TV / BH | 等價 100% 通過；TV <= 0.02 且 BH >= 0.999 |
 | Testability | planned | 全套測試在無任何實驗室網路的環境可跑（CI 以 network-block fixture 強制） | 需要真實硬體才能跑的測試比例 | 核心套件 = 0% |
-| Observability | planned | tests/test_lifecycle_timeline.py —— 斷言事件序列的合法轉移與 revision 單調性 | 「執行中無法得知目前在哪一步」的狀態數 | = 0 |
+| Observability | current | 真 socket 提交 run並讀 SSE，斷言 HTTP/Pipeline/Adapter/SQLite/run/SSE 共用 trace，且 hardware watchdog 不掉 trace；另以 idle socket/unsupported methods 驗證 access coverage、worker hard cap/timeout/recovery，並驗證 direct/hostile exporter secret redaction、metrics、priority alerts、concurrent queue gap、manager/broker single-owner reservation、run/in-flight/adapter-domain hard capacity、actual LivePoint/non-replay/finite-fit guard、photon-histogram bin/cell reservation 與 storage admission estimate | 重要 execution hop 缺 correlation 的數量；無界 queue/history 數量；server request 缺 structured access event 的比例 | 缺 correlation = 0；無界 growth point = 0；HTTP access event coverage = 100% |
 | Traceability | planned | tests/test_trace_completeness.py —— 對每個 demo 的產出跑 trace，斷言無 MISSING 環節 | 可完整溯源的結果比例 | 100% |
 | Reproducibility | planned | tests/test_replay_determinism.py —— 同 seed 兩次執行的證據包 hash 必須相同 | 重播 hash 相符率 | 100%（模擬 lane） |
 | Safety | planned | tests/test_admission.py —— 斷言四層任一缺失即拒絕 | 繞過 admission 觸發受限動作的已知路徑數 | = 0 |

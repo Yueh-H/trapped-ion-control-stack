@@ -22,8 +22,14 @@ from .hardware import (
     HardwareControlError,
     HardwareControlPlane,
 )
-from .persistence import ControlStoreError, SqliteControlStore
-from .runs import RunHandle, RunManager
+from .persistence import ControlStoreError, SqliteCapacityLimits, SqliteControlStore
+from .runs import (
+    RunCapacityError,
+    RunHandle,
+    RunManager,
+    RunRetentionPolicy,
+    RunWorkLimits,
+)
 from .security import (
     CONTROL_AUDITOR_ROLE,
     DisabledAuthenticator,
@@ -46,12 +52,16 @@ __all__ = [
     "Route",
     "RunHandle",
     "RunManager",
+    "RunCapacityError",
+    "RunRetentionPolicy",
+    "RunWorkLimits",
     "ControlStoreError",
     "CONTROL_AUDITOR_ROLE",
     "DisabledAuthenticator",
     "InMemoryOneShotApprovalProvider",
     "Principal",
     "SqliteControlStore",
+    "SqliteCapacityLimits",
     "StaticBearerAuthenticator",
     "descriptor",
     "make_server",

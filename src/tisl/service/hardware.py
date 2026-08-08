@@ -25,7 +25,7 @@ import os
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -91,15 +91,19 @@ class HardwareLease:
     path: Path
     owner: str
     _fd: int | None
+    _release_lock: threading.Lock = field(
+        default_factory=threading.Lock, init=False, repr=False, compare=False,
+    )
 
     def release(self) -> None:
-        if self._fd is None:
-            return
-        try:
-            fcntl.flock(self._fd, fcntl.LOCK_UN)
-        finally:
-            os.close(self._fd)
+        with self._release_lock:
+            if self._fd is None:
+                return
+            # Atomically transfer ownership before close. POSIX close errors
+            # are ambiguous and retrying can close an unrelated, reused fd.
+            descriptor = self._fd
             self._fd = None
+        os.close(descriptor)
 
 
 class HardwareLeaseCoordinator:
@@ -145,6 +149,9 @@ class HardwareControllerInstanceLock:
 
     path: Path
     _fd: int | None
+    _release_lock: threading.Lock = field(
+        default_factory=threading.Lock, init=False, repr=False, compare=False,
+    )
 
     @classmethod
     def acquire(
@@ -189,13 +196,14 @@ class HardwareControllerInstanceLock:
         return cls(path=path, _fd=fd)
 
     def release(self) -> None:
-        if self._fd is None:
-            return
-        try:
-            fcntl.flock(self._fd, fcntl.LOCK_UN)
-        finally:
-            os.close(self._fd)
+        with self._release_lock:
+            if self._fd is None:
+                return
+            # As with per-run leases, atomically transfer ownership before the
+            # one close attempt. Never unlock first or retry a reused fd.
+            descriptor = self._fd
             self._fd = None
+        os.close(descriptor)
 
 
 class HardwareControlPlane:
@@ -231,6 +239,9 @@ class HardwareControlPlane:
         self._volatile_inhibit: dict[str, Any] | None = None
         self._durable_inhibit_failed = threading.Event()
         self._audit_integrity_failed = threading.Event()
+        self._lease_release_degraded = threading.Event()
+        self._settlement_metadata_failed = threading.Event()
+        self._restart_recovery_required = threading.Event()
         self._lifecycle_lock = threading.RLock()
         self._run_leases_lock = threading.Lock()
         self._open_run_leases: dict[int, HardwareLease] = {}
@@ -242,6 +253,34 @@ class HardwareControlPlane:
         try:
             self._verify_audit_integrity(action="startup")
             manager._recover_after_controller_lock()
+            durable_inhibit = self.store.inhibit_status()
+            if (
+                durable_inhibit.get("latched") is True
+                and durable_inhibit.get("latched_by")
+                == "system:settlement-metadata"
+            ):
+                # Rehydrate the process-local degraded indicator from its
+                # durable fail-stop proof. A restart must not make a prior
+                # settlement metadata outage appear healthy.
+                self._settlement_metadata_failed.set()
+                self._set_volatile_inhibit(
+                    principal="system:settlement-metadata",
+                    reason=str(durable_inhibit.get(
+                        "reason", "settlement metadata persistence failed",
+                    )),
+                )
+            elif (
+                durable_inhibit.get("latched") is True
+                and durable_inhibit.get("latched_by")
+                == "system:restart-recovery"
+            ):
+                self._restart_recovery_required.set()
+                self._set_volatile_inhibit(
+                    principal="system:restart-recovery",
+                    reason=str(durable_inhibit.get(
+                        "reason", "restart recovery requires operator verification",
+                    )),
+                )
         except Exception:
             # An audit-integrity failure is a sticky process-local inhibit.  Keep
             # canonical ownership when construction fails so a failed durable
@@ -272,6 +311,16 @@ class HardwareControlPlane:
                     "cannot close physical-control plane after an audit-integrity "
                     "failure; lifetime controller ownership was retained"
                 )
+            if self._durable_inhibit_failed.is_set():
+                raise HardwareControlError(
+                    "cannot close physical-control plane after durable inhibit "
+                    "persistence failed; lifetime controller ownership was retained"
+                )
+            if self._settlement_metadata_failed.is_set():
+                raise HardwareControlError(
+                    "cannot close physical-control plane after settlement metadata "
+                    "persistence failed; lifetime controller ownership was retained"
+                )
             active = self.manager.active_hardware()
             if active:
                 raise HardwareControlError(
@@ -279,17 +328,38 @@ class HardwareControlPlane:
                     "lifetime controller ownership was retained"
                 )
             with self._run_leases_lock:
-                retained = sum(
-                    lease._fd is not None
-                    for lease in self._open_run_leases.values()
-                )
+                # A map entry remains authoritative while close is in flight,
+                # even after descriptor ownership has moved to os.close and
+                # ``lease._fd`` is already None.  This prevents lifetime
+                # controller ownership from ending before settlement returns.
+                retained = len(self._open_run_leases)
             if retained:
                 raise HardwareControlError(
                     "cannot close physical-control plane while per-run leases remain "
                     f"open ({retained}); lifetime controller ownership was retained"
                 )
-            self.controller_instance.release()
+            # The plane must become unusable before process ownership can be
+            # released.  If close reports an ambiguous error after the kernel
+            # released flock, another process may already enter; leaving this
+            # instance callable would create two active owners.
             self._closed = True
+            try:
+                self.controller_instance.release()
+            except Exception as exc:
+                observability = self.manager.observability
+                if observability is not None:
+                    observability.event(
+                        "hardware.controller_close",
+                        component="hardware",
+                        operation="controller.close",
+                        outcome="degraded",
+                        severity="warning",
+                        attributes={"error_type": type(exc).__name__},
+                    )
+                raise HardwareControlError(
+                    "controller ownership close reported an ambiguous OS error; "
+                    "this control plane is permanently closed"
+                ) from exc
 
     def _track_run_lease(self, lease: HardwareLease) -> None:
         with self._run_leases_lock:
@@ -412,6 +482,7 @@ class HardwareControlPlane:
         self._assert_open()
         self._verify_audit_integrity(action="PREPARE")
         self._assert_not_inhibited(action="PREPARE")
+        self.manager.validate_run_config(cfg)
         admission = self._admit(cfg)
         adapter = admission.adapter
         readiness = admission.readiness
@@ -629,15 +700,27 @@ class HardwareControlPlane:
         cfg = _config_from_dict(config_payload)
         if cfg.sha256() != prepared.get("config_sha256"):
             raise HardwareControlError("prepared hardware config hash mismatch")
-
-        admission = self._admit(cfg)
-        self._assert_admission_matches_plan(prepared, admission)
-        lease = self.leases.acquire(
-            owner=principal.identity,
-            plan_sha256=plan_sha256,
-            resources=admission.resources,
-        )
-        self._track_run_lease(lease)
+        analyzer = self.manager.validate_run_config(cfg)
+        # Aggregate capacity is reserved before fresh preflight, lease
+        # acquisition, one-shot approval consumption, audit, or idempotency
+        # mutation.  A capacity rejection is therefore side-effect free.
+        reservation = self.manager._reserve_admission(cfg)
+        lease: HardwareLease | None = None
+        try:
+            admission = self._admit(cfg)
+            self._assert_admission_matches_plan(prepared, admission)
+            lease = self.leases.acquire(
+                owner=principal.identity,
+                plan_sha256=plan_sha256,
+                resources=admission.resources,
+            )
+            self._track_run_lease(lease)
+        except BaseException:
+            if lease is not None:
+                self._release_run_lease(lease)
+            self.manager._release_admission(reservation)
+            raise
+        assert lease is not None
         try:
             self._assert_not_inhibited(action="START")
             # The lease closes the resource-ownership race, but adapter state
@@ -679,6 +762,7 @@ class HardwareControlPlane:
 
             timers: list[threading.Timer] = []
             completion_seen = threading.Event()
+            settlement_stage_audit_succeeded = threading.Event()
             unsafe_latch_failed = threading.Event()
             launch_gate = threading.Event()
 
@@ -697,60 +781,244 @@ class HardwareControlPlane:
                         f"{response['persistence_error']}"
                     )
 
-            def completed(handle: RunHandle) -> None:
+            def complete_before_terminal(handle: RunHandle) -> None:
                 completion_seen.set()
                 for timer in timers:
                     timer.cancel()
-                settled_audit_succeeded = False
+
+                with handle.state_lock:
+                    staged = handle.terminal_snapshot_staged
+                if not staged:
+                    unsafe_latch_failed.set()
+                    return
+
+                # Pre-terminal settlement linearization for sticky safety
+                # state. This provisional audit never claims that terminal
+                # lifecycle or final snapshot has committed.
+                if self._audit_integrity_failed.is_set():
+                    with handle.state_lock:
+                        handle.result = None
+                        handle.error = "audit integrity is unavailable at settlement"
+                        handle.unsafe = True
+                        handle.unsafe_reason = handle.error
+                        handle.hardware_cleanup_complete = False
+                        handle.durable_finalized = False
+                    unsafe_latch_failed.set()
+                    # Never append even a provisional claim to a chain already
+                    # known invalid. Canonical ownership remains held.
+                    return
+                if self._durable_inhibit_failed.is_set():
+                    with handle.state_lock:
+                        if not handle.unsafe and handle.error is None:
+                            handle.result = None
+                            handle.error = (
+                                "durable inhibit persistence is unavailable at settlement"
+                            )
+                            handle.unsafe = True
+                            handle.unsafe_reason = handle.error
+                            handle.hardware_cleanup_complete = False
+                            handle.durable_finalized = False
+                    unsafe_latch_failed.set()
                 try:
-                    settled_payload = handle.to_dict()
-                    settled_payload["done"] = True
+                    staged_payload = handle.to_dict(include_staged=True)
+                    staged_payload.update(
+                        done=False,
+                        provisional=True,
+                        terminal_lifecycle_committed=False,
+                        settlement_stage="pre_terminal_audit",
+                    )
                     self.store.append_audit(
                         principal=principal.identity,
-                        action="hardware.run.settled",
+                        action="hardware.run.settlement_staged",
                         target=str(handle.run_id),
-                        payload=settled_payload,
+                        payload=staged_payload,
                     )
-                    settled_audit_succeeded = True
-                except Exception:  # noqa: BLE001 - never release on missing terminal audit
-                    handle.result = None
-                    handle.error = "hardware settled audit persistence failed"
-                    handle.unsafe = True
-                    handle.unsafe_reason = handle.error
-                    try:
-                        handle.durable_finalized = True
-                        unsafe_snapshot = handle.durable_snapshot()
-                        unsafe_snapshot["done"] = True
-                        self.store.record_run_snapshot(
-                            run_id=str(handle.run_id),
-                            snapshot=unsafe_snapshot,
-                            status="error",
-                        )
-                    except Exception:  # noqa: BLE001 - volatile inhibit remains authoritative
+                    settlement_stage_audit_succeeded.set()
+                except Exception:  # noqa: BLE001 - stage audit loss is unsafe
+                    with handle.state_lock:
+                        handle.result = None
+                        handle.error = "hardware settlement-stage audit persistence failed"
+                        handle.unsafe = True
+                        handle.unsafe_reason = handle.error
                         handle.durable_finalized = False
                     try:
-                        latch_unsafe_hardware(handle.error)
+                        with handle.state_lock:
+                            unsafe_error = (
+                                handle.error or "hardware settlement-stage audit failed"
+                            )
+                        latch_unsafe_hardware(unsafe_error)
                     except Exception:  # noqa: BLE001 - helper records durable latch failure
                         unsafe_latch_failed.set()
-                # Terminal audit success is itself part of safe lease release.
-                if (
-                    settled_audit_succeeded
-                    and handle.durable_finalized
-                    and not handle.unsafe
-                    and not unsafe_latch_failed.is_set()
-                    and not self._durable_inhibit_failed.is_set()
-                ):
+
+            def completed(handle: RunHandle) -> None:
+                # Serialize the pre-terminal decision and provisional audit
+                # against START/inhibit/status safety transitions. A concurrent
+                # inhibit is therefore wholly before or after this stage.
+                with self._lifecycle_lock:
+                    complete_before_terminal(handle)
+
+            def mark_settlement_metadata_failure(
+                handle: RunHandle, reason: str,
+            ) -> None:
+                self._settlement_metadata_failed.set()
+                with handle.state_lock:
+                    if handle.cleanup_warning is None:
+                        handle.cleanup_warning = reason
+                    handle.hardware_cleanup_complete = False
+                self._set_volatile_inhibit(
+                    principal="system:settlement-metadata",
+                    reason=reason,
+                )
+                try:
+                    self.store.latch_inhibit(
+                        principal="system:settlement-metadata",
+                        reason=reason,
+                    )
+                except Exception:  # noqa: BLE001 - process-local fail-stop remains
+                    self._durable_inhibit_failed.set()
+                observability = self.manager.observability
+                if observability is not None:
+                    observability.event(
+                        "hardware.settlement_metadata",
+                        component="hardware",
+                        operation="settlement.metadata",
+                        outcome="error",
+                        severity="error",
+                        context=handle.observation_context,
+                        attributes={"reason": reason},
+                    )
+
+            def commit_terminal_audit(
+                handle: RunHandle,
+                final_snapshot: dict[str, Any],
+                final_status: str,
+                terminal_events: list[dict[str, Any]],
+            ) -> None:
+                with self._lifecycle_lock:
+                    if self._audit_integrity_failed.is_set():
+                        raise HardwareControlError(
+                            "terminal audit unavailable because audit integrity failed"
+                        )
+                    terminal_payload = dict(final_snapshot)
+                    terminal_payload.update(
+                        done=True,
+                        provisional=False,
+                        terminal_lifecycle_committed=True,
+                        settlement_stage_audit_succeeded=(
+                            settlement_stage_audit_succeeded.is_set()
+                        )
+                    )
+                    try:
+                        terminal_evidence_sha256 = self.store.finalize_hardware_run(
+                            run_id=str(handle.run_id),
+                            snapshot=final_snapshot,
+                            status=final_status,
+                            principal=principal.identity,
+                            audit_payload=terminal_payload,
+                            terminal_events=terminal_events,
+                        )
+                    except Exception:
+                        # Also covers an injected wrapper or instrumentation
+                        # failure after the store already returned success.
+                        reconciled = self.store.reconcile_hardware_finalization(
+                            run_id=str(handle.run_id),
+                            snapshot=final_snapshot,
+                            status=final_status,
+                        )
+                        if reconciled is None:
+                            raise
+                        terminal_evidence_sha256 = reconciled
+                    with handle.state_lock:
+                        handle.terminal_evidence_sha256 = terminal_evidence_sha256
+
+            def release_settled_lease(handle: RunHandle) -> None:
+                # RunManager invokes this only after the terminal lifecycle is
+                # durable.  Keeping lease release out of ``completed`` closes a
+                # race where a second physical START could enter before a late
+                # SQLite terminal failure was known. The authorization decision
+                # is serialized with inhibit/close, while the potentially slow
+                # OS close runs outside that lock. The lease-map entry stays
+                # authoritative until close returns, so status remains live.
+                with self._lifecycle_lock:
+                    with handle.state_lock:
+                        releasable = (
+                            handle.durable_finalized
+                            and handle.terminal_audit_complete
+                            and not handle.unsafe
+                        )
+                    release_allowed = (
+                        settlement_stage_audit_succeeded.is_set()
+                        and releasable
+                        and not unsafe_latch_failed.is_set()
+                        and not self._durable_inhibit_failed.is_set()
+                        and not self._audit_integrity_failed.is_set()
+                        and not self._settlement_metadata_failed.is_set()
+                    )
+                    if not release_allowed:
+                        release_warning = (
+                            "per-run lease release was withheld because settlement "
+                            "authorization was not stable"
+                        )
+                        with handle.state_lock:
+                            handle.cleanup_warning = release_warning
+                            handle.hardware_cleanup_complete = False
+                        observability = self.manager.observability
+                        if observability is not None:
+                            observability.event(
+                                "hardware.lease_release",
+                                component="hardware",
+                                operation="lease.release",
+                                outcome="unsafe",
+                                severity="error",
+                                context=handle.observation_context,
+                                attributes={"reason": "settlement_not_authorized"},
+                            )
+                        return
+                try:
                     self._release_run_lease(lease)
+                except Exception as exc:
+                    # The safe-state result, audit, and terminal lifecycle are
+                    # already durable.  Once close is invoked the descriptor is
+                    # no longer owned by this controller; a close error cannot
+                    # safely be retried and does not prove that flock remained
+                    # held.  Surface an operational degradation without
+                    # rewriting the physical run's outcome to unsafe.
+                    release_warning = (
+                        "per-run lease close reported an ambiguous error after "
+                        f"ownership transfer ({type(exc).__name__})"
+                    )
+                    self._lease_release_degraded.set()
+                    with handle.state_lock:
+                        handle.cleanup_warning = release_warning
+                    observability = self.manager.observability
+                    if observability is not None:
+                        observability.event(
+                            "hardware.lease_release",
+                            component="hardware",
+                            operation="lease.release",
+                            outcome="degraded",
+                            severity="warning",
+                            context=handle.observation_context,
+                            attributes={"error_type": type(exc).__name__},
+                        )
+                with handle.state_lock:
+                    handle.hardware_cleanup_complete = True
 
             try:
                 handle = self.manager._submit_authorized_hardware(
                     cfg,
                     now=now,
                     authority=authority,
+                    admission=admission,
+                    reservation=reservation,
+                    analyzer=analyzer,
                     principal=principal.identity,
                     control_request_sha256=request_sha256,
                     control_plan_sha256=plan_sha256,
                     on_complete=completed,
+                    on_terminal_committed=commit_terminal_audit,
+                    on_settlement_persist_failure=mark_settlement_metadata_failure,
+                    on_settled=release_settled_lease,
                     on_hardware_unsafe=latch_unsafe_hardware,
                     launch_gate=launch_gate,
                 )
@@ -779,19 +1047,29 @@ class HardwareControlPlane:
                 watchdog_principal = Principal(
                     "system:hardware-watchdog", frozenset({PHYSICAL_OPERATOR_ROLE}),
                 )
-                self.software_inhibit(
-                    principal=watchdog_principal,
-                    reason=(
-                        f"run {handle.run_id} exceeded server-owned timeout "
-                        f"{admission.execution_timeout_s:g}s"
-                    ),
+                reason = (
+                    f"run {handle.run_id} exceeded server-owned timeout "
+                    f"{admission.execution_timeout_s:g}s"
                 )
+                observability = self.manager.observability
+                if observability is not None and handle.observation_context is not None:
+                    # contextvars do not propagate into threading.Timer.  Carry
+                    # the originating run explicitly so inhibit persistence,
+                    # audit dispatch, and stop actions stay on its trace.
+                    with observability.activate(handle.observation_context):
+                        self.software_inhibit(
+                            principal=watchdog_principal,
+                            reason=reason,
+                        )
+                else:
+                    self.software_inhibit(
+                        principal=watchdog_principal,
+                        reason=reason,
+                    )
 
             timer = threading.Timer(admission.execution_timeout_s, watchdog)
             timer.daemon = True
             timers.append(timer)
-            if not completion_seen.is_set():
-                timer.start()
             response = {
                 "run_id": str(handle.run_id),
                 "plan_sha256": plan_sha256,
@@ -805,8 +1083,12 @@ class HardwareControlPlane:
                 response=response,
             )
             launch_gate.set()
+            # The server-owned deadline measures executable time, not durable
+            # idempotency bookkeeping before the worker is allowed to run.
+            if not completion_seen.is_set():
+                timer.start()
             return response
-        except Exception:
+        except BaseException:
             # Once submit succeeds, cancel before opening the gate and let its
             # completion callback release the lease after safe-state handling.
             if "handle" in locals():
@@ -815,6 +1097,8 @@ class HardwareControlPlane:
             else:
                 self._release_run_lease(lease)
             raise
+        finally:
+            self.manager._release_admission(reservation)
 
     def software_inhibit(self, *, principal: Principal, reason: str) -> dict[str, Any]:
         # close() must not release cross-process ownership between the volatile
@@ -926,11 +1210,11 @@ class HardwareControlPlane:
             )
         durable_inhibit_failure = self._durable_inhibit_failed.is_set()
         audit_integrity_failure = self._audit_integrity_failed.is_set()
+        lease_release_degraded = self._lease_release_degraded.is_set()
+        settlement_metadata_failure = self._settlement_metadata_failed.is_set()
+        restart_recovery_required = self._restart_recovery_required.is_set()
         with self._run_leases_lock:
-            open_run_leases = sum(
-                lease._fd is not None
-                for lease in self._open_run_leases.values()
-            )
+            open_run_leases = len(self._open_run_leases)
         try:
             durable = self.store.inhibit_status()
             persistence_error = None
@@ -943,6 +1227,9 @@ class HardwareControlPlane:
             "persistence_error": persistence_error,
             "durable_inhibit_failure": durable_inhibit_failure,
             "audit_integrity_failure": audit_integrity_failure,
+            "lease_release_degraded": lease_release_degraded,
+            "settlement_metadata_failure": settlement_metadata_failure,
+            "restart_recovery_required": restart_recovery_required,
             "open_run_leases": open_run_leases,
             "active_hardware_runs": active,
             "audit": audit,
@@ -952,6 +1239,9 @@ class HardwareControlPlane:
                 or audit_error is not None
                 or durable_inhibit_failure
                 or audit_integrity_failure
+                or lease_release_degraded
+                or settlement_metadata_failure
+                or restart_recovery_required
             ),
             "approval_provider_configured": True,
             "authentication": getattr(

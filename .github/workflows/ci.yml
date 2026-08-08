@@ -50,6 +50,7 @@ jobs:
               "tisl/adapters/software_sim.py",
               "tisl/contracts/hardware.py",
               "tisl/core/hardware.py",
+              "tisl/observability/core.py",
               "tisl/service/hardware.py",
               "tisl/service/persistence.py",
               "tisl/service/control_store_ops.py",

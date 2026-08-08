@@ -97,6 +97,7 @@ _BUILTIN: tuple[dict[str, Any], ...] = (
         "category": "Coherent control", "tags": ["rabi", "MAGIC", "single-qubit"],
         "note": "laser-free profile。半週期應落在 1/(2·94.8 kHz) ≈ 5.27 us。",
         "adapter": "artiq_program", "analysis": "rabi", "shots": 200, "seed": 20260806,
+        "qubits": [0, 1],
         "profile": "magic-reference",
         "qasm": "qubit[2] q;\nrx(pi) q[0];\ncx q[0], q[1];\nmeasure q[0];\nmeasure q[1];\n",
         "axes": [{"block": "op:0", "param": "duration_us", "start": 0.0, "stop": 12.0, "points": 25}],
@@ -107,6 +108,7 @@ _BUILTIN: tuple[dict[str, Any], ...] = (
         "category": "Two-qubit gates", "tags": ["MS", "MAGIC", "phase modulation"],
         "note": "文獻參考值 0.75（PRX 15, 021079）。這是這個閘的主要校正旋鈕。",
         "adapter": "artiq_program", "analysis": "linear", "shots": 200, "seed": 20260806,
+        "qubits": [0, 1],
         "profile": "magic-reference",
         "qasm": "qubit[2] q;\nrx(pi) q[0];\ncx q[0], q[1];\nmeasure q[0];\nmeasure q[1];\n",
         "axes": [{"block": "gate:xxphase", "param": "pm_depth", "start": 0.4, "stop": 1.1, "points": 21}],
@@ -117,6 +119,7 @@ _BUILTIN: tuple[dict[str, Any], ...] = (
         "category": "Spectroscopy", "tags": ["addressing", "frequency", "MAGIC"],
         "note": "梯度造成的離子間頻率差，文獻值 4.342 MHz。這一軸在雷射系統上沒有對應物。",
         "adapter": "artiq_program", "analysis": "linear", "shots": 150, "seed": 20260806,
+        "qubits": [0, 1],
         "profile": "magic-reference",
         "qasm": "qubit[2] q;\nrx(pi) q[0];\ncx q[0], q[1];\nmeasure q[0];\nmeasure q[1];\n",
         "axes": [{"block": "qubit:1", "param": "freq_offset_mhz", "start": 3.8, "stop": 4.9, "points": 23}],
@@ -127,6 +130,7 @@ _BUILTIN: tuple[dict[str, Any], ...] = (
         "category": "Two-qubit gates", "tags": ["MS", "Raman", "duration"],
         "note": "雷射 profile 的對照組：同一個電路、不同物理機制。",
         "adapter": "artiq_program", "analysis": "linear", "shots": 200, "seed": 20260806,
+        "qubits": [0, 1],
         "profile": "raman-reference",
         "qasm": "qubit[2] q;\nrx(pi) q[0];\ncx q[0], q[1];\nmeasure q[0];\nmeasure q[1];\n",
         "axes": [{"block": "gate:xxphase", "param": "duration_us", "start": 100.0, "stop": 320.0, "points": 23}],
@@ -137,6 +141,7 @@ _BUILTIN: tuple[dict[str, Any], ...] = (
         "category": "Two-qubit gates", "tags": ["2D", "MS", "optimization"],
         "note": "軸 2 是內圈，順序與其他 lane 的 itertools.product 一致。",
         "adapter": "artiq_program", "analysis": "linear", "shots": 60, "seed": 20260806,
+        "qubits": [0, 1],
         "profile": "magic-reference",
         "qasm": "qubit[2] q;\nrx(pi) q[0];\ncx q[0], q[1];\nmeasure q[0];\nmeasure q[1];\n",
         "axes": [
@@ -158,6 +163,7 @@ _BUILTIN: tuple[dict[str, Any], ...] = (
         "category": "Cooling & preparation", "tags": ["Doppler", "cooling", "frequency"],
         "note": "Registry-driven five-block sequence; sweep the cooling block frequency.",
         "adapter": "artiq_program", "analysis": "linear", "shots": 100, "seed": 20260806,
+        "qubits": [0, 1],
         "profile": "magic-reference", "qasm": _SEQUENCE_QASM,
         "sequence": _reference_sequence(),
         "axes": [
@@ -171,6 +177,7 @@ _BUILTIN: tuple[dict[str, Any], ...] = (
         "category": "Sequence engineering", "tags": ["gate", "duration", "blocks"],
         "note": "Sweep every pulse produced by the gate-operation block through one block address.",
         "adapter": "artiq_program", "analysis": "rabi", "shots": 100, "seed": 20260806,
+        "qubits": [0, 1],
         "profile": "magic-reference", "qasm": _SEQUENCE_QASM,
         "sequence": _reference_sequence(),
         "axes": [
@@ -184,6 +191,7 @@ _BUILTIN: tuple[dict[str, Any], ...] = (
         "category": "Readout", "tags": ["detection", "readout", "duration"],
         "note": "Sweep the readout-window time while preserving the rest of the sequence.",
         "adapter": "artiq_program", "analysis": "linear", "shots": 100, "seed": 20260806,
+        "qubits": [0, 1],
         "profile": "magic-reference", "qasm": _SEQUENCE_QASM,
         "sequence": _reference_sequence(),
         "axes": [

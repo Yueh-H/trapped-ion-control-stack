@@ -11,7 +11,11 @@ import pytest
 from tisl.contracts import (
     LifecycleEvent, LivePoint, Outcome, Phase, RunConfig, RunId, ScanAxis,
 )
-from tisl.core import StreamBroker
+from tisl.core import (
+    BrokerCapacityReservation,
+    StreamBroker,
+    StreamCapacityLimits,
+)
 from tisl.service import RunManager
 
 
@@ -48,6 +52,35 @@ def test_points_are_bound_to_their_own_run():
     broker.begin(RUN_A)
     assert broker.observe_point(_point(RUN_A, 0)) is True
     assert len(broker.view(RUN_A).points) == 1
+
+
+def test_broker_reservation_must_be_owned_pending_and_single_use() -> None:
+    limits = StreamCapacityLimits(max_run_views=1)
+    broker = StreamBroker(clock=FakeClock(), capacity=limits)
+    broker.begin(RUN_A)
+
+    forged = BrokerCapacityReservation()
+    with pytest.raises(RuntimeError, match="forged, foreign, or already used"):
+        broker.begin(RUN_B, reservation=forged)
+    assert broker.stats()["runs"] == 1
+    assert broker.stats()["pending_run_views"] == 0
+
+    owner = StreamBroker(clock=FakeClock(), capacity=limits)
+    foreign = owner.reserve_run_view()
+    with pytest.raises(RuntimeError, match="forged, foreign, or already used"):
+        broker.begin(RUN_B, reservation=foreign)
+    owner.release_run_view(foreign)
+
+    reusable = StreamBroker(
+        clock=FakeClock(),
+        capacity=StreamCapacityLimits(max_run_views=2),
+    )
+    token = reusable.reserve_run_view()
+    reusable.begin(RUN_A, reservation=token)
+    with pytest.raises(RuntimeError, match="forged, foreign, or already used"):
+        reusable.begin(RUN_B, reservation=token)
+    assert reusable.stats()["runs"] == 1
+    assert reusable.stats()["pending_run_views"] == 0
 
 
 def test_live_point_event_carries_typed_per_qubit_marginals():

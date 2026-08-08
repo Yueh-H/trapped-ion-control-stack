@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import threading
 import urllib.error
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -120,7 +121,7 @@ def test_authenticated_hardware_helpers_use_the_versioned_api(monkeypatch):
     def urlopen(request, *, timeout):
         assert timeout == 3.0
         requests.append(request)
-        body = [] if request.full_url.endswith("/runs/run%2F1/events") else {}
+        body = [] if "/runs/run%2F1/events?" in request.full_url else {}
         return Response(body)
 
     monkeypatch.setattr("tisl.gui.api_client._NO_REDIRECT_OPENER.open", urlopen)
@@ -144,7 +145,43 @@ def test_authenticated_hardware_helpers_use_the_versioned_api(monkeypatch):
         "approval_id": "approval-1",
         "idempotency_key": "start-1",
     }
-    assert requests[4].full_url.endswith(f"{API_PREFIX}/runs/run%2F1/events")
+    assert requests[4].full_url.endswith(
+        f"{API_PREFIX}/runs/run%2F1/events?after_sequence=0&limit=1000"
+    )
+
+
+def test_run_events_reads_every_page_and_validates_contiguous_sequence(monkeypatch):
+    requested_after: list[int] = []
+
+    class Response:
+        def __init__(self, body: object) -> None:
+            self._body = json.dumps(body).encode()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self) -> bytes:
+            return self._body
+
+    def urlopen(request, *, timeout):
+        del timeout
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(request.full_url).query)
+        after = int(query["after_sequence"][0])
+        requested_after.append(after)
+        stop = 1000 if after == 0 else 1005
+        return Response([
+            {"sequence": sequence, "event_type": "point", "payload": {}}
+            for sequence in range(after + 1, stop + 1)
+        ])
+
+    monkeypatch.setattr("tisl.gui.api_client._NO_REDIRECT_OPENER.open", urlopen)
+    events = ApiClient("https://control.invalid").run_events("large-run")
+    assert len(events) == 1005
+    assert events[-1]["sequence"] == 1005
+    assert requested_after == [0, 1000]
 
 
 @pytest.mark.parametrize("transport", ["json", "sse"])

@@ -20,6 +20,10 @@ The TISL process is strictly local:
   `127.0.0.0/8` or to `::1`. Hostnames, including `localhost`, are rejected.
 - Never expose the stdlib HTTP server directly on a laboratory, plant, VPN, or
   public interface.
+- The built-in loopback server is defense-in-depth bounded to 64 accepted
+  workers and a 10-second accepted-socket read timeout. Excess connections are
+  closed before a worker starts; these local bounds do not replace the proxy's
+  rate limits, TLS, identity policy, or network-level connection controls.
 - A deployment-owned reverse proxy is the only network-facing process. It owns
   TLS or mTLS termination, global authentication and authorization, request-rate
   limits, connection/body/time limits, access logging, and network segmentation.
@@ -92,6 +96,35 @@ An authenticated `control_auditor` can read the same sanitized status at
 `GET /api/v1/maintenance/control-store/status`; authorization occurs before the
 store is opened.
 
+The reference capacity contract admits at most 100,000 durable run rows,
+100,000 events per run, 100,000 prepared plans, 100,000 idempotency rows,
+1,000,000 audit rows, 1 MiB per event, and 16 MiB per snapshot. The 8 GiB
+DB+WAL setting is a conservative write-admission estimate, not a filesystem
+hard quota; deployment must add a real quota and free-space alarm. A run whose declared point
+count cannot fit its per-run journal is rejected before execution. Reaching a
+logical limit is fail-closed; the service never silently deletes evidence or audit rows.
+Archive/export-and-delete remains a separately reviewed deployment procedure.
+
+### 3.1 Operational observability check
+
+Before a device-free or onsite drill, capture `GET /api/v1/observability` through
+the deployment-owned authenticated loopback proxy. Verify:
+
+- no active P0/P1 alert is unexplained;
+- active/retained runs, admitted adapter ids, run/in-flight points/shots/dense
+  cells/photon-histogram cells, per-qubit histogram-bin cap, subscriber queue
+  depth, DB/WAL bytes and thread/RSS trends are below their declared limits;
+- a canary synthetic run has one trace spanning HTTP, Pipeline, Adapter, SQLite,
+  run settlement and SSE;
+- structured access output contains fixed route ids and correlation ids, but no
+  bearer, raw query, request payload, calibration value or database path;
+- exporter/collector failure is visible as dropped operational observations and
+  does not alter audit, evidence, safe-state or inhibit behavior.
+
+The bundled in-process alert records are not a paging service. Production alert
+routing, acknowledgement, time-series retention and multi-host trace propagation
+must be accepted separately. See `docs/OBSERVABILITY_AND_CAPACITY.md`.
+
 The exact required schema signature is derived from the current DDL and includes
 table definitions (therefore constraints and foreign keys), implicit indexes,
 and `sqlite_sequence`. Every existing store is checked through a read-only
@@ -127,18 +160,59 @@ approval consumed but creates no run/idempotency row and calls neither
 `execute`, `safe_state`, nor `emergency_stop`. It is not evidence that no earlier
 admission adapter method ran.
 
-At completion, durable safe terminal state and a successfully persisted
-`hardware.run.settled` audit are both required before releasing the per-run
-lease. Settled-audit failure changes the live handle to error/unsafe, attempts an
-error snapshot, latches software inhibit, retains the lease, and makes
-controller close refuse. If the follow-up durable writes also fail, the volatile
-inhibit and retained process-held lease remain authoritative. Terminal snapshot
-and settled audit are ordered separate writes, not one atomic transaction.
+At completion, the service first writes a storage-only settlement marker while
+the run remains active; that marker contains no public terminal result. It then
+appends the provisional `hardware.run.settlement_staged` audit. Once policy has
+chosen the final safe/unsafe outcome, the terminal lifecycle batch,
+`hardware.run.settled` audit, and terminal snapshot are committed in one SQLite
+transaction. The settled audit binds immutable terminal evidence and the exact
+lifecycle batch by SHA-256. Durable verification cross-checks the row, audit,
+event count, revisions, and both digests. After that boundary only
+`settlement_warning` events may be appended.
 
-Passing verification is storage-integrity evidence only. It does not assert that
-every terminal row has a settled audit, establish physical safe state, release a
-retained lease, clear an inhibit, or independently turn the NO-GO decision into
-GO.
+If the atomic finalization cannot be confirmed, the live handle becomes
+error/unsafe, software inhibit is latched, and the per-run lease is retained. An
+ambiguous commit acknowledgement is accepted only when read-back proves the
+exact expected terminal evidence and event digests; otherwise it follows the
+same fail-closed path. If durable inhibit also fails, the volatile inhibit and
+retained process-held lease remain authoritative. The lease is released only
+after the atomic terminal record is verified.
+
+Sticky durable-inhibit failure is sampled before the settled audit payload is
+built. If already present, the audit, run snapshot, durable lifecycle, and live
+SSE all carry the same failed/unsafe decision and the lease stays held. A later
+concurrent inhibit is a separate operation; its process-local latch cannot be
+bypassed because controller close refuses whenever durable inhibit persistence
+has failed. The run remains controller-active until settlement metadata and
+terminal fan-out finish, even if its per-run descriptor has already closed.
+
+After those durable gates pass, descriptor ownership is transferred to the OS
+`close()` operation. A close error is ambiguous and must not be retried because
+the descriptor number may already have been reused. It is reported as
+`cleanup_warning`, sticky hardware status `lease_release_degraded=true`, and a
+P2 operational alert; it does not retroactively rewrite the already safe,
+durable terminal result. If the kernel retained the descriptor, its `flock`
+continues rejecting a contender; if it released the descriptor, a subsequent
+owner can enter only after the previous durable terminal lifecycle. This rule
+does not turn either outcome into evidence of physical safe state.
+
+The process-lifetime controller lock follows the same no-retry rule. Before its
+descriptor is passed to OS close, the old `HardwareControlPlane` is permanently
+marked closed. Thus an ambiguous close can reduce availability but cannot leave
+the old plane callable while another process acquires canonical ownership. The
+caller receives a sanitized error and observability raises a P1 controller-close
+degradation; recovery means constructing a new process/control plane, not
+retrying the old descriptor.
+
+Both lease primitives serialize the fd ownership exchange with an object-local
+lock and perform the one OS close attempt after the exchange. Concurrent callers
+therefore cannot close a descriptor number that has already been reused.
+
+Passing verification proves that every finalized physical row is bound to one
+matching settled audit and its terminal lifecycle batch. This remains
+storage-integrity evidence only: it does not establish physical safe state,
+release a retained lease, clear an inhibit, or independently turn the NO-GO
+decision into GO.
 
 ## 4. Consistent backup
 
@@ -169,7 +243,8 @@ size, schema version, audit head, inhibit state, and the explicit facts
 `backup_is_not_hardware_permission=true`. Record it with the source commit,
 configuration digest, operator and storage destination. A backup is not accepted
 until its offline restore drill passes. There is deliberately no HTTP backup
-route, restore command, or prune operation.
+route, restore command, or prune operation. Hard capacity stops admission; it is
+not an authorization to delete or rotate verified history automatically.
 
 ## 5. Offline restore drill — candidate only
 
@@ -218,10 +293,15 @@ resume, and denial of new physical START until the recovery decision is recorded
 | `fsync`/durability failure | Fault-inject lease/store synchronization or I/O completion | No launch after pre-output failure; post-output uncertainty is visible and blocks return to service |
 | SQLite corruption | Corrupt/truncate a candidate copy, never the live store | Initialization, read-back, audit, or status fails closed; corruption is not auto-repaired |
 | START authorization audit failure | Fail only the `hardware.run.start_authorized` append after approval consumption | No run/idempotency row or worker; no `execute`/`safe_state`/`emergency_stop`; approval is consumed, the per-run lease is released, and lifetime ownership/inhibit remains fail-closed. Earlier admission adapter calls are expected |
-| Settled audit failure | Fail only `hardware.run.settled`, then separately fail its error-snapshot/inhibit writes | Live error/unsafe state, no clean terminal claim from the process, volatile inhibit, retained per-run lease, and refused close; a successful error rewrite stores status `error`, while total follow-up persistence failure can leave an older terminal row on disk |
+| Atomic settlement failure | Fail `finalize_hardware_run` before commit, then inject an ambiguous commit acknowledgement after a real commit | Before-commit failure leaves no terminal claim and produces live error/unsafe, inhibit, retained lease, and refused close. Lost acknowledgement succeeds only after exact read-back reconciliation; a mismatch follows the fail-closed path |
+| Unconfirmed safe state | Return a matching `HardwareStopReport` with `safe_state_confirmed=false` (and separately wrong identity / not inhibited) | Failed terminal with `unsafe=true`, durable inhibit, `hardware_cleanup_complete=false`, retained per-run lease, raw peer rejected, and controller close refused |
+| Safe-state journal failure | Return a confirmed report, then fail only the durable `hardware_safe_state` run-event write | Sanitized failed/unsafe terminal, durable inhibit, no false safe-state journal record, retained per-run lease, raw peer rejected, and controller close refused |
+| Durable inhibit write failure | Fail `latch_inhibit` while idle and while stopping an active run | Sticky process-local degraded state; idle close/reopen is refused; active run audit/snapshot/durable lifecycle/live SSE agree on failed/unsafe; per-run and controller-instance ownership remain held |
+| Settlement metadata delay | Block the post-release snapshot enrichment after terminal lifecycle is durable | Run remains not-done and controller-active; lifetime close and a second controller are rejected until metadata and terminal fan-out complete |
+| Ambiguous lease close | Let the real close release `flock`, then inject a userspace `OSError` before callback return and reuse the descriptor number | Previous run remains completed/not unsafe; durable snapshot has `cleanup_warning`; status is degraded; P2 alert is present; no close retry; a peer can enter only because durable terminal state already exists |
 | Application-row/replay tamper | Mutate each JSON/storage/cross-row binding on a disposable candidate | Runtime verify, offline verify, and backup all reject it; completed replay returns no forged or cross-bound response and starts no adapter |
 | Clock jump | Move the injected clock forward past readiness/approval expiry and backward before acquisition time | Stale, expired, future-dated, or untrusted time is rejected; no approval window is extended silently |
-| Crash/restart | Terminate at each durable transition around intent, idempotency, launch, event, final snapshot, settled audit, and inhibit | No hardware I/O resumes; valid active physical rows become indeterminate under canonical ownership and latch recovery state, while missing/malformed provenance invalidates the store before recovery |
+| Crash/restart | Terminate at each durable transition around intent, idempotency, launch, staged settlement, atomic finalization, cleanup enrichment, and inhibit | No hardware I/O resumes. Pre-finalization active physical rows become indeterminate and receive a failed supersession lifecycle under canonical ownership. Post-finalization rows keep their terminal claim, but missing cleanup enrichment adds a durable warning and latches restart-recovery. Both paths block new physical work; missing/malformed provenance invalidates the store before recovery |
 | Lease contention | Compete from threads and a second process, including an alternate lease path | Exactly one canonical owner; close refuses active/open/retained leases |
 
 Save the exact fault point, expected invariant, observed status/events/database
@@ -231,7 +311,8 @@ acceptance.
 
 Repository coverage is narrower than deployment acceptance: the current
 device-free campaign tests SQLite-full rollback, lease `fsync` failure before
-approval consumption or execute, START/settled audit persistence failure,
+approval consumption or execute, START/atomic-settlement persistence failure,
+ambiguous commit reconciliation, pre/post-finalization restart recovery,
 canonical application-row and completed-replay tamper, lease/restart/clock guards,
 and WAL verification without creating source sidecars. The exact deployment must
 still record its own restore drill and each fault drill under its filesystem,

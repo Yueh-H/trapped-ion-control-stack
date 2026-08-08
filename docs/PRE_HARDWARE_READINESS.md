@@ -23,7 +23,7 @@ physical control:
 | Concern | Current mechanism | Current limit |
 |---|---|---|
 | Simulation | Canonical `SoftwareSimulationAdapter`; legacy `sim` import/registry shim | Host-side synthetic data only |
-| Route policy | All 40 routes declare effect, idempotency, safety class, and role policy; request bodies are capped at 1 MiB; the built-in server accepts only numeric loopback in `127.0.0.0/8` or `::1` | Hostnames, including `localhost`, are rejected. Policy metadata and input bounds are not a network security perimeter; remote access requires a deployment-owned proxy |
+| Route policy | All 41 routes declare effect, idempotency, safety class, and role policy; request bodies are capped at 1 MiB; the built-in server accepts only numeric loopback in `127.0.0.0/8` or `::1` | Hostnames, including `localhost`, are rejected. Policy metadata, observability and input bounds are not a network security perimeter; remote access requires a deployment-owned proxy |
 | Physical admission | Dedicated `prepare` and `start` endpoints; ordinary `POST /runs` rejects physical adapters | Tested with an injected physical-shaped fake; no real adapter ships |
 | Readiness | Typed identity/revision/freshness plus exact immutable limits, calibration, and command-manifest documents and hashes bound to device/config/readiness/plan/start | Documents, assertions, and stop reports come from the adapter; they are not independent physical proof |
 | Operator authorization | Injected RBAC on physical-control routes, maintenance status, and conditional physical-run terminate; out-of-band plan-bound one-shot approval | There is no global AuthN/AuthZ, TLS, or rate limiting. Default authenticator denies protected control routes; bundled bearer/approval implementations are reference mechanisms |
@@ -94,11 +94,14 @@ must use this flow; it must not be submitted through ordinary `POST /api/v1/runs
    `synthetic`, and the exact effective-config SHA; physical rows also store the
    control request/plan hashes, while synthetic rows forbid them. The three base
    storage-provenance fields are deliberately omitted from the public run API.
-   After terminal snapshot persistence, `hardware.run.settled` must also persist
-   before the per-run lease is released. If that audit append fails, the live
-   handle becomes error/unsafe, an error snapshot is attempted, software inhibit
-   is latched, the lease is retained, and `close()` refuses. Snapshot and settled
-   audit are ordered separate writes, not an atomic transaction.
+   Completion first stores a non-terminal settlement marker and provisional
+   audit. The terminal lifecycle batch, `hardware.run.settled`, and terminal
+   snapshot then commit in one SQLite transaction, with digests binding the
+   immutable terminal evidence and events. The lease is released only after
+   exact verification. A failed or unreconciled commit makes the live handle
+   error/unsafe, latches software inhibit, retains the lease, and makes `close()`
+   refuse; a lost commit acknowledgement is accepted only after exact read-back
+   reconciliation.
 8. **Stop safely.** `POST /api/v1/hardware/software-inhibit` first persists a
    latch and then dispatches adapter stop requests. Durable success returns 200;
    persistence failure still installs a process-local volatile inhibit and
@@ -174,9 +177,8 @@ plant-network control appliance.
   caller must invoke `HardwareControlPlane.close()`; close rejects active runs and
   any open or retained per-run lease, retaining the canonical instance lock. An
   alternate `lease_path` therefore cannot bypass ownership after an unsafe
-  durable-inhibit, final-snapshot, or settled-audit failure. A normal release
-  requires the durable terminal state to be safe and the terminal settled audit
-  to have succeeded.
+  durable-inhibit or atomic-finalization failure. A normal release requires the
+  verified atomic terminal record to be safe.
 - A retained unsafe lease remains intentionally locked until process shutdown and
   controlled out-of-band recovery. A process crash releases OS locks but does not
   establish physical safe state, clear durable uncertainty, or replace an
@@ -185,8 +187,9 @@ plant-network control appliance.
   physical control is unsupported.
 - `HardwareControlPlane` and `RunManager` must share the exact same SQLite store;
   construction fails otherwise. This prevents plan/audit and run/event durability
-  from silently diverging, but does not make terminal snapshot and settled audit
-  one atomic transaction and does not create a distributed transaction or HA.
+  from silently diverging and permits local atomic terminal finalization. It does
+  not create a distributed transaction or HA, and cleanup enrichment after OS
+  lease close remains a separately verified warning-only update.
 - The local audit hash chain detects modification when explicitly verified by
   hardware or maintenance status and by the CLI. After canonical controller
   ownership, a failed verification latches recovery state and fails closed

@@ -201,7 +201,30 @@ class ApiClient:
     def run_events(self, run_id: str) -> list[dict[str, Any]]:
         """Read the durable event history for one run."""
 
-        return self.get(f"/runs/{self.encode_segment(run_id)}/events")
+        encoded_run_id = self.encode_segment(run_id)
+        after_sequence = 0
+        events: list[dict[str, Any]] = []
+        page_size = 1_000
+        while True:
+            page = self.get(
+                f"/runs/{encoded_run_id}/events"
+                f"?after_sequence={after_sequence}&limit={page_size}"
+            )
+            if not isinstance(page, list):
+                raise ApiError("backend returned a non-list durable event page")
+            expected = after_sequence + 1
+            for event in page:
+                if (
+                    not isinstance(event, dict)
+                    or type(event.get("sequence")) is not int
+                    or event["sequence"] != expected
+                ):
+                    raise ApiError("backend returned a non-contiguous durable event history")
+                events.append(event)
+                after_sequence = event["sequence"]
+                expected += 1
+            if len(page) < page_size:
+                return events
 
     def stream_run(
         self,

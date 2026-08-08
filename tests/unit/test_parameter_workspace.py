@@ -218,7 +218,9 @@ def test_make_server_without_workspace_path_stays_in_memory(monkeypatch, tmp_pat
         server.server_close()
 
 
-def test_serve_and_embedded_gui_server_share_operator_workspace_path(monkeypatch, tmp_path):
+def test_serve_and_embedded_gui_server_share_operator_workspace_path(
+    monkeypatch, tmp_path, capsys,
+):
     import tisl.gui.app as gui_app
     import tisl.service as service_package
     import tisl.service.app as service_app
@@ -243,6 +245,12 @@ def test_serve_and_embedded_gui_server_share_operator_workspace_path(monkeypatch
 
     monkeypatch.setattr(service_app, "make_server", fake_make_server)
     service_app.serve(port=0, source_commit="test")
+    startup_output = capsys.readouterr()
+    jsonl = [line for line in startup_output.out.splitlines() if line]
+    assert jsonl
+    assert all(json.loads(line)["schema_version"] == "tisl.observation/v1" for line in jsonl)
+    assert "tisl service on" in startup_output.err
+    assert "desktop" in startup_output.err
 
     class FakeApplication:
         def __init__(self, _argv):

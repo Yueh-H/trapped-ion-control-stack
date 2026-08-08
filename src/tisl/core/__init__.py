@@ -4,7 +4,14 @@
 它只認識 :mod:`tisl.core.ports` 定義的 port。
 """
 
-from .broker import DEFAULT_COMMIT_TIMEOUT_S, StreamBroker, Subscriber
+from .broker import (
+    BrokerCapacityReservation,
+    DEFAULT_COMMIT_TIMEOUT_S,
+    StreamBroker,
+    StreamCapacityError,
+    StreamCapacityLimits,
+    Subscriber,
+)
 from .device_database import (
     DEVICE_DATABASE_SCHEMA,
     DeviceDatabase,
@@ -30,6 +37,7 @@ __all__ = [
     "DEFAULT_COMMIT_TIMEOUT_S",
     "DEVICE_DATABASE_SCHEMA",
     "BoundDevice",
+    "BrokerCapacityReservation",
     "DeviceFactory",
     "DeviceDatabase",
     "DeviceDatabaseError",
@@ -55,6 +63,8 @@ __all__ = [
     "RunContext",
     "RunLifecycle",
     "StreamBroker",
+    "StreamCapacityError",
+    "StreamCapacityLimits",
     "Subscriber",
     "StageTrace",
     "build_bundle",

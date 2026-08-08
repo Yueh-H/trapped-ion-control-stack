@@ -116,7 +116,7 @@ def test_strict_local_only_server_closes_unexpected_bound_socket(monkeypatch) ->
         def server_close(self) -> None:
             type(self).closed = True
 
-    monkeypatch.setattr(app, "ThreadingHTTPServer", BoundOutsideLoopback)
+    monkeypatch.setattr(app, "_BoundedThreadingHTTPServer", BoundOutsideLoopback)
     with pytest.raises(ValueError, match="bound socket must use a numeric loopback"):
         make_server(
             RunManager(source_commit="pre-hardware-operations-contract"),

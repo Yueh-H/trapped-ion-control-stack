@@ -212,6 +212,8 @@ ROUTES: tuple[Route, ...] = (
           "This document: every route, generated from the same table the router uses."),
     _read(f"{API_PREFIX}/health", "health",
           "Process liveness plus stream-broker counters; not hardware readiness."),
+    _read(f"{API_PREFIX}/observability", "observability",
+          "Bounded structured metrics, alert policy, trace events, and capacity status."),
     _read(PARAMETER_WORKSPACE_PATH, "parameter_workspace",
           "Read the active versioned parameter and selection snapshot."),
     _configure("PUT", PARAMETER_WORKSPACE_PATH, "replace_parameter_workspace",
@@ -279,7 +281,10 @@ ROUTES: tuple[Route, ...] = (
                request_fields=("candidate_id",), safety_class="disabled"),
 
     # --- 執行 ----------------------------------------------------------------
-    _read(f"{API_PREFIX}/runs", "list_runs", "Current and recovered durable runs."),
+    _read(f"{API_PREFIX}/runs", "list_runs",
+          "Current and recovered durable runs. Query offset=int64>=0 and "
+          "limit=1..10000; X-Has-More/X-Next-Offset describe the bare-list page. "
+          "Legacy unpaged requests fail explicitly if history exceeds 1000 runs."),
     _synthetic(f"{API_PREFIX}/runs", "submit_run",
                "Submit a non-physical run; approval-gated adapters are rejected.",
                request_fields=("adapter", "axes", "shots", "seed", "analysis", "label",
@@ -287,7 +292,9 @@ ROUTES: tuple[Route, ...] = (
     _read(f"{API_PREFIX}/runs/{{run_id}}", "get_run",
           "One run: state, fit, and the full evidence bundle once it settles."),
     _read(f"{API_PREFIX}/runs/{{run_id}}/events", "run_events",
-          "Durably recorded lifecycle, control and point events for one run."),
+          "Durable lifecycle/control/point events. Query after_sequence=int64>=0 "
+          "and limit=1..10000; X-Has-More/X-Next-Sequence describe the bare-list page. "
+          "Legacy unpaged requests fail explicitly if history exceeds 1000 events."),
     _run_control(f"{API_PREFIX}/runs/{{run_id}}/terminate", "terminate_run",
                  "Request graceful stop at the next point boundary; physical runs require "
                  "a physical_operator and this is not an E-stop."),

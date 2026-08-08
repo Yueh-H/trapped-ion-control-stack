@@ -7,7 +7,7 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PyQt6.QtTest import QTest
+from PyQt6.QtTest import QSignalSpy, QTest
 from PyQt6.QtWidgets import QApplication, QDoubleSpinBox
 
 from tisl.gui.fullstack_tab import FullstackTab
@@ -437,6 +437,7 @@ def test_structured_profile_inputs_emit_one_hashable_session_override(tab: Fulls
     tab._load_profile_inputs()
     requests: list[tuple[dict, str, int]] = []
     synchronized: list[tuple[str, object]] = []
+    compile_spy = QSignalSpy(tab.compile_requested)
     tab.compile_requested.connect(
         lambda body, fingerprint, request_id: requests.append((body, fingerprint, request_id))
     )
@@ -447,7 +448,7 @@ def test_structured_profile_inputs_emit_one_hashable_session_override(tab: Fulls
 
     cool_us = tab.profile_parameter_widgets[("globals", "cool_us")]
     cool_us.setValue(250.0)
-    QTest.qWait(450)
+    assert compile_spy.wait(2_000), "auto-compile signal did not arrive before timeout"
 
     assert len(requests) == 1
     assert requests[0][0]["profile"]["globals"]["cool_us"] == 250.0

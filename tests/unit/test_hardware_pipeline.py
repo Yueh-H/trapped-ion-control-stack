@@ -509,6 +509,14 @@ def test_synthetic_approval_lane_consumes_token_without_requiring_hardware_proto
 
         def execute(self, cfg, run_id, sink) -> None:
             self.execute_calls += 1
+            sink(LivePoint(
+                run_id=run_id,
+                index=0,
+                x=0.0,
+                y=0.5,
+                shots=cfg.shots,
+                counts=(cfg.shots // 2, cfg.shots - cfg.shots // 2),
+            ))
 
     adapter = ApprovedSynthetic()
     token = approved()

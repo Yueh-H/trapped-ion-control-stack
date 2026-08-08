@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from tisl.contracts import RunConfig, ScanAxis, TerminalState
-from tisl.service import RunManager
+from tisl.contracts import RunConfig, RunId, ScanAxis, TerminalState
+from tisl.core import StreamCapacityError, StreamCapacityLimits
+from tisl.service import RunCapacityError, RunManager, RunRetentionPolicy
 from tisl.service.persistence import (
     ControlStoreConflict,
     ControlStoreError,
@@ -41,6 +43,76 @@ def _config(
 
 def _store(path: Path) -> SqliteControlStore:
     return SqliteControlStore(path, now=lambda: 1_000.0)
+
+
+def test_broker_capacity_failure_precedes_durable_intent_and_releases_admission(
+    tmp_path,
+) -> None:
+    store = _store(tmp_path / "broker-capacity.sqlite3")
+    manager = RunManager(
+        source_commit="0" * 40,
+        store=store,
+        retention=RunRetentionPolicy(max_run_handles=2, max_active_runs=1),
+        stream_capacity=StreamCapacityLimits(max_run_views=1),
+    )
+    manager.broker.begin(RunId("20260808-120000-external-abcd"))
+
+    with pytest.raises(StreamCapacityError, match="capacity"):
+        manager.submit(_config("broker-rejected"), now="20260808-120001")
+
+    assert store.load_run_rows() == []
+    status = manager.capacity_status()["run_manager"]
+    assert status["active_runs"] == 0
+    assert status["pending_admissions"] == 0
+    assert status["pending_work"] == {
+        "points": 0,
+        "total_shots": 0,
+        "dense_result_cells": 0,
+        "photon_histogram_cells": 0,
+    }
+
+
+def test_ambiguous_intent_commit_is_reconciled_before_worker_start(
+    tmp_path, monkeypatch,
+) -> None:
+    store = _store(tmp_path / "ambiguous-intent.sqlite3")
+    manager = RunManager(source_commit="0" * 40, store=store)
+    original = store.record_run_intent
+
+    def committed_then_raised(**kwargs) -> None:
+        original(**kwargs)
+        raise RuntimeError("injected acknowledgement loss")
+
+    monkeypatch.setattr(store, "record_run_intent", committed_then_raised)
+    handle = manager.submit(
+        _config("intent-reconciled", points=3),
+        now="20260808-120002",
+        blocking=True,
+    )
+
+    assert handle.result is not None
+    row = store.load_run_row(str(handle.run_id))
+    assert row is not None and row["status"] == "completed"
+    assert manager.capacity_status()["run_manager"]["pending_admissions"] == 0
+
+
+def test_rejected_durable_intent_rolls_back_empty_broker_view(
+    tmp_path, monkeypatch,
+) -> None:
+    store = _store(tmp_path / "rejected-intent.sqlite3")
+    manager = RunManager(source_commit="0" * 40, store=store)
+
+    def reject_intent(**_kwargs) -> None:
+        raise ControlStoreError("injected intent rejection")
+
+    monkeypatch.setattr(store, "record_run_intent", reject_intent)
+    with pytest.raises(ControlStoreError, match="intent rejection"):
+        manager.submit(_config("intent-rejected"), now="20260808-120003")
+
+    assert store.load_run_rows() == []
+    assert manager.broker.stats()["runs"] == 0
+    assert manager.broker.stats()["pending_run_views"] == 0
+    assert manager.capacity_status()["run_manager"]["pending_admissions"] == 0
 
 
 class _FailingEventStore:
@@ -225,7 +297,11 @@ def test_event_store_failure_before_output_is_observable_and_fail_closed(tmp_pat
     assert handle.error is not None
     assert "injected event-store failure" in handle.error
     assert manager.broker.view(handle.run_id).points == []
-    assert backing.run_events(str(handle.run_id)) == []
+    durable_events = backing.run_events(str(handle.run_id))
+    assert len(durable_events) == 1
+    assert durable_events[0]["event_type"] == "lifecycle"
+    assert durable_events[0]["payload"]["phase"] == "finalized"
+    assert durable_events[0]["payload"]["outcome"] == "failed"
     row = backing.load_run_rows()[0]
     assert row["status"] == "error"
     assert row["snapshot"]["done"] is True
@@ -295,3 +371,182 @@ def test_parallel_sim_runs_keep_complete_broker_and_durable_point_sets(tmp_path)
         ]
         assert [point.index for point in broker_points] == list(range(points))
         assert [event["payload"]["index"] for event in durable_points] == list(range(points))
+
+
+def test_terminal_and_retention_wait_for_completion_callback() -> None:
+    entered = threading.Event()
+    release = threading.Event()
+
+    def completion(_handle) -> None:
+        entered.set()
+        release.wait(timeout=5)
+
+    manager = RunManager(
+        source_commit="0" * 40,
+        retention=RunRetentionPolicy(max_run_handles=1, max_active_runs=1),
+    )
+    handle = manager.submit(
+        _config("callback-order", points=2),
+        now="20260808-120600",
+        on_complete=completion,
+    )
+    assert entered.wait(timeout=2)
+    view = manager.broker.view(handle.run_id)
+    assert view is not None and view.committed is False
+    subscriber = manager.broker.subscribe(handle.run_id)
+    assert all(event["type"] != "terminal" for event in subscriber.drain())
+    with pytest.raises(RunCapacityError):
+        manager.submit(_config("too-early"), now="20260808-120601")
+
+    release.set()
+    assert handle.thread is not None
+    handle.thread.join(timeout=3)
+    assert any(event["type"] == "terminal" for event in subscriber.drain())
+    assert handle.to_dict()["done"] is True
+
+
+def test_callback_failure_has_one_contiguous_failed_terminal_history(tmp_path) -> None:
+    store = _store(tmp_path / "callback-failure.sqlite3")
+    manager = RunManager(source_commit="0" * 40, store=store)
+
+    def fail_completion(_handle) -> None:
+        raise RuntimeError("injected completion failure")
+
+    handle = manager.submit(
+        _config("callback-failure", points=2),
+        now="20260808-120602",
+        blocking=True,
+        on_complete=fail_completion,
+    )
+    lifecycle = [
+        event["payload"] for event in store.run_events(str(handle.run_id))
+        if event["event_type"] == "lifecycle"
+    ]
+    assert [event["state_rev"] for event in lifecycle] == list(
+        range(1, len(lifecycle) + 1)
+    )
+    assert lifecycle[-1]["phase"] == "finalized"
+    assert lifecycle[-1]["outcome"] == "failed"
+    assert not any(
+        event["phase"] == "finalized" and event["outcome"] == "completed"
+        for event in lifecycle
+    )
+
+
+def test_durable_run_listing_is_not_truncated_by_in_memory_retention(tmp_path) -> None:
+    store = _store(tmp_path / "listing.sqlite3")
+    manager = RunManager(
+        source_commit="0" * 40,
+        store=store,
+        retention=RunRetentionPolicy(max_run_handles=2, max_active_runs=1),
+    )
+    handles = [
+        manager.submit(
+            _config(f"history-{index}", points=1),
+            now=f"20260808-12070{index}",
+            blocking=True,
+        )
+        for index in range(3)
+    ]
+    assert manager.capacity_status()["run_manager"]["retained_handles"] == 2
+    listed = manager.list_runs()
+    assert [row["run_id"] for row in listed] == [str(handle.run_id) for handle in handles]
+    assert manager.get(str(handles[0].run_id)) is not None
+
+
+def test_run_listing_offset_order_is_immutable_while_a_run_settles(tmp_path) -> None:
+    store = _store(tmp_path / "stable-pages.sqlite3")
+    manager = RunManager(source_commit="0" * 40, store=store)
+    callback_entered = threading.Event()
+    callback_release = threading.Event()
+
+    def hold_completion(_handle) -> None:
+        callback_entered.set()
+        callback_release.wait(timeout=5)
+
+    active = manager.submit(
+        _config("page-a", points=1),
+        now="20260808-130000",
+        on_complete=hold_completion,
+    )
+    assert callback_entered.wait(timeout=2)
+    others = [
+        manager.submit(
+            _config(f"page-{label}", points=1),
+            now=f"20260808-13000{index}",
+            blocking=True,
+        )
+        for index, label in enumerate(("b", "c", "d"), start=1)
+    ]
+    first_page = manager.list_runs(limit=2, offset=0)
+    callback_release.set()
+    assert active.thread is not None
+    active.thread.join(timeout=3)
+    second_page = manager.list_runs(limit=2, offset=2)
+    listed_ids = [row["run_id"] for row in first_page + second_page]
+    assert listed_ids == [str(active.run_id), *(str(handle.run_id) for handle in others)]
+    assert len(set(listed_ids)) == 4
+
+
+def test_thread_start_failure_runs_callbacks_before_durable_terminal(
+    tmp_path, monkeypatch,
+) -> None:
+    store = _store(tmp_path / "startup-order.sqlite3")
+    manager = RunManager(source_commit="0" * 40, store=store)
+    observed: dict[str, Any] = {}
+
+    def fail_start(_thread) -> None:
+        raise RuntimeError("injected thread.start failure")
+
+    def completion(handle) -> None:
+        row = store.load_run_row(str(handle.run_id))
+        assert row is not None
+        observed["status_during_callback"] = row["status"]
+        observed["events_during_callback"] = store.run_events(str(handle.run_id))
+        observed["durable_flag_during_callback"] = handle.to_dict()["durable_finalized"]
+        raise RuntimeError("injected callback failure")
+
+    monkeypatch.setattr(threading.Thread, "start", fail_start)
+    with pytest.raises(RuntimeError, match="thread.start failure"):
+        manager.submit(
+            _config("startup-order", points=1),
+            now="20260808-130010",
+            on_complete=completion,
+        )
+    assert observed == {
+        "status_during_callback": "active",
+        "events_during_callback": [],
+        "durable_flag_during_callback": False,
+    }
+    final = store.load_run_rows()[0]
+    assert final["status"] == "error"
+    assert "completion callback failed" in final["snapshot"]["error"]
+
+
+def test_thread_start_base_exception_still_terminalizes_and_releases_capacity(
+    tmp_path, monkeypatch,
+) -> None:
+    store = _store(tmp_path / "startup-base-exception.sqlite3")
+    manager = RunManager(
+        source_commit="0" * 40,
+        store=store,
+        retention=RunRetentionPolicy(max_run_handles=1, max_active_runs=1),
+    )
+
+    def interrupt_start(_thread) -> None:
+        raise KeyboardInterrupt("injected startup interrupt")
+
+    monkeypatch.setattr(threading.Thread, "start", interrupt_start)
+    with pytest.raises(KeyboardInterrupt, match="startup interrupt"):
+        manager.submit(
+            _config("startup-interrupt", points=1),
+            now="20260808-130011",
+        )
+
+    row = store.load_run_rows()[0]
+    assert row["status"] == "error"
+    assert row["snapshot"]["done"] is True
+    assert "KeyboardInterrupt" in row["snapshot"]["error"]
+    status = manager.capacity_status()["run_manager"]
+    assert status["active_runs"] == 0
+    assert status["pending_admissions"] == 0
