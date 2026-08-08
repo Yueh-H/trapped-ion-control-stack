@@ -15,30 +15,72 @@ profile 在 :mod:`tisl.compiler.profile_store`、執行在 core。
 
 from __future__ import annotations
 
+import ipaddress
 import json
+import socket
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
-from .. import registry
+from .. import __version__, registry
 from ..contracts import (
     PARAMETER_WORKSPACE_REFERENCE_FIELD,
     DeviceTransport,
     RunConfig,
+    RunId,
     ScanAxis,
 )
 from ..contracts.workspace_keys import WorkspaceSelection, WorkspaceValue
-from .api import API_PREFIX, ROUTE_COUNT, allowed_methods, descriptor, match
+from .api import (
+    API_PREFIX,
+    MAX_REQUEST_BODY_BYTES,
+    ROUTE_COUNT,
+    allowed_methods,
+    descriptor,
+    match,
+)
 from .devices import REFERENCE_NOTICE, make_reference_registry
+from .persistence import ControlStoreConflict
 from .runs import RunManager
+from .security import AuthorizationError
 
 if TYPE_CHECKING:
     from ..core import DeviceRegistry, ParameterWorkspaceStore
+    from .hardware import HardwareControlPlane
 
 #: SSE 連線的上限。沒有上限的串流是一個無界成長的資源。
 SSE_MAX_SECONDS = 300.0
+
+
+class _ThreadingHTTPServerV6(ThreadingHTTPServer):
+    """IPv6 counterpart used only for an explicit IPv6 loopback literal."""
+
+    address_family = socket.AF_INET6
+
+
+def _is_numeric_loopback_address(host: str) -> bool:
+    """Whether *host* is a numeric address inside the local trust boundary."""
+
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return address.is_loopback or (
+        isinstance(address, ipaddress.IPv6Address)
+        and address.ipv4_mapped is not None
+        and address.ipv4_mapped.is_loopback
+    )
+
+
+def _is_loopback_server_address(server_address: object) -> bool:
+    """Verify the address the socket actually bound, not just its input."""
+
+    if not isinstance(server_address, tuple) or not server_address:
+        return False
+    host = server_address[0]
+    return isinstance(host, str) and _is_numeric_loopback_address(host)
 
 
 def _reject_json_constant(value: str) -> None:
@@ -68,10 +110,12 @@ def _config_from_payload(payload: dict[str, Any]) -> RunConfig:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "tisl/0.3"
+    server_version = f"tisl/{__version__}"
     manager: RunManager
     devices: DeviceRegistry
     parameter_workspace: ParameterWorkspaceStore
+    hardware_control: HardwareControlPlane | None = None
+    request_principal: Any = None
     now_fn = staticmethod(lambda: time.strftime("%Y%m%d-%H%M%S"))
 
     def log_message(self, fmt: str, *args: Any) -> None:  # 靜音；測試不需要 stderr 噪音
@@ -92,7 +136,30 @@ class Handler(BaseHTTPRequestHandler):
         self._dispatch_json("PATCH")
 
     def _dispatch_json(self, method: str) -> None:
-        length = int(self.headers.get("Content-Length") or 0)
+        if self.headers.get("Transfer-Encoding") is not None:
+            self.close_connection = True
+            self._json(400, {"error": "transfer-encoded request bodies are not supported"})
+            return
+        raw_length = self.headers.get("Content-Length")
+        try:
+            length = int(raw_length or 0)
+        except (TypeError, ValueError):
+            self.close_connection = True
+            self._json(400, {"error": "Content-Length must be a non-negative integer"})
+            return
+        if length < 0:
+            self.close_connection = True
+            self._json(400, {"error": "Content-Length must be a non-negative integer"})
+            return
+        if length > MAX_REQUEST_BODY_BYTES:
+            # Do not read an attacker-controlled oversized body into memory.  The
+            # connection must close because unread bytes cannot become a next request.
+            self.close_connection = True
+            self._json(413, {
+                "error": "request body exceeds the service limit",
+                "max_bytes": MAX_REQUEST_BODY_BYTES,
+            })
+            return
         raw = self.rfile.read(length) if length else b"{}"
         try:
             payload = json.loads(
@@ -129,6 +196,15 @@ class Handler(BaseHTTPRequestHandler):
 
         route, params = found
         try:
+            self.request_principal = None
+            if route.role_policy == "required":
+                assert route.required_role is not None
+                self.request_principal = self._authenticate_role(route.required_role)
+            elif route.role_policy == "required_for_hardware_run":
+                handle = self.manager.get(params["run_id"])
+                if handle is not None and handle.hardware:
+                    assert route.required_role is not None
+                    self.request_principal = self._authenticate_role(route.required_role)
             getattr(self, f"_h_{route.handler}")(params, payload or {})
         except _ClientError as exc:
             self._json(exc.status, {"error": str(exc)})
@@ -136,6 +212,19 @@ class Handler(BaseHTTPRequestHandler):
             return
         except Exception as exc:  # noqa: BLE001 —— 未預期例外也必須是 JSON，不是 HTML traceback
             self._json(500, {"error": f"{type(exc).__name__}: {exc}"})
+
+    def _authenticate_role(self, required_role: str):
+        if self.hardware_control is None:
+            raise _ClientError(
+                "authenticated control services are disabled on this server", 503,
+            )
+        try:
+            return self.hardware_control.authenticate_role(
+                self.headers.get("Authorization"), required_role,
+            )
+        except AuthorizationError as exc:
+            status = 401 if "authentication is required" in str(exc) else 403
+            raise _ClientError(str(exc), status) from exc
 
     # ------------------------------------------------------------------ handlers
 
@@ -284,6 +373,32 @@ class Handler(BaseHTTPRequestHandler):
                     409,
                 )
 
+    def _bind_run_workspace(self, payload: dict[str, Any]) -> None:
+        """Bind both synthetic and physical preparation to the same active inputs."""
+
+        workspace = self._validate_parameter_workspace_reference(payload)
+        for workspace_key, payload_field in (
+            (WorkspaceValue.SCAN_ADAPTER, "adapter"),
+            (WorkspaceValue.SCAN_ANALYSIS, "analysis"),
+            (WorkspaceValue.SCAN_SHOTS, "shots"),
+            (WorkspaceValue.SCAN_SEED, "seed"),
+            (WorkspaceValue.SCAN_AXES, "axes"),
+            (WorkspaceValue.SCAN_QUBITS, "qubits"),
+        ):
+            self._bind_workspace_value(
+                workspace,
+                payload,
+                workspace_key=workspace_key,
+                payload_field=payload_field,
+            )
+        self._bind_workspace_selection(
+            workspace,
+            payload,
+            workspace_key=WorkspaceSelection.EXPERIMENT_PROFILE,
+            payload_field="profile_id",
+        )
+        self._bind_workspace_run_extras(workspace, payload)
+
     def _update_parameter_workspace(self, payload, *, partial: bool) -> None:
         from ..contracts import ParameterWorkspaceContractError, ParameterWorkspaceUpdate
         from ..core import ParameterWorkspaceConflict
@@ -306,7 +421,14 @@ class Handler(BaseHTTPRequestHandler):
     def _h_lanes(self, _params, _payload) -> None:
         self._json(200, [
             {"backend_id": bid, "max_claim_level": d.capability.max_claim_level.value,
-             "synthetic": d.capability.synthetic, "summary": d.summary,
+             "synthetic": d.capability.synthetic,
+             "requires_human_approval": d.capability.requires_human_approval,
+             "submission_path": (
+                 f"{API_PREFIX}/runs" if d.capability.synthetic
+                 and not d.capability.requires_human_approval
+                 else f"{API_PREFIX}/hardware/runs/prepare"
+             ),
+             "summary": d.summary,
              "extra_limits": list(d.capability.extra_limits)}
             for bid, d in sorted(registry.all_descriptors().items())
         ])
@@ -694,29 +816,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def _h_submit_run(self, _params, payload) -> None:
         try:
-            workspace = self._validate_parameter_workspace_reference(payload)
-            for workspace_key, payload_field in (
-                (WorkspaceValue.SCAN_ADAPTER, "adapter"),
-                (WorkspaceValue.SCAN_ANALYSIS, "analysis"),
-                (WorkspaceValue.SCAN_SHOTS, "shots"),
-                (WorkspaceValue.SCAN_SEED, "seed"),
-                (WorkspaceValue.SCAN_AXES, "axes"),
-                (WorkspaceValue.SCAN_QUBITS, "qubits"),
-            ):
-                self._bind_workspace_value(
-                    workspace,
-                    payload,
-                    workspace_key=workspace_key,
-                    payload_field=payload_field,
-                )
-            self._bind_workspace_selection(
-                workspace,
-                payload,
-                workspace_key=WorkspaceSelection.EXPERIMENT_PROFILE,
-                payload_field="profile_id",
-            )
-            self._bind_workspace_run_extras(workspace, payload)
+            self._bind_run_workspace(payload)
             cfg = _config_from_payload(payload)
+            adapter = self.manager.resolve_adapter(cfg.adapter)
+            if (
+                not adapter.capability.synthetic
+                or adapter.capability.requires_human_approval
+            ):
+                raise _ClientError(
+                    "approval-gated or non-synthetic adapters cannot use POST /runs; "
+                    "use /hardware/runs/prepare then /hardware/runs/start",
+                    409,
+                )
             handle = self.manager.submit(cfg, now=self.now_fn())
         except _ClientError:
             raise
@@ -730,14 +841,106 @@ class Handler(BaseHTTPRequestHandler):
             raise _ClientError("unknown run", 404)
         self._json(200, handle.to_dict())
 
+    def _h_run_events(self, params, _payload) -> None:
+        try:
+            events = self.manager.durable_events(params["run_id"])
+        except RuntimeError as exc:
+            raise _ClientError(str(exc), 503) from exc
+        if events is None:
+            raise _ClientError("unknown run", 404)
+        self._json(200, events)
+
     def _h_terminate_run(self, params, _payload) -> None:
+        if self.manager.get(params["run_id"]) is None:
+            raise _ClientError("unknown run", 404)
         ok = self.manager.cancel(params["run_id"])
         if not ok:
-            raise _ClientError("unknown run", 404)
+            raise _ClientError("run is already settled and cannot be cancelled", 409)
         self._json(200, {"cancelled": True, "run_id": params["run_id"]})
 
+    def _h_maintenance_control_store_status(self, _params, _payload) -> None:
+        assert self.hardware_control is not None and self.request_principal is not None
+        try:
+            from .control_store_ops import verify_control_store
+
+            report = verify_control_store(self.hardware_control.store.path)
+            response = report.to_public_dict()
+        except Exception as exc:  # noqa: BLE001 - never expose store inspection details
+            raise _ClientError("control store inspection is unavailable", 503) from exc
+        self._json(200, response)
+
+    def _h_hardware_status(self, _params, _payload) -> None:
+        assert self.hardware_control is not None and self.request_principal is not None
+        self._json(200, self.hardware_control.status())
+
+    def _h_prepare_hardware_run(self, _params, payload) -> None:
+        assert self.hardware_control is not None and self.request_principal is not None
+        try:
+            self._bind_run_workspace(payload)
+            plan = self.hardware_control.prepare(
+                _config_from_payload(payload), principal=self.request_principal,
+            )
+        except _ClientError:
+            raise
+        except Exception as exc:  # contract/admission error is a rejected request
+            raise _ClientError(str(exc), 409) from exc
+        self._json(200, plan)
+
+    def _h_start_hardware_run(self, _params, payload) -> None:
+        assert self.hardware_control is not None and self.request_principal is not None
+        for field in ("plan_sha256", "approval_id", "idempotency_key"):
+            value = payload.get(field)
+            if type(value) is not str or not value.strip():
+                raise _ClientError(f"field {field!r} is required")
+        try:
+            response = self.hardware_control.start(
+                plan_sha256=payload["plan_sha256"],
+                approval_id=payload["approval_id"],
+                idempotency_key=payload["idempotency_key"],
+                principal=self.request_principal,
+                now=self.now_fn(),
+            )
+        except ControlStoreConflict as exc:
+            raise _ClientError(str(exc), 409) from exc
+        except Exception as exc:
+            raise _ClientError(str(exc), 409) from exc
+        self._json(202, response)
+
+    def _h_software_inhibit(self, _params, payload) -> None:
+        assert self.hardware_control is not None and self.request_principal is not None
+        reason = payload.get("reason")
+        if type(reason) is not str or not reason.strip():
+            raise _ClientError("field 'reason' is required")
+        try:
+            response = self.hardware_control.software_inhibit(
+                principal=self.request_principal, reason=reason,
+            )
+        except Exception as exc:
+            raise _ClientError(str(exc), 409) from exc
+        if response.get("durable_latched") is not True:
+            self._json(503, {
+                **response,
+                "error": (
+                    "software stop was dispatched, but the inhibit was not "
+                    "durably persisted"
+                ),
+            })
+            return
+        self._json(200, response)
+
     def _h_stream_run(self, params, _payload) -> None:
-        self._sse(params["run_id"])
+        try:
+            target = RunId(params["run_id"])
+        except ValueError as exc:
+            raise _ClientError(str(exc), 400) from exc
+        if self.manager.get(str(target)) is None:
+            raise _ClientError("unknown run", 404)
+        if self.manager.broker.view(target) is None:
+            raise _ClientError(
+                "live stream is unavailable for this recovered run; use the durable events endpoint",
+                409,
+            )
+        self._sse(target)
 
     def _h_stream_follow(self, _params, _payload) -> None:
         self._sse(None)
@@ -754,18 +957,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _sse(self, run_id: str | None) -> None:
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-        self.send_header("Cache-Control", "no-cache")
-        self.send_header("Connection", "close")
-        self.end_headers()
-        from ..contracts import RunId
-
-        target = RunId(run_id) if run_id else None
+    def _sse(self, target: RunId | None) -> None:
+        # Resolve/validate every run-specific input before committing the 200
+        # response.  Once SSE headers are sent, a later JSON error would corrupt
+        # the HTTP stream and leave the client waiting on a phantom run.
         sub = self.manager.broker.subscribe(target)
-        deadline = time.monotonic() + SSE_MAX_SECONDS
         try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            deadline = time.monotonic() + SSE_MAX_SECONDS
             while time.monotonic() < deadline:
                 self.manager.tick()
                 events = sub.drain()
@@ -805,10 +1008,16 @@ def make_server(
     devices: DeviceRegistry | None = None,
     parameter_workspace: ParameterWorkspaceStore | None = None,
     parameter_workspace_path: str | Path | None = None,
+    hardware_control: "HardwareControlPlane | None" = None,
 ) -> ThreadingHTTPServer:
     from ..core import ParameterWorkspaceStore
     from .parameter_workspace import persistent_parameter_workspace_store
 
+    if manager.control_recovery_pending:
+        raise ValueError(
+            "cannot expose a RunManager with deferred recovery before "
+            "HardwareControlPlane acquires controller-instance ownership"
+        )
     if parameter_workspace is not None and parameter_workspace_path is not None:
         raise ValueError(
             "pass parameter_workspace or parameter_workspace_path, not both"
@@ -818,6 +1027,17 @@ def make_server(
         if parameter_workspace_path is not None
         else ParameterWorkspaceStore()
     )
+    if hardware_control is not None and hardware_control.manager is not manager:
+        raise ValueError("hardware_control must coordinate the same RunManager")
+    # The built-in stdlib service is never a network security perimeter.  Keep
+    # every composition on loopback; a deployment-owned local reverse proxy is
+    # responsible for remote TLS, authentication, authorization, and limits.
+    if not _is_numeric_loopback_address(host):
+        raise ValueError(
+            "the built-in TISL service is loopback-only and must bind to a numeric "
+            "loopback address (IPv4 or IPv6); hostnames are not accepted; "
+            "a deployment proxy owns remote TLS and authentication"
+        )
     handler = type(
         "BoundHandler",
         (Handler,),
@@ -825,27 +1045,58 @@ def make_server(
             "manager": manager,
             "devices": devices if devices is not None else make_reference_registry(),
             "parameter_workspace": workspace,
+            "hardware_control": hardware_control,
         },
     )
-    return ThreadingHTTPServer((host, port), handler)
+    address = ipaddress.ip_address(host)
+    server_type = _ThreadingHTTPServerV6 if address.version == 6 else ThreadingHTTPServer
+    server = server_type((host, port), handler)
+    if not _is_loopback_server_address(server.server_address):
+        server.server_close()
+        raise ValueError(
+            "the built-in TISL service is loopback-only and the bound socket must "
+            "use a numeric loopback address"
+        )
+    return server
 
 
 def serve(*, host: str = "127.0.0.1", port: int = 8420, source_commit: str = "unknown") -> None:
     from .parameter_workspace import default_parameter_workspace_path
+    from .hardware import HardwareControlPlane, default_control_store_path, default_lease_path
+    from .persistence import SqliteControlStore
+    from .security import DisabledAuthenticator, InMemoryOneShotApprovalProvider
 
-    manager = RunManager(source_commit=source_commit)
-    server = make_server(
-        manager,
-        host=host,
-        port=port,
-        parameter_workspace_path=default_parameter_workspace_path(),
+    control_path = default_control_store_path()
+    control_store = SqliteControlStore(control_path)
+    manager = RunManager(
+        source_commit=source_commit,
+        store=control_store,
+        recover_incomplete=False,
     )
-    print(f"tisl service on http://{host}:{port}")
-    print(f"  API       : http://{host}:{port}{API_PREFIX}   ({ROUTE_COUNT} routes)")
-    print("  desktop   : tisl gui --api-url " f"http://{host}:{port}")
+    hardware_control = HardwareControlPlane(
+        manager,
+        store=control_store,
+        authenticator=DisabledAuthenticator(),
+        approvals=InMemoryOneShotApprovalProvider(),
+        lease_path=default_lease_path(control_path),
+    )
     try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
+        server = make_server(
+            manager,
+            host=host,
+            port=port,
+            parameter_workspace_path=default_parameter_workspace_path(),
+            hardware_control=hardware_control,
+        )
+        print(f"tisl service on http://{host}:{port}")
+        print(f"  API       : http://{host}:{port}{API_PREFIX}   ({ROUTE_COUNT} routes)")
+        print("  desktop   : tisl gui --api-url " f"http://{host}:{port}")
+        print("  physical  : disabled (inject authenticated operator + approval provider)")
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            server.server_close()
     finally:
-        server.server_close()
+        hardware_control.close()

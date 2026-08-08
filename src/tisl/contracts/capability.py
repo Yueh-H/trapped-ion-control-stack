@@ -13,8 +13,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 from .claims import ClaimLevel
+from .evidence import sha256_of
 
 SCHEMA = "tisl.device-capabilities/v1"
 
@@ -57,6 +59,58 @@ class DeviceCapabilities:
     supported_pairs: frozenset[tuple[int, int]] = frozenset()
     features: frozenset[str] = frozenset()
     notes: str = ""
+
+    def __post_init__(self) -> None:
+        if type(self.device_id) is not str or not self.device_id.strip():
+            raise AdmissionError("device_id must be a non-empty string")
+        if type(self.notes) is not str:
+            raise AdmissionError("device capability notes must be a string")
+        for name in ("addressable_qubits", "measurable_qubits"):
+            qubits = getattr(self, name)
+            if type(qubits) is not frozenset:
+                raise AdmissionError(f"{name} must be a frozenset")
+            if any(type(qubit) is not int or qubit < 0 for qubit in qubits):
+                raise AdmissionError(
+                    f"{name} must contain only non-negative integer qubits"
+                )
+        if not self.measurable_qubits.issubset(self.addressable_qubits):
+            raise AdmissionError("measurable_qubits must be a subset of addressable_qubits")
+        if type(self.supported_pairs) is not frozenset:
+            raise AdmissionError("supported_pairs must be a frozenset")
+        for pair in self.supported_pairs:
+            if (
+                type(pair) is not tuple
+                or len(pair) != 2
+                or any(type(qubit) is not int or qubit < 0 for qubit in pair)
+                or pair[0] >= pair[1]
+            ):
+                raise AdmissionError(
+                    "supported_pairs must contain canonical (lower, higher) "
+                    "non-negative integer tuples"
+                )
+            if not set(pair).issubset(self.addressable_qubits):
+                raise AdmissionError(
+                    "supported_pairs qubits must be a subset of addressable_qubits"
+                )
+        if type(self.features) is not frozenset:
+            raise AdmissionError("features must be a frozenset")
+        if any(type(feature) is not str or not feature.strip() for feature in self.features):
+            raise AdmissionError("features must contain only non-empty strings")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "device_id": self.device_id,
+            "addressable_qubits": sorted(self.addressable_qubits),
+            "measurable_qubits": sorted(self.measurable_qubits),
+            "supported_pairs": [list(pair) for pair in sorted(self.supported_pairs)],
+            "features": sorted(self.features),
+            "notes": self.notes,
+        }
+
+    def sha256(self) -> str:
+        """Stable identity for the server-owned admission document."""
+
+        return sha256_of(self.to_dict())
 
     def admit(self, *, qubits: tuple[int, ...], pairs: tuple[tuple[int, int], ...] = (),
               features: tuple[str, ...] = ()) -> None:

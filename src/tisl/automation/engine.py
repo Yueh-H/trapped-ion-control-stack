@@ -119,7 +119,17 @@ def compile_profile(
     *,
     allow_physical: bool = False,
 ) -> AutomationPlan:
-    """Resolve bindings and validate every call before any driver is constructed."""
+    """Resolve bindings without constructing a driver or authorizing output.
+
+    ``allow_physical`` is retained only to reject the former boolean bypass.
+    Compilation is side-effect free for every transport; execution policy is a
+    separate boundary.
+    """
+    if allow_physical:
+        raise AutomationError(
+            "allow_physical boolean authorization was removed; physical output needs "
+            "the authenticated, approval-gated hardware control boundary"
+        )
     try:
         values = resolve_parameter_values(profile, parameters)
         actions: list[DeviceAction] = []
@@ -127,7 +137,7 @@ def compile_profile(
         for step in profile.steps:
             action = _compile_action(
                 step.instance_id, step.block_id, step.arguments, step.phase,
-                step.timeout_s, devices, values, allow_physical=allow_physical,
+                step.timeout_s, devices, values,
             )
             compensation = None
             if step.compensation is not None:
@@ -139,7 +149,6 @@ def compile_profile(
                     step.timeout_s,
                     devices,
                     values,
-                    allow_physical=allow_physical,
                 )
                 resources.add(compensation.device_id)
             action = DeviceAction(
@@ -172,19 +181,12 @@ def _compile_action(
     timeout_s: float,
     devices: DeviceRegistry,
     parameters: dict[str, JsonValue],
-    *,
-    allow_physical: bool,
 ) -> DeviceAction:
     device_name, method = split_device_block_id(block_id)
     resolved = resolve_arguments(arguments, parameters)
     if not isinstance(resolved, dict):
         raise AutomationContractError(f"{action_id}: resolved arguments must be an object")
     canonical, bound = devices.validate_call(device_name, method, **resolved)
-    if devices.transport(canonical) is not DeviceTransport.SIMULATED and not allow_physical:
-        raise AutomationError(
-            f"action {action_id!r} targets {canonical!r} ({devices.transport(canonical).value}); "
-            "this executor has no physical-device authorization"
-        )
     return DeviceAction(action_id, canonical, method, bound, phase, timeout_s)
 
 
@@ -192,14 +194,18 @@ class AutomationEngine:
     """Execute a compiled plan while serialising shared resources and compensating failures."""
 
     def __init__(self, devices: DeviceRegistry, *, allow_physical: bool = False) -> None:
+        if allow_physical:
+            raise AutomationError(
+                "allow_physical boolean authorization was removed; use the hardware "
+                "prepare/approval/start boundary"
+            )
         self.devices = devices
-        self.allow_physical = allow_physical
 
     def compile(
         self, profile: AutomationProfile, parameters: dict[str, Any] | None = None,
     ) -> AutomationPlan:
         return compile_profile(
-            profile, self.devices, parameters, allow_physical=self.allow_physical,
+            profile, self.devices, parameters,
         )
 
     def execute(self, plan: AutomationPlan, *, dry_run: bool = False) -> AutomationRunResult:
@@ -222,10 +228,11 @@ class AutomationEngine:
             for name in plan.resources
             if self.devices.transport(name) is not DeviceTransport.SIMULATED
         ]
-        if physical_resources and not self.allow_physical:
+        if physical_resources and not dry_run:
             raise AutomationError(
-                "automation plan targets physical resources but this executor has no "
-                f"physical-device authorization: {physical_resources}"
+                "physical automation execution is disabled; validate with dry_run and "
+                "use the authenticated hardware control boundary when a hardware adapter "
+                f"is installed: {physical_resources}"
             )
         for action in plan.actions:
             self.devices.validate_call(action.device_id, action.method, **action.kwargs)

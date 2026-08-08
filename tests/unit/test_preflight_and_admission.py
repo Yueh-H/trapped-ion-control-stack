@@ -72,6 +72,46 @@ def test_admission_has_no_boolean_variant():
     assert caps.admit(qubits=(0,)) is None
 
 
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"device_id": ""},
+        {"device_id": "d", "addressable_qubits": frozenset({True})},
+        {
+            "device_id": "d",
+            "addressable_qubits": frozenset({0}),
+            "measurable_qubits": frozenset({1}),
+        },
+        {
+            "device_id": "d",
+            "addressable_qubits": frozenset({0, 1}),
+            "supported_pairs": frozenset({(1, 0)}),
+        },
+        {
+            "device_id": "d",
+            "addressable_qubits": frozenset({0, 1}),
+            "supported_pairs": frozenset({(0, 2)}),
+        },
+        {"device_id": "d", "features": frozenset({""})},
+    ],
+)
+def test_device_capabilities_strictly_validate_server_owned_document(values):
+    with pytest.raises(AdmissionError):
+        DeviceCapabilities(**values)
+
+
+def test_device_capabilities_accept_canonical_subsets_and_pairs():
+    caps = DeviceCapabilities(
+        device_id="d",
+        addressable_qubits=frozenset({0, 1}),
+        measurable_qubits=frozenset({0}),
+        supported_pairs=frozenset({(0, 1)}),
+        features=frozenset({"single_tone"}),
+    )
+
+    assert caps.supported_pairs == frozenset({(0, 1)})
+
+
 def test_approval_is_single_use_and_plan_bound():
     token = ApprovalToken(plan_sha256="a" * 64, granted_by="operator")
     with pytest.raises(AdmissionError, match="different plan"):

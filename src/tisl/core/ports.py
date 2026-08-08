@@ -12,7 +12,16 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Protocol, runtime_checkable
 
-from ..contracts import AdapterCapability, LivePoint, RunConfig, RunId
+from ..contracts import (
+    AdapterCapability,
+    DeviceCapabilities,
+    HardwareReadiness,
+    HardwareSafetyDocuments,
+    HardwareStopReport,
+    LivePoint,
+    RunConfig,
+    RunId,
+)
 
 #: 執行端每完成一個點就呼叫一次。回傳 False 代表請求停止（取消）。
 PointSink = Callable[[LivePoint], bool]
@@ -39,4 +48,44 @@ class ExecutionAdapter(Protocol):
         實作必須在 ``sink`` 回傳 False 時盡快、乾淨地停止——
         取消不是「殺掉」，是「停在一個能留下 partial 證據的地方」。
         """
+        ...
+
+
+@runtime_checkable
+class HardwareExecutionAdapter(ExecutionAdapter, Protocol):
+    """Physical-lane extension with explicit readiness and stop boundaries.
+
+    Implementing this protocol is not evidence that a device is physically
+    verified.  The returned contracts remain adapter reports until independent
+    hardware acceptance has been completed.
+    """
+
+    @property
+    def resource_ids(self) -> tuple[str, ...]:
+        """Exclusive resources that must be leased before execution."""
+        ...
+
+    @property
+    def device_capabilities(self) -> DeviceCapabilities:
+        """Server-owned admission limits for the attached device."""
+        ...
+
+    def hardware_preflight(self, cfg: RunConfig) -> HardwareReadiness:
+        """Capture a time-bounded readiness snapshot without authorizing execution."""
+        ...
+
+    def hardware_safety_documents(self, cfg: RunConfig) -> HardwareSafetyDocuments:
+        """Return server-owned limits/calibration/commands for this exact config."""
+        ...
+
+    def execution_timeout_s(self, cfg: RunConfig) -> float:
+        """Server-owned upper bound before the watchdog requests inhibition."""
+        ...
+
+    def safe_state(self, reason: str) -> HardwareStopReport:
+        """Request the adapter's declared safe state and report its observations."""
+        ...
+
+    def emergency_stop(self, reason: str) -> HardwareStopReport:
+        """Request the adapter's highest-priority software stop path."""
         ...

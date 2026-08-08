@@ -35,7 +35,12 @@ from ..contracts import (
     PARAMETER_WORKSPACE_REFERENCE_FIELD,
     PARAMETER_WORKSPACE_SCHEMA,
 )
+from .security import CONTROL_AUDITOR_ROLE
 
+
+#: Global cap for JSON request bodies.  The stdlib server is intentionally
+#: small; deployment proxies may choose a lower cap, never a higher implicit one.
+MAX_REQUEST_BODY_BYTES = 1_048_576
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +55,20 @@ class Route:
     media: str = "application/json"
     #: 請求主體的欄位（僅供文件；驗證在 core，不在這裡）。
     request_fields: tuple[str, ...] = ()
+    #: Observable side-effect class.  Physical control never shares a policy
+    #: with ordinary computation or synthetic execution.
+    effect: str = ""
+    #: Deployment role required by the route.  ``None`` means public within
+    #: the bound interface, not that a physical adapter may be selected.
+    required_role: str | None = None
+    #: Whether the role is unconditional or only required when ``{run_id}``
+    #: resolves to a physical run.  This keeps synthetic desktop workflows
+    #: anonymous without leaving the shared terminate route fail-open.
+    role_policy: str = "public"
+    #: Retry contract advertised to clients.
+    idempotency: str = ""
+    #: Safety boundary enforced by the handler/core path.
+    safety_class: str = ""
 
     def __post_init__(self) -> None:
         if self.method not in ("GET", "POST", "PUT", "PATCH"):
@@ -58,6 +77,50 @@ class Route:
             raise ValueError(f"route path must be absolute, got {self.path!r}")
         if not self.summary.strip():
             raise ValueError(f"{self.path}: a route without a summary is an undocumented route")
+        if self.effect not in {
+            "read", "compute", "configuration", "synthetic_execution",
+            "run_control", "physical_control",
+        }:
+            raise ValueError(f"{self.path}: invalid or missing effect policy")
+        if self.idempotency not in {
+            "not_applicable", "content_addressed", "compare_and_set",
+            "required", "latched", "best_effort", "none",
+        }:
+            raise ValueError(f"{self.path}: invalid or missing idempotency policy")
+        if self.safety_class not in {
+            "read_only", "no_device_io", "synthetic_only",
+            "conditional_physical_control", "physical_control", "disabled",
+        }:
+            raise ValueError(f"{self.path}: invalid or missing safety class")
+        if self.role_policy not in {
+            "public", "required", "required_for_hardware_run",
+        }:
+            raise ValueError(f"{self.path}: invalid role policy {self.role_policy!r}")
+        if (self.required_role is None) != (self.role_policy == "public"):
+            raise ValueError(
+                f"{self.path}: public routes cannot require a role and protected "
+                "routes must name one"
+            )
+        if (
+            self.role_policy == "required_for_hardware_run"
+            and "{run_id}" not in self.path
+        ):
+            raise ValueError(
+                f"{self.path}: hardware-run role policy requires a run_id path parameter"
+            )
+        if self.effect == "physical_control" and self.required_role != "physical_operator":
+            raise ValueError(f"{self.path}: physical control requires physical_operator")
+        if self.effect == "physical_control" and self.role_policy != "required":
+            raise ValueError(f"{self.path}: physical control role must be unconditional")
+        if self.effect == "run_control" and (
+            self.required_role != "physical_operator"
+            or self.role_policy != "required_for_hardware_run"
+        ):
+            raise ValueError(
+                f"{self.path}: shared run control must protect hardware runs"
+            )
+        if self.method == "GET" and self.effect != "read":
+            raise ValueError(f"{self.path}: GET routes must be read-only")
 
     @property
     def is_api(self) -> bool:
@@ -72,99 +135,189 @@ class Route:
             "method": self.method, "path": self.path, "summary": self.summary,
             "media": self.media, "params": list(self.params),
             "request_fields": list(self.request_fields),
+            "effect": self.effect,
+            "required_role": self.required_role,
+            "role_policy": self.role_policy,
+            "idempotency": self.idempotency,
+            "safety_class": self.safety_class,
         }
+
+
+def _read(
+    path: str, handler: str, summary: str, *, media: str = "application/json",
+    required_role: str | None = None, role_policy: str | None = None,
+) -> Route:
+    resolved_policy = role_policy or ("required" if required_role else "public")
+    return Route(
+        "GET", path, handler, summary, media=media,
+        effect="read", required_role=required_role,
+        role_policy=resolved_policy,
+        idempotency="not_applicable", safety_class="read_only",
+    )
+
+
+def _compute(
+    path: str, handler: str, summary: str, *, request_fields: tuple[str, ...] = (),
+) -> Route:
+    return Route(
+        "POST", path, handler, summary, request_fields=request_fields,
+        effect="compute", idempotency="content_addressed", safety_class="no_device_io",
+    )
+
+
+def _configure(
+    method: str, path: str, handler: str, summary: str,
+    *, request_fields: tuple[str, ...] = (),
+) -> Route:
+    return Route(
+        method, path, handler, summary, request_fields=request_fields,
+        effect="configuration", idempotency="compare_and_set", safety_class="no_device_io",
+    )
+
+
+def _synthetic(
+    path: str, handler: str, summary: str, *, request_fields: tuple[str, ...] = (),
+    idempotency: str = "none", safety_class: str = "synthetic_only",
+) -> Route:
+    return Route(
+        "POST", path, handler, summary, request_fields=request_fields,
+        effect="synthetic_execution", idempotency=idempotency, safety_class=safety_class,
+    )
+
+
+def _physical(
+    path: str, handler: str, summary: str, *, request_fields: tuple[str, ...] = (),
+    idempotency: str,
+) -> Route:
+    return Route(
+        "POST", path, handler, summary, request_fields=request_fields,
+        effect="physical_control", required_role="physical_operator",
+        role_policy="required",
+        idempotency=idempotency, safety_class="physical_control",
+    )
+
+
+def _run_control(path: str, handler: str, summary: str) -> Route:
+    return Route(
+        "POST", path, handler, summary,
+        effect="run_control", required_role="physical_operator",
+        role_policy="required_for_hardware_run",
+        idempotency="best_effort", safety_class="conditional_physical_control",
+    )
 
 
 ROUTES: tuple[Route, ...] = (
     # --- 後設 ---------------------------------------------------------------
-    Route("GET", f"{API_PREFIX}", "api_descriptor",
+    _read(f"{API_PREFIX}", "api_descriptor",
           "This document: every route, generated from the same table the router uses."),
-    Route("GET", f"{API_PREFIX}/health", "health",
-          "Liveness plus stream-broker counters."),
-    Route("GET", PARAMETER_WORKSPACE_PATH, "parameter_workspace",
+    _read(f"{API_PREFIX}/health", "health",
+          "Process liveness plus stream-broker counters; not hardware readiness."),
+    _read(PARAMETER_WORKSPACE_PATH, "parameter_workspace",
           "Read the active versioned parameter and selection snapshot."),
-    Route("PUT", PARAMETER_WORKSPACE_PATH, "replace_parameter_workspace",
-          "Atomically replace active namespaced values and selections using revision/hash CAS.",
-          request_fields=("expected_revision", "expected_sha256", "values", "selection")),
-    Route("PATCH", PARAMETER_WORKSPACE_PATH, "patch_parameter_workspace",
-          "Atomically merge namespaced values or selections using revision/hash CAS.",
-          request_fields=("expected_revision", "expected_sha256", "values", "selection")),
+    _configure("PUT", PARAMETER_WORKSPACE_PATH, "replace_parameter_workspace",
+               "Atomically replace active namespaced values and selections using revision/hash CAS.",
+               request_fields=("expected_revision", "expected_sha256", "values", "selection")),
+    _configure("PATCH", PARAMETER_WORKSPACE_PATH, "patch_parameter_workspace",
+               "Atomically merge namespaced values or selections using revision/hash CAS.",
+               request_fields=("expected_revision", "expected_sha256", "values", "selection")),
 
     # --- 唯讀查詢：跑之前先看得到 --------------------------------------------
-    Route("GET", f"{API_PREFIX}/lanes", "lanes",
+    _read(f"{API_PREFIX}/lanes", "lanes",
           "Execution lanes and the claim level each one can never exceed."),
-    Route("GET", f"{API_PREFIX}/profiles", "profiles",
+    _read(f"{API_PREFIX}/profiles", "profiles",
           "Device profiles: built-in references plus anything in TISL_PROFILE_DIR."),
-    Route("GET", f"{API_PREFIX}/profiles/{{profile_id}}", "profile",
+    _read(f"{API_PREFIX}/profiles/{{profile_id}}", "profile",
           "One device profile, including its content hash and what it does not prove."),
-    Route("GET", f"{API_PREFIX}/devices", "devices",
+    _read(f"{API_PREFIX}/devices", "devices",
           "Allowlisted deterministic reference devices, aliases, and method schemas."),
-    Route("GET", f"{API_PREFIX}/devices/{{device_name}}", "device",
+    _read(f"{API_PREFIX}/devices/{{device_name}}", "device",
           "Resolve one device or alias and return its callable schema."),
-    Route("POST", f"{API_PREFIX}/devices/{{device_name}}/calls/{{method}}", "call_device",
-          "Call one method through the registry allowlist; arbitrary attributes are inaccessible.",
-          request_fields=("args", "kwargs")),
-    Route("GET", f"{API_PREFIX}/automation/blocks", "automation_blocks",
+    _synthetic(f"{API_PREFIX}/devices/{{device_name}}/calls/{{method}}", "call_device",
+               "Call one simulated method through the allowlist; physical raw calls are forbidden.",
+               request_fields=("args", "kwargs")),
+    _read(f"{API_PREFIX}/automation/blocks", "automation_blocks",
           "Every allowlisted device method represented as one composable automation block."),
-    Route("GET", f"{API_PREFIX}/automation/profiles", "automation_profiles",
+    _read(f"{API_PREFIX}/automation/profiles", "automation_profiles",
           "Bundled and external declarative device-automation profiles."),
-    Route("GET", f"{API_PREFIX}/automation/profiles/{{profile_id}}", "automation_profile",
+    _read(f"{API_PREFIX}/automation/profiles/{{profile_id}}", "automation_profile",
           "One automation profile with typed parameters, ordered blocks, and content hash."),
-    Route("POST", f"{API_PREFIX}/automation/plans/compile", "compile_automation_plan",
-          "Resolve and preflight an automation profile without constructing a driver or doing I/O.",
-          request_fields=("profile_id", "parameters")),
-    Route("POST", f"{API_PREFIX}/automation/plans/execute", "execute_automation_plan",
-          "Compile server-side, lock every device resource, execute, and compensate failures.",
-          request_fields=("profile_id", "parameters", "plan_sha256", "dry_run")),
-    Route("POST", f"{API_PREFIX}/programs/compile", "compile_program",
-          "Compile a circuit against a profile and return the pulse table plus every "
-          "scannable address. Executes nothing.",
-          request_fields=("qasm", "profile", "overrides")),
-    Route("GET", f"{API_PREFIX}/blocks", "blocks",
+    _compute(f"{API_PREFIX}/automation/plans/compile", "compile_automation_plan",
+             "Resolve and preflight an automation profile without constructing a driver or doing I/O.",
+             request_fields=("profile_id", "parameters")),
+    _synthetic(f"{API_PREFIX}/automation/plans/execute", "execute_automation_plan",
+               "Execute an allowlisted simulated automation plan; physical resources remain disabled.",
+               request_fields=("profile_id", "parameters", "plan_sha256", "dry_run")),
+    _compute(f"{API_PREFIX}/programs/compile", "compile_program",
+             "Compile a circuit and return the pulse table plus scannable addresses; executes nothing.",
+             request_fields=("qasm", "profile", "overrides")),
+    _read(f"{API_PREFIX}/blocks", "blocks",
           "Every discovered sequence block and its sweepable parameter schema."),
-    Route("POST", f"{API_PREFIX}/sequences/compile", "compile_sequence",
-          "Compile an ordered block sequence into one pulse schedule and address space. "
-          "Executes nothing.",
-          request_fields=("sequence", "profile", "overrides")),
-    Route("POST", f"{API_PREFIX}/optimizations", "optimize_program",
-          "Compile, apply allowlisted deterministic passes, and verify ideal-state fidelity.",
-          request_fields=("qasm", "profile", "passes", "seed")),
-    Route("GET", f"{API_PREFIX}/control-optimizers", "control_optimizers",
+    _compute(f"{API_PREFIX}/sequences/compile", "compile_sequence",
+             "Compile an ordered block sequence into a pulse schedule; executes nothing.",
+             request_fields=("sequence", "profile", "overrides")),
+    _compute(f"{API_PREFIX}/optimizations", "optimize_program",
+             "Compile, apply deterministic passes, and verify ideal-state fidelity.",
+             request_fields=("qasm", "profile", "passes", "seed")),
+    _read(f"{API_PREFIX}/control-optimizers", "control_optimizers",
           "Registered Rabi and entangling-gate parameter optimizers with input schemas."),
-    Route("POST", f"{API_PREFIX}/control-optimizations", "optimize_control",
-          "Run a deterministic host-side control-parameter optimization; executes no hardware.",
-          request_fields=("optimizer_id", "profile", "parameters")),
-    Route("GET", f"{API_PREFIX}/scans", "scans",
-          "Saved scan configurations: built-in examples plus anything in TISL_SCAN_DIR. "
-          "Read-only — this service has no authentication, so it has no write endpoints."),
-    Route("GET", f"{API_PREFIX}/scans/{{scan_id}}", "scan",
+    _compute(f"{API_PREFIX}/control-optimizations", "optimize_control",
+             "Run deterministic host-side control optimization; executes no hardware.",
+             request_fields=("optimizer_id", "profile", "parameters")),
+    _read(f"{API_PREFIX}/scans", "scans",
+          "Saved scan configurations: built-in examples plus TISL_SCAN_DIR."),
+    _read(f"{API_PREFIX}/scans/{{scan_id}}", "scan",
           "One saved scan configuration, shaped like a POST /runs body."),
-    Route("GET", f"{API_PREFIX}/autocalibration/recipes", "autocalibration_recipes",
+    _read(f"{API_PREFIX}/autocalibration/recipes", "autocalibration_recipes",
           "Registered calibration recipes and their fit-quality/writeback contracts."),
-    Route("GET", f"{API_PREFIX}/autocalibration/graph", "autocalibration_graph",
+    _read(f"{API_PREFIX}/autocalibration/graph", "autocalibration_graph",
           "Calibration dependencies and the current dependency-first recalibration plan."),
-    Route("POST", f"{API_PREFIX}/autocalibration/previews", "preview_autocalibration",
-          "Derive a synthetic, non-persistable candidate from a completed server-side run.",
-          request_fields=("recipe_id", "run_id")),
-    Route("POST", f"{API_PREFIX}/autocalibration/commits", "commit_autocalibration",
-          "Fail closed unless a server-side trusted-real evidence provider authorizes writeback.",
-          request_fields=("candidate_id",)),
+    _compute(f"{API_PREFIX}/autocalibration/previews", "preview_autocalibration",
+             "Derive a synthetic, non-persistable candidate from a completed server-side run.",
+             request_fields=("recipe_id", "run_id")),
+    _synthetic(f"{API_PREFIX}/autocalibration/commits", "commit_autocalibration",
+               "Disabled without a server-owned trusted-real evidence provider.",
+               request_fields=("candidate_id",), safety_class="disabled"),
 
     # --- 執行 ----------------------------------------------------------------
-    Route("GET", f"{API_PREFIX}/runs", "list_runs", "Every run this process knows about."),
-    Route("POST", f"{API_PREFIX}/runs", "submit_run",
-          "Submit a run. Returns 202 and a run id; poll or subscribe for progress.",
-          request_fields=("adapter", "axes", "shots", "seed", "analysis", "label",
-                          "profile_id", "qubits", "extras")),
-    Route("GET", f"{API_PREFIX}/runs/{{run_id}}", "get_run",
+    _read(f"{API_PREFIX}/runs", "list_runs", "Current and recovered durable runs."),
+    _synthetic(f"{API_PREFIX}/runs", "submit_run",
+               "Submit a non-physical run; approval-gated adapters are rejected.",
+               request_fields=("adapter", "axes", "shots", "seed", "analysis", "label",
+                               "profile_id", "qubits", "extras")),
+    _read(f"{API_PREFIX}/runs/{{run_id}}", "get_run",
           "One run: state, fit, and the full evidence bundle once it settles."),
-    Route("POST", f"{API_PREFIX}/runs/{{run_id}}/terminate", "terminate_run",
-          "Ask a run to stop at the next point boundary, keeping partial evidence."),
-    Route("GET", f"{API_PREFIX}/runs/{{run_id}}/stream", "stream_run",
+    _read(f"{API_PREFIX}/runs/{{run_id}}/events", "run_events",
+          "Durably recorded lifecycle, control and point events for one run."),
+    _run_control(f"{API_PREFIX}/runs/{{run_id}}/terminate", "terminate_run",
+                 "Request graceful stop at the next point boundary; physical runs require "
+                 "a physical_operator and this is not an E-stop."),
+    _read(f"{API_PREFIX}/runs/{{run_id}}/stream", "stream_run",
           "Server-sent events for one run.", media="text/event-stream"),
-    Route("GET", f"{API_PREFIX}/stream", "stream_follow",
+    _read(f"{API_PREFIX}/stream", "stream_follow",
           "Server-sent events, follow mode: whichever run is current.",
           media="text/event-stream"),
+
+    # --- 維運觀測：只揭露固定、去識別的 control-store 摘要 -------------------
+    _read(f"{API_PREFIX}/maintenance/control-store/status",
+          "maintenance_control_store_status",
+          "Authenticated read-only control-store integrity and audit summary.",
+          required_role=CONTROL_AUDITOR_ROLE),
+
+    # --- 實體控制邊界：預設無憑證即不可用 ------------------------------------
+    _read(f"{API_PREFIX}/hardware/status", "hardware_status",
+          "Persistent software-inhibit, audit integrity and active physical-run status.",
+          required_role="physical_operator"),
+    _physical(f"{API_PREFIX}/hardware/runs/prepare", "prepare_hardware_run",
+              "Create a hash-bound plan from server-owned admission and fresh readback; no output.",
+              request_fields=("adapter", "axes", "shots", "analysis", "profile_id", "qubits", "extras"),
+              idempotency="content_addressed"),
+    _physical(f"{API_PREFIX}/hardware/runs/start", "start_hardware_run",
+              "Start an exact prepared plan with one-shot approval and an idempotency key.",
+              request_fields=("plan_sha256", "approval_id", "idempotency_key"),
+              idempotency="required"),
+    _physical(f"{API_PREFIX}/hardware/software-inhibit", "software_inhibit",
+              "Persistently latch and dispatch a software stop; not a physical interlock.",
+              request_fields=("reason",), idempotency="latched"),
 
 )
 
@@ -228,6 +381,7 @@ def descriptor() -> dict[str, Any]:
         "prefix": API_PREFIX,
         "route_count": ROUTE_COUNT,
         "api_route_count": API_ROUTE_COUNT,
+        "limits": {"request_body_bytes": MAX_REQUEST_BODY_BYTES},
         "routes": [route.to_dict() for route in ROUTES],
         "schemas": {
             "device_call": {
@@ -250,6 +404,22 @@ def descriptor() -> dict[str, Any]:
                 "synthetic_models": experiment_catalog(),
                 "experiment_profile": "id from GET /api/v1/scans",
                 "extras": "optional lane-owned typed JSON object",
+                "physical_lanes": (
+                    "rejected here; use authenticated hardware prepare/start"
+                ),
+            },
+            "hardware_control": {
+                "prepare": (
+                    "server-owned capability admission plus a time-bounded readiness snapshot"
+                ),
+                "start": (
+                    "exact plan_sha256 + out-of-band one-shot approval_id + idempotency_key"
+                ),
+                "authorization": "physical_operator role; disabled by default",
+                "software_inhibit": (
+                    "persistent and latched, but not a certified physical interlock or E-stop"
+                ),
+                "reset": "out of band only after independently verified safe state",
             },
             "optimization_request": {
                 "qasm": "required OpenQASM string",
@@ -293,5 +463,9 @@ def descriptor() -> dict[str, Any]:
             "conveniently flattering mistake.",
             "The optional PyQt6 desktop is a separate API client. The headless service "
             "does not import Qt or mount frontend assets.",
+            "Route effect, role, idempotency and safety metadata come from the same table "
+            "as routing and documentation.",
+            "The hardware API is a default-deny software boundary. It cannot certify "
+            "electrical output, a physical interlock, readback accuracy, or ion behavior.",
         ],
     }

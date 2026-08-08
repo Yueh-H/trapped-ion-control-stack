@@ -47,7 +47,15 @@ jobs:
               "tisl/gui/main_window.py",
               "tisl/gui/scan_tab.py",
               "tisl/gui/fullstack_tab.py",
+              "tisl/adapters/software_sim.py",
+              "tisl/contracts/hardware.py",
+              "tisl/core/hardware.py",
+              "tisl/service/hardware.py",
+              "tisl/service/persistence.py",
+              "tisl/service/control_store_ops.py",
+              "tisl/service/security.py",
               "tisl/device_db/magic-reference.json",
+              "tisl/automation_profiles/segmented-awg-reference.json",
           }
           missing = required - names
           forbidden = sorted(name for name in names if name.startswith("tisl/service/ui/"))
@@ -55,6 +63,26 @@ jobs:
           assert not forbidden, f"wheel still contains retired browser assets: {forbidden}"
           print("wheel contains the PyQt client and reference device database")
           PY
+          python -m venv /tmp/tisl-wheel-venv
+          /tmp/tisl-wheel-venv/bin/python -m pip install --no-index --find-links dist tisl
+          /tmp/tisl-wheel-venv/bin/python -m pip check
+          /tmp/tisl-wheel-venv/bin/python - <<'PY'
+          from tisl.adapters.software_sim import SoftwareSimulationAdapter
+          from tisl.contracts.hardware import HardwareReadiness, HardwareSafetyDocuments
+          from tisl.core.hardware import HardwareAdmission
+          from tisl.service import HardwareControlPlane, SqliteControlStore
+          from tisl.service.control_store_ops import verify_control_store
+
+          assert SoftwareSimulationAdapter
+          assert HardwareReadiness
+          assert HardwareSafetyDocuments
+          assert HardwareAdmission
+          assert HardwareControlPlane
+          assert SqliteControlStore
+          assert verify_control_store
+          print("isolated wheel install imports the simulation and hardware-control boundaries")
+          PY
+          /tmp/tisl-wheel-venv/bin/tisl devices
 
       # Legacy daxsim-named tests are now clean-room and must execute on vanilla Python.
       - name: Tests
@@ -112,6 +140,15 @@ jobs:
           python -m tisl.cli run --seed 20260806 --out /tmp/ev
           python -m tisl.cli replay /tmp/ev/*[0-9a-f].json
           python -m tisl.cli trace /tmp/ev/*[0-9a-f].json
+          ops_tmp="$(mktemp -d)"
+          python - "$ops_tmp/control.sqlite3" <<'PY'
+          import sys
+          from tisl.service import SqliteControlStore
+          SqliteControlStore(sys.argv[1])
+          PY
+          python -m tisl.cli control-store verify --store "$ops_tmp/control.sqlite3" --full
+          python -m tisl.cli control-store backup --store "$ops_tmp/control.sqlite3" --output "$ops_tmp/backup"
+          python -m tisl.cli control-store verify --store "$ops_tmp/backup" --full
 
   publication-readiness:
     runs-on: ubuntu-latest

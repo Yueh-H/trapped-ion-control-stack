@@ -156,10 +156,14 @@ class StreamBroker:
         return self._runs[key]
 
     def begin(self, run_id: RunId) -> None:
-        """宣告一次新執行成為目前活躍的執行。
+        """宣告一次新執行，並讓 follow-mode 開始追隨它。
 
         順序很重要：先建立這個執行的狀態容器，**再**把它設為 current。
         反過來的話，follow-mode 的訂閱者會在容器還不存在時收到指向它的事件。
+
+        ``current`` 只控制沒有指定 run id 的 follow-mode 顯示；它不是資料
+        admission gate。每個點已由型別明確綁定 run id，所以先前開始、尚未
+        committed 的 run 在另一個 run 開始後仍可並行送點。
         """
         self._ensure(run_id)
         self._current = run_id
@@ -172,11 +176,6 @@ class StreamBroker:
         view = self._ensure(point.run_id)
         if view.committed:
             view.rejected_after_commit += 1
-            return False
-        if self._current is not None and str(self._current) != str(point.run_id):
-            # 這個點屬於一個已經不是「目前」的執行。它不會污染目前的執行，
-            # 但也不該被當成新資料廣播出去。
-            view.rejected_stale += 1
             return False
         view.points.append(point)
         self._fanout(point.run_id, point.to_event())

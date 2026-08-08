@@ -14,9 +14,10 @@ from .device_database import (
 from .device_registry import BoundDevice, DeviceFactory, DeviceRegistry, DeviceRegistryError
 from .evidence import build_bundle, limits_for
 from .faults import Fault, FaultKind, RetryPolicy
+from .hardware import HardwareAdmission, admit_hardware_execution
 from .lifecycle import InvalidTransition, RunLifecycle, derive_public_status
 from .pipeline import Pipeline, RunContext
-from .ports import ExecutionAdapter, PointSink
+from .ports import ExecutionAdapter, HardwareExecutionAdapter, PointSink
 from .parameter_workspace import (
     ParameterWorkspaceConflict,
     ParameterWorkspaceStore,
@@ -35,6 +36,8 @@ __all__ = [
     "DeviceRegistry",
     "DeviceRegistryError",
     "ExecutionAdapter",
+    "HardwareExecutionAdapter",
+    "HardwareAdmission",
     "Experiment",
     "ExperimentRunResult",
     "ExperimentRuntime",
@@ -55,6 +58,7 @@ __all__ = [
     "Subscriber",
     "StageTrace",
     "build_bundle",
+    "admit_hardware_execution",
     "derive_public_status",
     "limits_for",
     "load_device_database",

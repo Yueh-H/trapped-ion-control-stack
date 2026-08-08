@@ -279,11 +279,15 @@ def test_physical_transport_is_refused_by_default_without_constructing_driver():
         AutomationStepTemplate("act", "device:physical0.act", ActionPhase.RUN),
     )
 
-    with pytest.raises(AutomationError, match="no physical-device authorization"):
-        compile_profile(profile, devices)
-    explicitly_compiled = compile_profile(profile, devices, allow_physical=True)
-    with pytest.raises(AutomationError, match="no physical-device authorization"):
-        AutomationEngine(devices).execute(explicitly_compiled, dry_run=True)
+    plan = compile_profile(profile, devices)
+    dry_run = AutomationEngine(devices).execute(plan, dry_run=True)
+    assert dry_run.status == "validated" and dry_run.synthetic is False
+    with pytest.raises(AutomationError, match="physical automation execution is disabled"):
+        AutomationEngine(devices).execute(plan)
+    with pytest.raises(AutomationError, match="boolean authorization was removed"):
+        compile_profile(profile, devices, allow_physical=True)
+    with pytest.raises(AutomationError, match="boolean authorization was removed"):
+        AutomationEngine(devices, allow_physical=True)
     assert factory_calls == 0
 
 

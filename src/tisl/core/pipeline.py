@@ -17,8 +17,11 @@ from dataclasses import dataclass, field
 from ..contracts import (
     Acceptance,
     Artifact,
+    ApprovalToken,
     CalibrationRef,
+    ClaimLevel,
     DeviceCapabilities,
+    HardwareStopReport,
     LifecycleEvent,
     LivePoint,
     Provenance,
@@ -30,13 +33,25 @@ from ..contracts import (
 from . import preflight as preflight_mod
 from .evidence import build_bundle
 from .faults import Fault, FaultKind, RetryPolicy
+from .hardware import HardwareAdmission, _consume_hardware_execution_authority
 from .lifecycle import Phase, RunLifecycle
-from .ports import ExecutionAdapter
+from .ports import ExecutionAdapter, HardwareExecutionAdapter
 
 #: 分析器：吃 (x 值, y 值) 回傳擬合參數。純函式，不碰 I/O。
 Analyzer = Callable[[list[float], list[float]], dict[str, float]]
 #: 驗收規則：吃擬合結果回傳 Acceptance。
 AcceptanceRule = Callable[[dict[str, float]], Acceptance]
+#: Hardware-boundary observation.  These payloads are adapter reports, not
+#: independent physical evidence.
+ControlSink = Callable[[str, dict[str, object]], None]
+#: Mandatory service callback for latching durable inhibit before an unsafe
+#: hardware completion can release its controller lease.
+UnsafeHardwareSink = Callable[[str], None]
+
+_UNISSUED_HARDWARE_EVIDENCE_LIMIT = (
+    "no independent hardware evidence issuer attested this run; "
+    "physical claims are capped at implemented"
+)
 
 
 @dataclass
@@ -111,6 +126,12 @@ class Pipeline:
         cancel: Callable[[], bool] | None = None,
         raw_writer: Callable[[RunId, list[LivePoint]], Artifact] | None = None,
         calibration_refs: tuple[CalibrationRef, ...] = (),
+        now_s: Callable[[], float] | None = None,
+        approval_token: ApprovalToken | None = None,
+        approval_plan_sha256: str | None = None,
+        on_control: ControlSink | None = None,
+        hardware_authority: object | None = None,
+        on_hardware_unsafe: UnsafeHardwareSink | None = None,
     ) -> None:
         self._adapter = adapter
         self._now = now
@@ -128,6 +149,12 @@ class Pipeline:
         # 這是「core 不做 I/O」這條規則能被架構測試檢查的前提。
         self._raw_writer = raw_writer
         self._calibration_refs = calibration_refs
+        self._now_s = now_s
+        self._approval_token = approval_token
+        self._approval_plan_sha256 = approval_plan_sha256
+        self._on_control = on_control
+        self._hardware_authority = hardware_authority
+        self._on_hardware_unsafe = on_hardware_unsafe
 
     def run(self, cfg: RunConfig, *, run_id: RunId | None = None) -> RunResult:
         run_id = run_id or RunId.mint(cfg.label, now=self._now())
@@ -142,15 +169,70 @@ class Pipeline:
         terminal = TerminalState.FAILED
         fault: Fault | None = None
         fit: dict[str, float] = {}
+        hardware_admission: HardwareAdmission | None = None
 
         try:
             lifecycle.to(Phase.PREPARING)
-            report = preflight_mod.run_all(cfg, self._caps)
+            if self._hardware_authority is not None:
+                if self._now_s is None:
+                    raise Fault(
+                        kind=FaultKind.CONFIG,
+                        user_message=(
+                            "Hardware execution requires an injected trusted current-time source."
+                        ),
+                        suggested_action="Inject now_s and run hardware preflight again.",
+                    )
+                if self._on_hardware_unsafe is None:
+                    raise Fault(
+                        kind=FaultKind.CONFIG,
+                        user_message=(
+                            "Physical execution requires a persistent unsafe-state latch."
+                        ),
+                        suggested_action="Use HardwareControlPlane to start physical execution.",
+                    )
+                hardware_admission = _consume_hardware_execution_authority(
+                    self._hardware_authority,
+                    adapter=self._adapter,
+                    cfg=cfg,
+                    now_s=self._now_s,
+                )
+                report = hardware_admission.preflight
+                if self._on_control is not None:
+                    self._on_control(
+                        "hardware_readiness", hardware_admission.readiness.to_dict(),
+                    )
+            elif self._adapter.capability.synthetic:
+                report = preflight_mod.run_all(cfg, self._caps)
+            else:
+                raise Fault(
+                    kind=FaultKind.CONFIG,
+                    user_message=(
+                        "Physical execution requires an internal one-shot authority from "
+                        "HardwareControlPlane."
+                    ),
+                    suggested_action="Use the authenticated prepare/approve/start control path.",
+                )
             ctx.preflight = report.to_dict()
             lifecycle.to(Phase.PREPARED)
 
+            self._consume_approval_if_required()
             lifecycle.to(Phase.RUNNING)
-            cancelled = self._execute(cfg, ctx)
+            if hardware_admission is None:
+                cancelled = self._execute(cfg, ctx, allow_retry=True)
+            else:
+                # From this assignment onward the hardware execution path has
+                # started.  Every exit, including BaseException unwinding, must
+                # request a safe state.  A failed safe-state report overrides a
+                # nominal execution result and makes the run fail closed.
+                hardware_started = True
+                try:
+                    cancelled = self._execute(cfg, ctx, allow_retry=False)
+                finally:
+                    if hardware_started:
+                        self._return_hardware_to_safe_state(
+                            hardware_admission.adapter,
+                            hardware_admission.capabilities.device_id,
+                        )
             if cancelled:
                 terminal = TerminalState.INTERRUPTED
                 fault = Fault(
@@ -200,7 +282,15 @@ class Pipeline:
         if self._raw_writer is not None and ctx.points:
             raw_artifact = self._raw_writer(run_id, ctx.points)
 
-        cap = self._adapter.capability
+        cap = (
+            hardware_admission.adapter_capability
+            if hardware_admission is not None else self._adapter.capability
+        )
+        claim_level = cap.max_claim_level
+        extra_limits = cap.extra_limits
+        if not cap.synthetic:
+            claim_level = min(claim_level, ClaimLevel.IMPLEMENTED)
+            extra_limits = (*extra_limits, _UNISSUED_HARDWARE_EVIDENCE_LIMIT)
         provenance = Provenance(
             source_commit=self._source_commit,
             dirty=self._dirty,
@@ -213,7 +303,7 @@ class Pipeline:
         )
         bundle = build_bundle(
             run_id=run_id,
-            claim_level=cap.max_claim_level,
+            claim_level=claim_level,
             adapter=self._adapter.name,
             max_claim_level=cap.max_claim_level,
             provenance=provenance,
@@ -229,7 +319,7 @@ class Pipeline:
             },
             # lane 自己宣告的盲點。core 不知道也不該知道有哪些 lane，
             # 但它可以把 lane 帶來的限制原樣接進證據包。
-            extra_limits=cap.extra_limits,
+            extra_limits=extra_limits,
         )
         return RunResult(
             run_id=run_id,
@@ -240,8 +330,119 @@ class Pipeline:
             fit=fit,
         )
 
-    def _execute(self, cfg: RunConfig, ctx: RunContext) -> bool:
+    def _consume_approval_if_required(self) -> None:
+        if (
+            not self._adapter.capability.synthetic
+            or not self._adapter.capability.requires_human_approval
+        ):
+            return
+        if self._approval_token is None or self._approval_plan_sha256 is None:
+            raise Fault(
+                kind=FaultKind.CONFIG,
+                user_message="This adapter requires a plan-bound, single-use approval token.",
+                suggested_action="Obtain approval for this exact plan and resubmit.",
+            )
+        try:
+            self._approval_token.consume(self._approval_plan_sha256)
+        except Exception as exc:  # AdmissionError; keep the control boundary fail-closed.
+            raise Fault(
+                kind=FaultKind.CONFIG,
+                user_message=f"Hardware approval was rejected: {exc}",
+                suggested_action="Obtain a new approval token for this exact plan.",
+                detail=repr(exc),
+            ) from exc
+
+    def _return_hardware_to_safe_state(
+        self,
+        hardware: HardwareExecutionAdapter,
+        device_id: str,
+    ) -> None:
+        try:
+            report = hardware.safe_state("pipeline execution finalized")
+        except Exception as exc:  # noqa: BLE001
+            latch_error = self._latch_unsafe_hardware(
+                f"safe-state request raised {type(exc).__name__}: {exc}"
+            )
+            if self._on_control is not None:
+                self._on_control(
+                    "hardware_safe_state",
+                    {
+                        "adapter": hardware.name,
+                        "device_id": device_id,
+                        "error": repr(exc),
+                        "persistent_inhibit_latched": latch_error is None,
+                        "inhibit_error": latch_error,
+                    },
+                )
+            raise Fault(
+                kind=FaultKind.INFRA,
+                user_message=f"Hardware safe-state request failed: {exc}",
+                suggested_action="Keep the device inhibited and require operator recovery.",
+                detail=repr(exc),
+            ) from exc
+        if not isinstance(report, HardwareStopReport):
+            latch_error = self._latch_unsafe_hardware(
+                "safe-state request returned an invalid report type"
+            )
+            if self._on_control is not None:
+                self._on_control(
+                    "hardware_safe_state",
+                    {
+                        "adapter": hardware.name,
+                        "device_id": device_id,
+                        "report_type": type(report).__name__,
+                        "persistent_inhibit_latched": latch_error is None,
+                        "inhibit_error": latch_error,
+                    },
+                )
+            raise Fault(
+                kind=FaultKind.INFRA,
+                user_message="Hardware safe-state did not return a HardwareStopReport.",
+                suggested_action="Keep the device inhibited and repair the adapter contract.",
+            )
+        identity_matches = (
+            report.adapter == hardware.name
+            and report.device_id == device_id
+        )
+        if not identity_matches or not report.inhibited or not report.safe_state_confirmed:
+            latch_error = self._latch_unsafe_hardware(
+                "safe-state report did not conclusively confirm the admitted device is inhibited"
+            )
+            if self._on_control is not None:
+                self._on_control(
+                    "hardware_safe_state",
+                    report.to_dict() | {
+                        "persistent_inhibit_latched": latch_error is None,
+                        "inhibit_error": latch_error,
+                    },
+                )
+            raise Fault(
+                kind=FaultKind.INFRA,
+                user_message="Hardware safe state was not conclusively confirmed.",
+                suggested_action="Keep the device inhibited and require operator recovery.",
+                detail=repr(report.to_dict()),
+            )
+        if self._on_control is not None:
+            self._on_control("hardware_safe_state", report.to_dict())
+
+    def _latch_unsafe_hardware(self, reason: str) -> str | None:
+        """Latch before reporting unsafe completion; return only latch failures."""
+
+        if self._on_hardware_unsafe is None:
+            return "persistent unsafe-state latch callback is missing"
+        try:
+            self._on_hardware_unsafe(reason)
+        except Exception as exc:  # noqa: BLE001 - lease owner must see latch failure
+            return f"{type(exc).__name__}: {exc}"
+        return None
+
+    def _execute(self, cfg: RunConfig, ctx: RunContext, *, allow_retry: bool) -> bool:
         """回傳是否被取消。"""
+        # Physical START registers its handle before the launch gate opens.
+        # Recheck cancellation at the final core boundary so an inhibit that
+        # raced with registration cannot reach adapter.execute().
+        if self._cancel():
+            return True
         cancelled = False
 
         def sink(point: LivePoint) -> bool:
@@ -255,9 +456,12 @@ class Pipeline:
                     suggested_action="This is an adapter bug; do not trust this run's data.",
                     detail=f"expected {ctx.run_id}, got {point.run_id}",
                 )
-            ctx.points.append(point)
             if self._on_point is not None:
                 self._on_point(point)
+            # The injected sink is where the service durably records a point.
+            # Only count it after that callback succeeds; otherwise evidence
+            # would claim a point that neither persistence nor observers saw.
+            ctx.points.append(point)
             if self._cancel():
                 cancelled = True
                 return False
@@ -270,7 +474,7 @@ class Pipeline:
                 self._adapter.execute(cfg, ctx.run_id, sink)
                 return cancelled
             except Fault as exc:
-                if self._retry.should_retry(exc, attempt):
+                if allow_retry and self._retry.should_retry(exc, attempt):
                     ctx.points.clear()
                     continue
                 raise
