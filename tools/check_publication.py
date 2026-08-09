@@ -210,7 +210,7 @@ def _history_messages(root: Path) -> Iterable[tuple[str, bytes]]:
     for tag in tags:
         message = _run_git(root, "for-each-ref", "--format=%(contents)", tag)
         if message.strip():
-            yield f"git-tag-message:{tag.removeprefix('refs/tags/')}", message
+            yield f"git-tag-message:{tag.removeprefix('refs/tags/')}.txt", message
 
 
 def _content_findings(location: str, raw: bytes) -> list[Finding]:
