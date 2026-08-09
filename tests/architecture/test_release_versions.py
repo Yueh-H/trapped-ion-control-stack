@@ -16,6 +16,7 @@ import tisl
 
 ROOT = Path(__file__).resolve().parents[2]
 ACTION_SHA = re.compile(r"uses:\s+actions/[a-z-]+@([0-9a-f]{40})(?:\s|$)")
+REPOSITORY_URL = "https://github.com/Yueh-H/trapped-ion-systems-engineering"
 
 
 def _project(path: Path) -> dict[str, object]:
@@ -33,7 +34,10 @@ def test_core_distribution_and_runtime_versions_match() -> None:
     assert project["dependencies"] == []
     assert project["license"] == {"text": "Apache-2.0"}
     assert project["authors"] == [{"name": "Jen-Yueh Hsiao"}]
-    assert project["urls"]["Repository"].startswith("https://github.com/")
+    assert project["urls"] == {
+        "Repository": REPOSITORY_URL,
+        "Documentation": f"{REPOSITORY_URL}#readme",
+    }
     assert "dependencies" not in project["urls"]
 
 
@@ -90,7 +94,10 @@ def test_external_plugin_versions_and_core_constraints_match() -> None:
         assert project["readme"] == "README.md"
         assert project["license"] == {"text": "Apache-2.0"}
         assert project["authors"] == [{"name": "Jen-Yueh Hsiao"}]
-        assert project["urls"]["Repository"].startswith("https://github.com/")
+        assert project["urls"] == {
+            "Repository": REPOSITORY_URL,
+            "Documentation": f"{REPOSITORY_URL}#readme",
+        }
         assert (root / "LICENSE").is_file()
         assert (root / "NOTICE").is_file()
         assert (root / "LICENSE").read_bytes() == (ROOT / "LICENSE").read_bytes()
@@ -107,3 +114,16 @@ def test_release_workflow_pins_actions_and_rebuilds_artifacts() -> None:
     assert 'replay_dist="$RUNNER_TEMP/release-dist-replay"' in workflow
     assert 'cmp "$wheel" "$replay_dist/$(basename "$wheel")"' in workflow
     assert "tisl-0.3.0-source-replay.tar.gz" in workflow
+
+
+def test_v030_release_identity_and_publication_decision_are_explicit() -> None:
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    policy = (ROOT / "docs" / "PUBLICATION_BOUNDARY.md").read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+
+    assert "## [0.3.0] — 2026-08-09" in changelog
+    assert "v0.3.0 — Synthetic Reference Release" in changelog
+    assert "## v0.3.0 publication decision" in policy
+    assert "### v0.3.0 human release sign-off" in policy
+    assert f"git clone {REPOSITORY_URL} && cd trapped-ion-systems-engineering" in readme
+    assert "trapped-ion-control-studio" not in readme

@@ -28,7 +28,7 @@
 ## 三個指令跑起來
 
 ```bash
-git clone https://github.com/Yueh-H/trapped-ion-control-studio && cd trapped-ion-control-studio
+git clone https://github.com/Yueh-H/trapped-ion-systems-engineering && cd trapped-ion-systems-engineering
 python demos/d01_live_point/run.py      # live point + 四種故障注入
 python demos/d02_software_sim/run.py    # 確定性、可重播、拒絕污染校正基準
 ```
@@ -60,8 +60,8 @@ python demos/d14_laser_free_compiler/run.py # Raman vs MAGIC-inspired reference 
 | 故障目錄 | 9 | `len(FAILURE_CATALOG)` |
 | 擬合模型 | 5 | `len(analysis.names())` |
 | 證據等級 | 8 | `len(ClaimLevel)` |
-| 測試函式 | 894 | AST parse of `tests/**/*.py` |
-| 測試案例（參數化展開後） | 1194 | `pytest --collect-only -q` |
+| 測試函式 | 895 | AST parse of `tests/**/*.py` |
+| 測試案例（參數化展開後） | 1195 | `pytest --collect-only -q` |
 | 盤點的能力 | 46 | `capabilities.yaml` |
 | 規劃的 demo | 14 | `demos.yaml` |
 | 非功能性需求 | 20 | `quality_attributes.yaml` |

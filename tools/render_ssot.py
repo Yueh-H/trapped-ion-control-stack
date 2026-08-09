@@ -214,7 +214,8 @@ def render_readme(caps: dict, qas: dict, demos: dict, nums: dict) -> str:
         "## 三個指令跑起來",
         "",
         "```bash",
-        "git clone https://github.com/Yueh-H/trapped-ion-control-studio && cd trapped-ion-control-studio",
+        "git clone https://github.com/Yueh-H/trapped-ion-systems-engineering"
+        " && cd trapped-ion-systems-engineering",
         "python demos/d01_live_point/run.py      # live point + 四種故障注入",
         "python demos/d02_software_sim/run.py    # 確定性、可重播、拒絕污染校正基準",
         "```",

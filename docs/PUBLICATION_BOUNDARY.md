@@ -90,6 +90,48 @@ The repository-root `AGENTS.md` is the durable project memory for automation:
 before any external upload, uncertain or possibly sensitive material must be
 paused for explicit user confirmation and sanitized before staging.
 
+## v0.3.0 publication decision
+
+The release name is **v0.3.0 — Synthetic Reference Release**.
+
+For v0.3.0, the selectively rewritten development repository and its Git
+history remain private. A GitHub Release may be created in that private
+repository only after the release pull request is approved, all required
+protected-main checks pass, and the human sign-off below is recorded.
+
+Any source archive or wheel distributed outside the private repository must be
+the exact artifact emitted by the protected-main `publication-readiness` job.
+That job builds and verifies a deterministic one-root sanitized snapshot. A
+working-tree archive, development checkout, or archive of the development Git
+history is not a release asset.
+
+Changing repository visibility or publishing the development history is a
+separate decision. It remains blocked until GitHub Support confirms server-side
+purge of stale pull-request refs, cached views, and unreachable objects, or an
+explicit, documented risk acceptance supersedes that requirement.
+
+The tag, GitHub Release, and passing CI do not upgrade the evidence claim. This
+release remains synthetic/reference software and provides no physical-device,
+timing, photon, calibration, safety, or gate-fidelity evidence.
+
+### v0.3.0 human release sign-off
+
+The release approver must record all of the following on the release pull
+request before the tag is created:
+
+1. the exact source, documentation, and image manifest is owned or licensed for
+   the intended distribution;
+2. any author identity or contact data in that manifest is intentionally
+   included;
+3. the GUI images, logs, changelog, and release notes were manually reviewed;
+4. the synthetic/reference claim boundary and private-repository publication
+   decision are accepted;
+5. the protected-main commit and successful workflow run used to produce the
+   release artifact are identified.
+
+Automation may verify the manifest, digests, and checks, but it must not fill in
+or impersonate this human approval.
+
 ## Required release gates
 
 Before publication:

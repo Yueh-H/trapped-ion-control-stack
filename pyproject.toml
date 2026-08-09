@@ -28,8 +28,8 @@ classifiers = [
 dependencies = []
 
 [project.urls]
-Repository = "https://github.com/Yueh-H/trapped-ion-control-studio"
-Documentation = "https://github.com/Yueh-H/trapped-ion-control-studio#readme"
+Repository = "https://github.com/Yueh-H/trapped-ion-systems-engineering"
+Documentation = "https://github.com/Yueh-H/trapped-ion-systems-engineering#readme"
 
 [project.optional-dependencies]
 # 只有 SSOT 生成工具需要 YAML。核心與 demo 不需要。

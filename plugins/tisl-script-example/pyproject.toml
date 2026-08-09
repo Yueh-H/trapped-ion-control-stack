@@ -24,8 +24,8 @@ classifiers = [
 dependencies = ["tisl>=0.3,<0.4"]
 
 [project.urls]
-Repository = "https://github.com/Yueh-H/trapped-ion-control-studio"
-Documentation = "https://github.com/Yueh-H/trapped-ion-control-studio#readme"
+Repository = "https://github.com/Yueh-H/trapped-ion-systems-engineering"
+Documentation = "https://github.com/Yueh-H/trapped-ion-systems-engineering#readme"
 
 [project.entry-points."tisl.execution_adapters"]
 trusted_script_demo = "tisl_script_example.adapter:DESCRIPTOR"

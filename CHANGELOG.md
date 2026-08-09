@@ -3,7 +3,9 @@
 All notable public changes follow semantic versioning. Package versions for core and bundled
 external-plugin examples move together for this reference release.
 
-## [Unreleased] — 0.3.0 release candidate
+## [0.3.0] — 2026-08-09
+
+Release title: **v0.3.0 — Synthetic Reference Release**
 
 ### Added
 
@@ -47,9 +49,14 @@ external-plugin examples move together for this reference release.
 
 ### Claim and deployment boundary
 
-- This release candidate is synthetic/reference software. It does not establish real-time hardware
+- This release is synthetic/reference software. It does not establish real-time hardware
   timing, physical device behavior, photon statistics, physical parameters, or gate/state fidelity.
 - The remote bridge is a client seam, not an ARTIQ gateway or commissioned hardware integration.
 - TLS/Auth lifecycle, interlock, network policy, and physical commissioning remain deployment work.
-- Do not publish the private development Git history. Publish only the one-root-commit snapshot
-  produced by `tools/build_public_snapshot.py` after all release gates pass.
+- The GitHub Release may be created in the private development repository after protected-main CI
+  and human release sign-off pass. Any source or wheel distributed outside that repository must be
+  taken only from the deterministic one-root snapshot artifact produced by the
+  `publication-readiness` job; the development checkout and its Git history are not release assets.
+- Changing repository visibility is a separate publication decision. The repository remains private
+  until GitHub Support confirms server-side purge or an explicit, documented risk acceptance
+  supersedes that requirement.
