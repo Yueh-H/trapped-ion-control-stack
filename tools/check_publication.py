@@ -2,9 +2,10 @@
 """Fail-closed publication scanner for the current tree and every Git blob.
 
 Run this in the fresh-history snapshot produced by ``build_public_snapshot.py``.
-``--report`` is available only for auditing the private development repository;
-strict mode never turns an unreadable file, missing dependency, or Git error into
-a pass.
+``--root`` lets a local hook scan an exported Git index rather than the mutable
+working tree. ``--report`` is available only for auditing a development
+repository; strict mode never turns an unreadable file, missing dependency, or
+Git error into a pass.
 """
 
 from __future__ import annotations
@@ -197,6 +198,21 @@ def _history_blobs(root: Path) -> Iterable[tuple[str, bytes]]:
         raise RuntimeError(f"git cat-file failed: {detail.strip()}")
 
 
+def _history_messages(root: Path) -> Iterable[tuple[str, bytes]]:
+    commits = _run_git(root, "rev-list", "--all").decode().splitlines()
+    if not commits:
+        raise RuntimeError("repository has no commit history")
+    for commit in commits:
+        message = _run_git(root, "show", "-s", "--format=%B", commit)
+        yield f"git-message:{commit[:12]}", message
+
+    tags = _run_git(root, "for-each-ref", "--format=%(refname)", "refs/tags").decode().splitlines()
+    for tag in tags:
+        message = _run_git(root, "for-each-ref", "--format=%(contents)", tag)
+        if message.strip():
+            yield f"git-tag-message:{tag.removeprefix('refs/tags/')}", message
+
+
 def _content_findings(location: str, raw: bytes) -> list[Finding]:
     findings: list[Finding] = []
     if not _is_declared_text_path(location):
@@ -365,13 +381,21 @@ def check_claim_boundaries(root: Path) -> list[Finding]:
     return findings
 
 
-def run(root: Path = ROOT, *, include_history: bool = True) -> list[Finding]:
+def run(
+    root: Path = ROOT,
+    *,
+    include_history: bool = True,
+    require_fresh_history: bool = True,
+) -> list[Finding]:
     findings = check_forbidden_paths(root)
     for location, raw in _tree_files(root):
         findings.extend(_content_findings(location, raw))
     if include_history:
-        findings.extend(check_fresh_history(root))
+        if require_fresh_history:
+            findings.extend(check_fresh_history(root))
         for location, raw in _history_blobs(root):
+            findings.extend(_content_findings(location, raw))
+        for location, raw in _history_messages(root):
             findings.extend(_content_findings(location, raw))
     findings.extend(check_claim_boundaries(root))
     unique = {(item.check, item.location, item.message): item for item in findings}
@@ -380,13 +404,28 @@ def run(root: Path = ROOT, *, include_history: bool = True) -> list[Finding]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--root",
+        type=Path,
+        default=ROOT,
+        help="repository tree to scan (defaults to the repository containing this script)",
+    )
     parser.add_argument("--report", action="store_true", help="report findings without a non-zero exit (private workspace audit only)")
     parser.add_argument("--tree-only", action="store_true", help="scan the current tree without asserting fresh Git history")
+    parser.add_argument(
+        "--allow-rewritten-history",
+        action="store_true",
+        help="scan all reachable history without requiring a single fresh root commit",
+    )
     parser.add_argument("--json", action="store_true", help="emit machine-readable JSON")
     args = parser.parse_args()
 
     try:
-        findings = run(include_history=not args.tree_only)
+        findings = run(
+            args.root.resolve(),
+            include_history=not args.tree_only,
+            require_fresh_history=not args.allow_rewritten_history,
+        )
     except Exception as exc:
         findings = [Finding("scanner-error", "tools/check_publication.py", str(exc))]
 
@@ -398,11 +437,12 @@ def main() -> int:
             for item in findings:
                 print(f"  - {item.render()}")
         else:
-            scope = (
-                "current tree and claim boundaries"
-                if args.tree_only
-                else "tree, claim boundaries, and Git history"
-            )
+            if args.tree_only:
+                scope = "current tree and claim boundaries"
+            elif args.allow_rewritten_history:
+                scope = "tree, claim boundaries, and rewritten Git history"
+            else:
+                scope = "tree, claim boundaries, and fresh Git history"
             print(f"publication scan passed ({scope})")
     return 0 if not findings or args.report else 1
 

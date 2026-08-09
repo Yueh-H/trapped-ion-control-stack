@@ -1,10 +1,10 @@
-<!-- Manually maintained engineering guide. Machine-generated capability status lives in CAPABILITY_MAP.html. -->
+<!-- Manually maintained engineering guide. Last reconciled with the 0.3.0 release-candidate worktree on 2026-08-09. Machine-generated capability status lives in CAPABILITY_MAP.html. -->
 <!doctype html>
 <html lang="zh-Hant">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>TISL Clean-room Control Stack</title>
+  <title>TISL 0.3.0 Reference Control &amp; Verification Stack</title>
   <style>
     :root {
       color-scheme: dark;
@@ -66,7 +66,7 @@
       background: rgba(8, 17, 23, .92);
       backdrop-filter: blur(12px);
     }
-    nav div { width: min(var(--max), calc(100% - 2rem)); margin: auto; display: flex; gap: 1rem; overflow-x: auto; }
+    nav div { width: min(var(--max), calc(100% - 2rem)); margin: auto; display: flex; gap: .9rem; overflow-x: auto; }
     nav a { padding: .8rem 0; white-space: nowrap; color: var(--muted); text-decoration: none; }
     nav a:hover { color: var(--cyan); }
     main { padding: 2rem 0 4rem; }
@@ -97,8 +97,15 @@
       .truth-grid, .branch, .cards { grid-template-columns: 1fr 1fr; }
       .flow { grid-template-columns: 1fr; }
       .flow i { transform: rotate(90deg); }
+      table { display: block; max-width: 100%; overflow-x: auto; }
+      table th, table td { min-width: 14rem; }
+      table th:first-child, table td:first-child { min-width: 8rem; }
     }
-    @media (max-width: 560px) { .truth-grid, .branch, .cards { grid-template-columns: 1fr; } }
+    @media (max-width: 560px) {
+      .truth-grid, .branch, .cards { grid-template-columns: 1fr; }
+      p, li, td, .truth span, .layer span, code { overflow-wrap: anywhere; word-break: break-word; }
+      pre code { overflow-wrap: normal; word-break: normal; }
+    }
     @media print {
       body { background: white; color: #111; }
       nav { display: none; }
@@ -109,11 +116,13 @@
 </head>
 <body>
   <header>
-    <div class="eyebrow">TISL / clean-room control stack</div>
-    <h1>ARTIQ-like workflow,<br>independent runtime.</h1>
-    <p class="lede">一套以 typed contracts、strict device database、deterministic optimization、ideal simulation、版本化 HTTP/SSE API 與 optional PyQt6 desktop GUI 組成的 trapped-ion control reference stack。</p>
+    <div class="eyebrow">TISL 0.3.0 release candidate / clean-room</div>
+    <h1>Control and verification,<br>independent runtime.</h1>
+    <p class="lede">一套以 typed contracts、strict device database、deterministic optimization、ideal simulation、版本化 HTTP/SSE API 與 optional PyQt6 desktop GUI 組成的 trapped-ion reference platform；設計目標是讓 software green 不能冒充 physical evidence。</p>
     <div class="truth-grid" aria-label="scope summary">
-      <div class="truth"><strong>0 ARTIQ imports</strong><span>不是 wrapper、fork 或 runtime dependency</span></div>
+      <div class="truth"><strong>0.3.0 release candidate</strong><span>package 與 bundled plugin versions 已對齊；仍須通過 release gates</span></div>
+      <div class="truth"><strong>CPython 3.11–3.14</strong><span>Linux full-suite CI；macOS targeted smoke；Windows unsupported</span></div>
+      <div class="truth"><strong>0 ARTIQ imports</strong><span>bundled TISL source 不是 wrapper、fork 或 runtime dependency</span></div>
       <div class="truth"><strong>Strict JSON SSOT</strong><span>設定不執行 Python，也不解析 module path</span></div>
       <div class="truth"><strong>Ideal simulation</strong><span>驗證軟體語意，不代表 hardware fidelity</span></div>
       <div class="truth"><strong>Reference only</strong><span>MAGIC-inspired、非 eleQtron vendor-certified</span></div>
@@ -122,16 +131,17 @@
   </header>
 
   <nav><div>
-    <a href="#quickstart">Quickstart</a><a href="#architecture">Architecture</a>
+    <a href="#quickstart">Quickstart</a><a href="#current">現況</a><a href="#architecture">Architecture</a>
+    <a href="#execution">Execution</a>
     <a href="#comparison">ARTIQ 對標</a><a href="#devices">Device DB</a><a href="#automation">Automation</a>
     <a href="#experiment">Experiment</a><a href="#vertical">Vertical slice</a>
-    <a href="#readiness">Pre-hardware</a><a href="#extend">擴充</a><a href="#security">Security</a><a href="#limits">限制</a>
+    <a href="#readiness">Pre-hardware</a><a href="#extend">擴充</a><a href="#security">Security</a><a href="#testing">Quality</a><a href="#limits">限制</a>
   </div></nav>
 
   <main>
     <section id="quickstart">
       <h2>Quickstart</h2>
-      <p>Python 3.11+，repository root 執行；核心與 headless API 沒有第三方 runtime dependency，desktop GUI 以 optional extra 安裝。</p>
+      <p>支援 CPython 3.11–3.14 與 Linux/macOS POSIX；Windows 不在 support matrix。請在 repository root 執行。核心與 headless API 沒有第三方 runtime dependency，desktop GUI 以 optional extra 安裝。</p>
       <pre><code>PYTHONPATH=src python -m tisl.cli device-db validate
 PYTHONPATH=src python examples/cleanroom_experiment.py
 python -m pip install -e '.[gui]'
@@ -141,6 +151,22 @@ PYTHONPATH=src python -m tisl.cli gui --start-server
       <p>先讀 <a href="../examples/cleanroom_experiment.py">可執行 Experiment</a>、
         <a href="../src/tisl/device_db/magic-reference.json">device database SSOT</a> 與
         <a href="../DECISIONS.md">design decisions</a>。</p>
+    </section>
+
+    <section id="current">
+      <h2>Current release snapshot</h2>
+      <p>這份頁面對齊 2026-08-09 的 <strong>TISL 0.3.0 release-candidate worktree</strong>。它目前是一套 clean-room、synthetic/reference control &amp; verification platform，不是已 commissioned 的實體控制系統。</p>
+      <table>
+        <thead><tr><th>面向</th><th>目前可證明</th><th>仍不可宣稱</th></tr></thead>
+        <tbody>
+          <tr><td>Control plane</td><td>42 個 table-driven HTTP/SSE routes；每個 route 有 effect、idempotency、safety/role policy 與 request/response/error schema</td><td>production TLS gateway、global AuthN/AuthZ、rate limit 或 HA</td></tr>
+          <tr><td>Execution plane</td><td>6 個 registry-discovered lanes；支援 built-in adapter、versioned entry-point plugin、trusted subprocess 與 bounded remote-bridge client seam</td><td>OS sandbox、ARTIQ gateway、vendor transport qualification 或 real-time guarantee</td></tr>
+          <tr><td>Data plane</td><td>bounded in-memory broker/SSE，加上可選 single-host SQLite run journal、recovery、verified backup 與 audit chain</td><td>multi-host consistency、automatic migration/prune、restore drill、off-host custody 或 remote attestation</td></tr>
+          <tr><td>Evidence</td><td><code>EvidenceBundle</code> 強制帶 claim level 與非空 <code>does_not_prove</code>；machine-generated capability status 見 <a href="CAPABILITY_MAP.html">Capability Map</a></td><td><code>physical_ion_verified</code> 能力仍為 0；software test 不等於 physical evidence</td></tr>
+          <tr><td>Release support</td><td>CPython 3.11–3.14；Linux full-suite CI；macOS targeted POSIX/API/GUI/plugin smoke</td><td>Windows、PyPy、pre-release Python、32-bit 或 mobile runtime</td></tr>
+        </tbody>
+      </table>
+      <div class="notice"><strong>Release candidate 不是 pass badge。</strong> Release-ready artifact 必須另行通過 tests、lint、strict typing scope、82% branch/statement coverage floor、API/SSOT、packaging/plugin 與 fresh-history publication gates。詳細規範見 <a href="QUALITY_GATES.md">Quality Gates</a> 與 <a href="SUPPORT_MATRIX.md">Support Matrix</a>；本頁不把尚未產出的 gate artifact 寫成已通過。</div>
     </section>
 
     <section id="architecture">
@@ -154,7 +180,7 @@ PYTHONPATH=src python -m tisl.cli gui --start-server
           <div class="layer"><b>automation</b><br><span>profile → locked device actions</span></div>
           <div class="layer"><b>optimization</b><br><span>deterministic passes + semantic gate</span></div>
           <div class="layer"><b>simulation</b><br><span>ideal statevector + sampling</span></div>
-          <div class="layer"><b>registry</b><br><span>execution lane discovery</span></div>
+          <div class="layer"><b>registry</b><br><span>execution lane + entry-point plugin discovery</span></div>
         </div>
         <div class="down">↓</div>
         <div class="branch">
@@ -165,6 +191,19 @@ PYTHONPATH=src python -m tisl.cli gui --start-server
         </div>
       </div>
       <div class="notice">依賴只往下層契約走。Core 不 import concrete adapter；service 不實作 compiler、optimization 或 lifecycle business rules。</div>
+      <p>0.3.0 將 API schemas、HTTP runtime/bootstrap、run admission、control-store validation/recovery 與 PyQt section builders 拆成專責 modules；既有 facade/import identity 由 architecture tests 鎖住，避免拆分時產生 import cycle 或偷偷改掉外部契約。</p>
+    </section>
+
+    <section id="execution">
+      <h2>Execution lanes 與 plugin boundary</h2>
+      <p>所有 execution backend 都實作同一個 <code>ExecutionAdapter</code> contract，由 registry 回報 capability、limits 與 evidence ceiling。TISL 0.3.0 的 plugin contract 有明確相容範圍；bundled external-plugin examples 與 core 同步使用 0.3.0，並要求 <code>tisl&gt;=0.3,&lt;0.4</code>。</p>
+      <div class="cards">
+        <div class="card"><h3>Built-in / entry-point adapter</h3><p>Module descriptor 與 Python entry point 讓外部 execution plugin 不修改 core、API 或 GUI 即可被發現；conformance kit 仍要以 production <code>Pipeline</code> 驗證 contract。</p></div>
+        <div class="card"><h3>Trusted subprocess</h3><p>只執行 server-owned command configuration，並限制 timeout、stdout/stderr、protocol payload、cancel 與 cleanup。Installed plugin 與 worker 都是 trusted code，不是 OS sandbox。</p></div>
+        <div class="card"><h3>Remote bridge</h3><p>提供 bounded JSON client seam 與 timeout/cancel/protocol fault handling，讓外部 runtime 可被接入；它本身不是 ARTIQ gateway、production RPC/security stack 或 commissioned hardware integration。</p></div>
+        <div class="card"><h3>Evidence ceiling</h3><p>Run evidence 不得超過 descriptor 宣告的 claim ceiling；external descriptor 是 trusted self-declaration，不是 independent source attestation。Non-synthetic lane 在沒有 independent evidence issuer 時另封頂 <code>implemented</code>。Bundled lanes 目前都是 synthetic/reference；physical-shaped fake 只測 control boundary，不提高物理證據等級。</p></div>
+      </div>
+      <p>完整 SDK、descriptor 與部署邊界見 <a href="PLUGIN_PLATFORM.html">Plugin Platform</a>。</p>
     </section>
 
     <section id="comparison">
@@ -320,19 +359,29 @@ result = ExperimentRuntime(registry, now=clock).execute(Demo())</code></pre>
     </section>
 
     <section id="testing">
-      <h2>Testing & packaging</h2>
-      <pre><code>PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python -m pytest -p no:cacheprovider -q \
-  tests/unit/test_device_database.py \
-  tests/unit/test_device_runtime.py \
-  tests/unit/test_optimization_pipeline.py \
-  tests/contracts/test_service_http.py \
-  tests/architecture</code></pre>
+      <h2>Quality gates, support &amp; packaging</h2>
+      <p>0.3.0 把 release baseline 寫成可執行 gate。完整 suite 需要 dev 與 GUI extras；任何 gate 失敗都不能建立 release-ready artifact。下列命令只是在本機重跑 correctness 與 SSOT subset，不是完整 release verdict。</p>
+      <pre><code># Local correctness / SSOT subset — not the full release verdict
+python -m pip install -e '.[dev,gui]'
+python -m ruff check src tests tools plugins demos benchmarks
+python -m mypy
+python -m pytest -ra --cov=tisl --cov-branch --cov-report=term-missing
+PYTHONPATH=src python tools/render_ssot.py --check
+PYTHONPATH=src python tools/render_profiles.py --check</code></pre>
+      <div class="notice"><code>pytest -ra</code> 會列出 skips，但單獨執行不保證以非零狀態拒絕它們；release CI 另行解析摘要，任何 <code>SKIPPED</code> 都 fail。Packaging/plugin、fresh-history publication 與 artifact upload 也在獨立 CI jobs 執行。</div>
+      <div class="cards">
+        <div class="card"><h3>Correctness baseline</h3><p>Ruff correctness lint 需 0 findings；mypy 目前只對 contracts 與 selected atomic/control-store/admission/schema modules 做 strict gate；supported Python tests 需全通過且 0 skipped；combined branch/statement coverage floor 為 82%。</p></div>
+        <div class="card"><h3>Contract &amp; SSOT</h3><p>42 routes 都必須有 Draft 2020-12 request/response/error schema；route table、generated capability/profile documents 與手寫引用不得 drift。</p></div>
+        <div class="card"><h3>Distribution</h3><p>CI build wheel、在 isolated environment 安裝、執行 <code>pip check</code>、plugin discovery/conformance 與所有 demo entry points。Package versions 與 descriptor versions 必須一致。</p></div>
+        <div class="card"><h3>Publication</h3><p>Private development history 不直接發布；public candidate 由 allowlisted exporter 產生 one-root-commit snapshot、SHA-256 manifest，再掃描 tree、每個 Git blob 與 claim boundary。</p></div>
+      </div>
       <ul>
         <li><code>tisl.device_db/magic-reference.json</code> 與 <code>tisl.automation_profiles/*.json</code> 必須列入 wheel package-data。</li>
         <li>Architecture tests 守 contracts dependency、core no-I/O、service no-business-rules、frontend/API split。</li>
         <li>任何新的 public JSON result 都要有 schema/version 或由 API descriptor 自我描述。</li>
         <li>測試成功只代表對應 evidence level；沒有硬體量測不得寫成 hardware verification。</li>
       </ul>
+      <p>Linux full-suite 是 merge gate；macOS 只承諾 <a href="SUPPORT_MATRIX.md">Support Matrix</a> 列出的 targeted smoke。完整命令、typing scope、coverage baseline 與 publication scanner 見 <a href="QUALITY_GATES.md">Quality Gates</a>。</p>
     </section>
 
     <section id="limits">
@@ -342,6 +391,7 @@ result = ExperimentRuntime(registry, now=clock).execute(Demo())</code></pre>
         <li>Ideal statevector 不模擬 decoherence、crosstalk、SPAM、drift、readout discrimination 或 analog electronics。</li>
         <li>沒有 hard real-time core、RTIO、FPGA gateware、DMA、distributed scheduler 或 controller manager。</li>
         <li>沒有 bundled real non-synthetic adapter；hardware HTTP tests 使用不做外部 I/O 的 physical-shaped fake。</li>
+        <li>Installed execution plugin 與 subprocess worker 是 trusted code；protocol bounds、schema validation 與 secret scan 不構成 OS sandbox。</li>
         <li>Process-lifetime controller ownership 由 resolved control-store path canonical 決定，per-run lease 另存且全部追蹤；改 lease path 不能取得第二 ownership。Caller 必須 close，active 或任何 open/retained lease 都會拒絕並保留 ownership。Unsafe retention 仍需 process shutdown/out-of-band recovery；process-crash lock release 不等於 safe-state evidence。此 boundary 目前只支援 macOS/Linux；Windows 不支援。</li>
         <li>Remote transport 是契約類型，不等於已提供 production RPC/security implementation。</li>
         <li>AutoCalibration 的 synthetic preview、DAG 與 write gate 已實作；沒有 trusted-real provider，因此不宣稱已完成真實設備校正寫回。</li>
@@ -360,6 +410,6 @@ result = ExperimentRuntime(registry, now=clock).execute(Demo())</code></pre>
     </section>
   </main>
 
-  <footer>Manually maintained self-contained engineering guide; machine-generated capability status is in CAPABILITY_MAP.html. No CDN, external script, font, image, or stylesheet dependency.</footer>
+  <footer>Last reconciled with the TISL 0.3.0 release-candidate worktree on 2026-08-09. Manually maintained, self-contained engineering guide; machine-generated capability status is in CAPABILITY_MAP.html. No CDN, external script, font, image, or stylesheet dependency.</footer>
 </body>
 </html>

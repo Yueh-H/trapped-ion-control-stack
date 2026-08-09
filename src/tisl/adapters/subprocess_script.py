@@ -24,7 +24,6 @@ import selectors
 import signal
 import subprocess
 import time
-from collections.abc import Callable
 from typing import Any, NoReturn
 
 from ..contracts import (

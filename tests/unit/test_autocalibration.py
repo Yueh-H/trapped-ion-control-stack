@@ -3,7 +3,7 @@ from dataclasses import replace
 import pytest
 
 from tisl.calibration.autocal import (
-    Candidate, MS_GATE_PHASE, Provenance, Quality, RABI_PI_TIME, TrustedEvidence, commit, preview,
+    MS_GATE_PHASE, Provenance, RABI_PI_TIME, TrustedEvidence, commit, preview,
     recipe_catalog,
 )
 from tisl.calibration.graph import CalibrationGraph, CalibrationGraphError, CalibrationNode, CalibrationState

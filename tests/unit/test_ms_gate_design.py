@@ -22,6 +22,7 @@ from tisl.compiler.ms_gate import (
     robustness,
     sampled_sinusoid,
     solve_rabi_khz,
+    trajectory,
     validate,
 )
 from tisl.compiler.profiles import magic_reference, raman_reference
@@ -70,6 +71,24 @@ def test_a_gate_cut_short_does_not_close():
                        segments=(MSSegment(duration_us=140.0),))
     assert closure_error(short) > 0.1
     assert truncated.gate_us == pytest.approx(SPEC.gate_us)
+
+
+@pytest.mark.parametrize("detuning_error_khz", [-0.5, 0.0, 0.375])
+def test_fast_closure_endpoint_matches_the_declared_midpoint_trajectory(
+    detuning_error_khz,
+):
+    shaped = SPEC.with_segments((
+        MSSegment(1.0, 0.0),
+        MSSegment(1.0, 0.17),
+        MSSegment(1.0, -0.23),
+        MSSegment(1.0, 0.41),
+    ))
+    endpoint = trajectory(shaped, detuning_error_khz=detuning_error_khz)[-1]
+    expected = abs(endpoint) / (shaped.gate_us * 1e-6)
+
+    assert closure_error(
+        shaped, detuning_error_khz=detuning_error_khz,
+    ) == pytest.approx(expected, rel=1e-12, abs=1e-15)
 
 
 # --- 相位調變：有調變 ≠ 穩健 --------------------------------------------------

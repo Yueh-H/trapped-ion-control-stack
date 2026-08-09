@@ -1,0 +1,27 @@
+trapped-ion-systems-engineering (tisl)
+Copyright 2026 Jen-Yueh Hsiao
+
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+------------------------------------------------------------------------------
+出處聲明 / Provenance statement
+------------------------------------------------------------------------------
+
+本 repository 是為公開展示而**獨立實作**的參考平台。
+
+它的設計受作者在離子阱量子控制系統上的工作經驗啟發，但**不包含任何來自
+非公開 repository 的原始碼、設定資料、校正數值、硬體對應關係或量測證據**。
+
+具體而言：
+
+- 所有程式碼為本 repository 原創撰寫。
+- 所有示範用的設定、校正值與波形資料為合成產生，不對應任何真實裝置。
+- 依 `tools/build_public_snapshot.py` 產生、允許公開的 snapshot 使用全新的單一 root
+  commit，未攜帶 private development repository 的既有 Git history。
+- 本 repository 不宣稱任何真離子（physical-ion）的實驗結果。
+
+This repository is an independent implementation created for public
+demonstration. Its design is informed by the author's work on trapped-ion
+quantum control systems, but it contains no source code, configuration data,
+calibration values, hardware mappings, or measurement evidence from any
+non-public repository. All demonstration data is synthetic.

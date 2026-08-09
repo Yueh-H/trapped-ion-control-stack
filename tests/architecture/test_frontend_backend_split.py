@@ -20,6 +20,10 @@ SERVICE = ROOT / "src" / "tisl" / "service"
 GUI = ROOT / "src" / "tisl" / "gui"
 
 
+def _sources(*names: str) -> str:
+    return "\n".join((GUI / name).read_text(encoding="utf-8") for name in names)
+
+
 def _imports(path: Path) -> set[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"))
     result: set[str] = set()
@@ -95,8 +99,15 @@ def test_the_gui_has_one_transport_module_and_no_screen_opens_network_connection
 
 def test_scan_and_fullstack_are_separate_native_tabs_with_schema_driven_controls():
     window = (GUI / "main_window.py").read_text(encoding="utf-8")
-    scan = (GUI / "scan_tab.py").read_text(encoding="utf-8")
-    fullstack = (GUI / "fullstack_tab.py").read_text(encoding="utf-8")
+    scan = _sources(
+        "scan_tab.py", "scan_layout.py", "scan_sections.py", "scan_workspace.py",
+        "scan_sequence.py", "scan_run.py",
+    )
+    fullstack = _sources(
+        "fullstack_tab.py", "fullstack_layout.py", "fullstack_sections.py",
+        "fullstack_workspace.py", "fullstack_circuit.py", "fullstack_automation.py",
+        "fullstack_control.py",
+    )
     assert 'self.tabs.addTab(self.scan, "Scan' in window
     assert 'self.tabs.addTab(self.fullstack, "Quantum Fullstack' in window
     for contract in ("payload[\"lanes\"]", "payload[\"profiles\"]", "payload[\"scans\"]",
@@ -117,8 +128,15 @@ def test_scan_and_fullstack_are_separate_native_tabs_with_schema_driven_controls
 
 
 def test_operator_workspaces_do_not_use_raw_json_as_the_primary_ui():
-    scan = (GUI / "scan_tab.py").read_text(encoding="utf-8")
-    fullstack = (GUI / "fullstack_tab.py").read_text(encoding="utf-8")
+    scan = _sources(
+        "scan_tab.py", "scan_layout.py", "scan_sections.py", "scan_workspace.py",
+        "scan_sequence.py", "scan_run.py",
+    )
+    fullstack = _sources(
+        "fullstack_tab.py", "fullstack_layout.py", "fullstack_sections.py",
+        "fullstack_workspace.py", "fullstack_circuit.py", "fullstack_automation.py",
+        "fullstack_control.py",
+    )
     presentation = (GUI / "structured_views.py").read_text(encoding="utf-8")
 
     for source in (scan, fullstack):

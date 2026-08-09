@@ -15,7 +15,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from ..contracts import (
     API_PREFIX,
@@ -31,7 +31,15 @@ DEFAULT_API_URL = "http://127.0.0.1:8420"
 class _RejectRedirects(urllib.request.HTTPRedirectHandler):
     """Turn every redirect response into HTTPError without issuing a follow-up."""
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
+    def redirect_request(
+        self,
+        req: Any,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> None:
         return None
 
 
@@ -120,12 +128,19 @@ class ApiClient:
             with _NO_REDIRECT_OPENER.open(request, timeout=self.timeout_s) as response:
                 raw = response.read()
         except urllib.error.HTTPError as exc:
-            raw = exc.read()
             try:
-                document = _strict_json(raw)
-                message = document.get("error", str(exc)) if isinstance(document, dict) else str(exc)
-            except (ValueError, json.JSONDecodeError):
-                message = raw.decode("utf-8", errors="replace") or str(exc)
+                raw = exc.read()
+                try:
+                    document = _strict_json(raw)
+                    message = (
+                        document.get("error", str(exc))
+                        if isinstance(document, dict)
+                        else str(exc)
+                    )
+                except (ValueError, json.JSONDecodeError):
+                    message = raw.decode("utf-8", errors="replace") or str(exc)
+            finally:
+                exc.close()
             raise ApiError(message, status=exc.code) from exc
         except (OSError, TimeoutError) as exc:
             raise ApiError(f"cannot reach {self.base_url}: {exc}") from exc
@@ -176,12 +191,12 @@ class ApiClient:
     def hardware_status(self) -> dict[str, Any]:
         """Return the authenticated physical-control status document."""
 
-        return self.get("/hardware/status")
+        return cast(dict[str, Any], self.get("/hardware/status"))
 
     def prepare_hardware_run(self, run_config: dict[str, Any]) -> dict[str, Any]:
         """Prepare a content-addressed plan without causing hardware output."""
 
-        return self.post("/hardware/runs/prepare", run_config)
+        return cast(dict[str, Any], self.post("/hardware/runs/prepare", run_config))
 
     def start_hardware_run(
         self,
@@ -192,16 +207,22 @@ class ApiClient:
     ) -> dict[str, Any]:
         """Start one exact prepared plan with an out-of-band approval."""
 
-        return self.post("/hardware/runs/start", {
-            "plan_sha256": plan_sha256,
-            "approval_id": approval_id,
-            "idempotency_key": idempotency_key,
-        })
+        return cast(
+            dict[str, Any],
+            self.post("/hardware/runs/start", {
+                "plan_sha256": plan_sha256,
+                "approval_id": approval_id,
+                "idempotency_key": idempotency_key,
+            }),
+        )
 
     def latch_software_inhibit(self, reason: str) -> dict[str, Any]:
         """Latch the server software inhibit; this is not a physical E-stop."""
 
-        return self.post("/hardware/software-inhibit", {"reason": reason})
+        return cast(
+            dict[str, Any],
+            self.post("/hardware/software-inhibit", {"reason": reason}),
+        )
 
     def run_events(self, run_id: str) -> list[dict[str, Any]]:
         """Read the durable event history for one run."""
@@ -251,7 +272,12 @@ class ApiClient:
         try:
             response = _NO_REDIRECT_OPENER.open(request, timeout=310.0)
         except urllib.error.HTTPError as exc:
-            raise ApiError(f"cannot open run stream: {exc}", status=exc.code) from exc
+            try:
+                message = f"cannot open run stream: {exc}"
+                status = exc.code
+            finally:
+                exc.close()
+            raise ApiError(message, status=status) from exc
         except (OSError, TimeoutError) as exc:
             raise ApiError(f"cannot open run stream: {exc}") from exc
 

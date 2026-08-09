@@ -11,7 +11,7 @@ import enum
 import math
 import re
 from dataclasses import dataclass, field
-from typing import Any, TypeAlias
+from typing import Any, TypeAlias, cast
 
 
 JsonScalar: TypeAlias = None | bool | int | float | str
@@ -121,8 +121,10 @@ def _validate_schema_definition(schema: dict[str, JsonValue], *, path: str) -> N
         if key in schema:
             _schema_number(schema[key], path=f"{path}.{key}")
     for key in ("min_items", "max_items"):
-        if key in schema and (type(schema[key]) is not int or int(schema[key]) < 0):
-            raise DeviceContractError(f"{path}.{key} must be a non-negative integer")
+        if key in schema:
+            limit = schema[key]
+            if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
+                raise DeviceContractError(f"{path}.{key} must be a non-negative integer")
     if schema_type == "array":
         items = schema.get("items")
         if not isinstance(items, dict):
@@ -140,11 +142,12 @@ def _validate_schema_definition(schema: dict[str, JsonValue], *, path: str) -> N
         additional = schema.get("additional_properties", False)
         if not isinstance(required, list) or any(not isinstance(item, str) for item in required):
             raise DeviceContractError(f"{path}.required must be an array of strings")
+        required_names = cast(list[str], required)
         if not isinstance(properties, dict):
             raise DeviceContractError(f"{path}.properties must be an object")
         if type(additional) is not bool:
             raise DeviceContractError(f"{path}.additional_properties must be bool")
-        unknown_required = sorted(set(required) - set(properties))
+        unknown_required = sorted(set(required_names) - set(properties))
         if unknown_required:
             raise DeviceContractError(
                 f"{path}.required names unknown properties {unknown_required}"
@@ -163,11 +166,11 @@ def _validate_json_schema(
         if schema_type == "integer" and type(value) is not int:
             raise DeviceContractError(f"{path} must be integer")
         number = _schema_number(value, path=path)
-        if "minimum" in schema and number < float(schema["minimum"]):  # type: ignore[arg-type]
+        if "minimum" in schema and number < _schema_number(schema["minimum"], path=f"{path}.minimum"):
             raise DeviceContractError(f"{path} must be >= {schema['minimum']}")
-        if "maximum" in schema and number > float(schema["maximum"]):  # type: ignore[arg-type]
+        if "maximum" in schema and number > _schema_number(schema["maximum"], path=f"{path}.maximum"):
             raise DeviceContractError(f"{path} must be <= {schema['maximum']}")
-        if "exclusive_minimum" in schema and number <= float(schema["exclusive_minimum"]):  # type: ignore[arg-type]
+        if "exclusive_minimum" in schema and number <= _schema_number(schema["exclusive_minimum"], path=f"{path}.exclusive_minimum"):
             raise DeviceContractError(f"{path} must be > {schema['exclusive_minimum']}")
         return
     if schema_type == "string":
@@ -181,10 +184,16 @@ def _validate_json_schema(
     if schema_type == "array":
         if not isinstance(value, list):
             raise DeviceContractError(f"{path} must be array")
-        if "min_items" in schema and len(value) < int(schema["min_items"]):  # type: ignore[arg-type]
-            raise DeviceContractError(f"{path} needs at least {schema['min_items']} items")
-        if "max_items" in schema and len(value) > int(schema["max_items"]):  # type: ignore[arg-type]
-            raise DeviceContractError(f"{path} accepts at most {schema['max_items']} items")
+        if "min_items" in schema:
+            minimum_items = schema["min_items"]
+            assert isinstance(minimum_items, int) and not isinstance(minimum_items, bool)
+            if len(value) < minimum_items:
+                raise DeviceContractError(f"{path} needs at least {minimum_items} items")
+        if "max_items" in schema:
+            maximum_items = schema["max_items"]
+            assert isinstance(maximum_items, int) and not isinstance(maximum_items, bool)
+            if len(value) > maximum_items:
+                raise DeviceContractError(f"{path} accepts at most {maximum_items} items")
         item_schema = schema["items"]
         assert isinstance(item_schema, dict)
         for index, item in enumerate(value):
@@ -196,7 +205,8 @@ def _validate_json_schema(
                 if not isinstance(item, dict) or field not in item:
                     raise DeviceContractError(f"{path}[{index}] is missing sum field {field!r}")
                 total += _schema_number(item[field], path=f"{path}[{index}].{field}")
-            if total > float(schema["sum_maximum"]):  # type: ignore[arg-type]
+            maximum_sum = _schema_number(schema["sum_maximum"], path=f"{path}.sum_maximum")
+            if total > maximum_sum:
                 raise DeviceContractError(
                     f"{path} summed {field}={total} exceeds {schema['sum_maximum']}"
                 )
@@ -206,14 +216,16 @@ def _validate_json_schema(
     properties = schema["properties"]
     required = schema.get("required", [])
     assert isinstance(properties, dict) and isinstance(required, list)
-    missing = sorted(set(required) - set(value))
+    property_schemas: dict[str, JsonValue] = properties
+    required_names = cast(list[str], required)
+    missing = sorted(set(required_names) - set(value))
     if missing:
         raise DeviceContractError(f"{path} is missing fields {missing}")
-    unknown = sorted(set(value) - set(properties))
+    unknown = sorted(set(value) - set(property_schemas))
     if unknown and not schema.get("additional_properties", False):
         raise DeviceContractError(f"{path} has unknown fields {unknown}")
     for key, item in value.items():
-        child = properties.get(key)
+        child = property_schemas.get(key)
         if isinstance(child, dict):
             _validate_json_schema(item, child, path=f"{path}.{key}")
 

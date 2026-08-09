@@ -2,7 +2,6 @@
 
 import json
 
-import pytest
 
 from tisl import records, registry
 from tisl.analysis import get as get_fitter

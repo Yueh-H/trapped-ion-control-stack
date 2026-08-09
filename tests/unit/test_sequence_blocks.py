@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import shutil
+import sys
 import textwrap
-from pathlib import Path
 
 import pytest
 
@@ -185,7 +184,6 @@ def test_run_level_readout_selection_drives_execution_and_evidence_limits():
     assert adapter.capability.extra_limits == limits_for_readout(READOUT_EDGE_COUNTER)
 
 
-BLOCKS_DIR = Path(__file__).resolve().parents[2] / "src" / "tisl" / "compiler" / "blocks"
 PLUGIN = textwrap.dedent(
     '''
     from tisl.contracts import BlockSpec
@@ -208,15 +206,24 @@ PLUGIN = textwrap.dedent(
 
 
 @pytest.fixture()
-def temporary_block():
-    path = BLOCKS_DIR / "spectroscopy_probe.py"
-    assert not path.exists()
+def temporary_block(tmp_path, monkeypatch):
+    from tisl.compiler import blocks as block_registry
+
+    plugin_dir = tmp_path / "block_plugins"
+    plugin_dir.mkdir()
+    monkeypatch.setattr(
+        block_registry,
+        "__path__",
+        [*block_registry.__path__, str(plugin_dir)],
+    )
+    path = plugin_dir / "spectroscopy_probe.py"
     path.write_text(PLUGIN, encoding="utf-8")
     try:
         yield path
     finally:
-        path.unlink(missing_ok=True)
-        shutil.rmtree(BLOCKS_DIR / "__pycache__", ignore_errors=True)
+        sys.modules.pop("tisl.compiler.blocks.spectroscopy_probe", None)
+        sys.modules.pop("tisl.compiler.blocks.spectroscopy_probe_clash", None)
+        monkeypatch.undo()
         all_blocks(refresh=True)
 
 
@@ -233,13 +240,11 @@ def test_adding_one_module_extends_registry_compiler_and_addresses(temporary_blo
 
 
 def test_duplicate_plugin_ids_fail_at_discovery(temporary_block):
-    clash = BLOCKS_DIR / "spectroscopy_probe_clash.py"
+    clash = temporary_block.with_name("spectroscopy_probe_clash.py")
     clash.write_text(PLUGIN, encoding="utf-8")
-    try:
-        with pytest.raises(BlockRegistryError, match="duplicate sequence block id"):
-            all_blocks(refresh=True)
-    finally:
-        clash.unlink(missing_ok=True)
+    # Keep the tmp_path-owned source available for coverage reporting. The
+    # fixture restores the package search path and registry cache.
+    with pytest.raises(BlockRegistryError, match="duplicate sequence block id"):
         all_blocks(refresh=True)
 
 

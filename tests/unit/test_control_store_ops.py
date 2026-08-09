@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 import stat
+from contextlib import closing
 
 import pytest
 
@@ -136,7 +137,7 @@ def _seed_bound_application_rows(subject: SqliteControlStore) -> dict:
 
 
 def _weaken_idempotency_schema(path):
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection, connection:
         connection.executescript(
             """
             ALTER TABLE idempotency RENAME TO idempotency_original;
@@ -177,7 +178,7 @@ def test_new_store_is_private_without_changing_existing_modes(tmp_path):
 
 def test_unknown_schema_fails_closed_before_any_database_write(tmp_path):
     subject = _store(tmp_path)
-    with sqlite3.connect(subject.path) as connection:
+    with closing(sqlite3.connect(subject.path)) as connection, connection:
         connection.execute(
             "UPDATE metadata SET value = '99' WHERE key = 'schema_version'"
         )
@@ -206,7 +207,7 @@ def test_unknown_schema_fails_closed_before_any_database_write(tmp_path):
 def test_mutated_v1_schema_is_rejected_before_existing_open_can_repair_it(tmp_path):
     subject = _store(tmp_path)
     _weaken_idempotency_schema(subject.path)
-    with sqlite3.connect(subject.path) as connection:
+    with closing(sqlite3.connect(subject.path)) as connection, connection:
         before_inventory = connection.execute(
             "SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY 1, 2"
         ).fetchall()
@@ -215,7 +216,7 @@ def test_mutated_v1_schema_is_rejected_before_existing_open_can_repair_it(tmp_pa
     with pytest.raises(ControlStoreError, match="schema does not match"):
         SqliteControlStore(subject.path)
 
-    with sqlite3.connect(subject.path) as connection:
+    with closing(sqlite3.connect(subject.path)) as connection, connection:
         after_inventory = connection.execute(
             "SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY 1, 2"
         ).fetchall()
@@ -242,13 +243,13 @@ def test_mutated_v1_schema_is_rejected_before_existing_open_can_repair_it(tmp_pa
 
 def test_schema_signature_includes_required_implicit_indexes(tmp_path):
     subject = _store(tmp_path)
-    with sqlite3.connect(subject.path) as connection:
+    with closing(sqlite3.connect(subject.path)) as connection, connection:
         required_sql = connection.execute(
             "SELECT sql FROM sqlite_schema "
             "WHERE type = 'table' AND name = 'idempotency'"
         ).fetchone()[0]
     _weaken_idempotency_schema(subject.path)
-    with sqlite3.connect(subject.path) as connection:
+    with closing(sqlite3.connect(subject.path)) as connection, connection:
         connection.execute("PRAGMA writable_schema = ON")
         connection.execute(
             "UPDATE sqlite_schema SET sql = ? "
@@ -325,7 +326,7 @@ def test_verify_detects_manifest_and_audit_tampering(tmp_path):
     assert verify_control_store(output).valid is False
 
     database = output / "control.sqlite3"
-    with sqlite3.connect(database) as connection:
+    with closing(sqlite3.connect(database)) as connection, connection:
         connection.execute(
             "UPDATE audit_log SET payload_json = '{\"x\":999}' WHERE sequence = 1"
         )
@@ -350,7 +351,7 @@ def test_verify_reports_inhibit_audit_mismatch_without_payload(tmp_path, mutatio
             "reset": "out_of_band_only_after_verified_safe_state",
             "is_physical_interlock": False,
         }
-        with sqlite3.connect(subject.path) as connection:
+        with closing(sqlite3.connect(subject.path)) as connection, connection:
             connection.execute(
                 "INSERT INTO control_state(key, value_json, updated_at_s) VALUES (?, ?, ?)",
                 (
@@ -364,7 +365,7 @@ def test_verify_reports_inhibit_audit_mismatch_without_payload(tmp_path, mutatio
         latch = subject.latch_inhibit(
             principal="sensitive-principal", reason="sensitive latch payload",
         )
-        with sqlite3.connect(subject.path) as connection:
+        with closing(sqlite3.connect(subject.path)) as connection, connection:
             if mutation == "deleted":
                 connection.execute(
                     "DELETE FROM control_state WHERE key = 'software_inhibit'"
@@ -429,7 +430,7 @@ def test_readable_invalid_json_is_sanitized_invalid_and_cli_exit_one(
     subject.latch_inhibit(
         principal="sensitive-principal", reason="sensitive payload",
     )
-    with sqlite3.connect(subject.path) as connection:
+    with closing(sqlite3.connect(subject.path)) as connection, connection:
         if target == "control_state":
             connection.execute(
                 "UPDATE control_state SET value_json = ? "
@@ -498,7 +499,7 @@ def test_every_json_column_corruption_rejects_verify_open_and_backup_safely(
 ):
     subject = _store(tmp_path)
     _seed_bound_application_rows(subject)
-    with sqlite3.connect(subject.path) as connection:
+    with closing(sqlite3.connect(subject.path)) as connection, connection:
         connection.execute(
             f'UPDATE "{table}" SET "{column}" = ?',
             ('{"sensitive-corruption":',),
@@ -690,7 +691,7 @@ def test_control_store_cli_json_and_exit_codes(tmp_path, capsys):
     assert backup_payload["valid"] is True
     assert verify_control_store(output).valid is True
 
-    with sqlite3.connect(subject.path) as connection:
+    with closing(sqlite3.connect(subject.path)) as connection, connection:
         connection.execute(
             "UPDATE metadata SET value = '99' WHERE key = 'schema_version'"
         )

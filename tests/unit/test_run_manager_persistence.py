@@ -9,7 +9,15 @@ from typing import Any
 
 import pytest
 
-from tisl.contracts import RunConfig, RunId, ScanAxis, TerminalState
+from tisl.contracts import (
+    LifecycleEvent,
+    Outcome,
+    Phase,
+    RunConfig,
+    RunId,
+    ScanAxis,
+    TerminalState,
+)
 from tisl.core import StreamCapacityError, StreamCapacityLimits
 from tisl.service import RunCapacityError, RunManager, RunRetentionPolicy
 from tisl.service.persistence import (
@@ -43,6 +51,242 @@ def _config(
 
 def _store(path: Path) -> SqliteControlStore:
     return SqliteControlStore(path, now=lambda: 1_000.0)
+
+
+def _patch_run_id_sequence(monkeypatch, *run_ids: RunId) -> None:
+    candidates = iter(run_ids)
+    monkeypatch.setattr(
+        RunId,
+        "mint",
+        classmethod(lambda _cls, _label, *, now: next(candidates)),
+    )
+
+
+def test_in_memory_run_id_collision_retries_before_broker_side_effects(
+    monkeypatch,
+) -> None:
+    manager = RunManager(source_commit="0" * 40)
+    first = manager.submit(
+        _config("first", points=2),
+        now="20260809-120000",
+        blocking=True,
+    )
+    fresh = RunId("20260809-120000-fresh-" + "b" * 24)
+    _patch_run_id_sequence(monkeypatch, first.run_id, fresh)
+
+    second = manager.submit(
+        _config("second", points=2),
+        now="20260809-120000",
+        blocking=True,
+    )
+
+    assert second.run_id == fresh
+    assert {row["run_id"] for row in manager.list_runs()} == {
+        str(first.run_id),
+        str(fresh),
+    }
+    assert manager.broker.stats()["runs"] == 2
+    assert manager.broker.stats()["pending_run_views"] == 0
+
+
+def test_retained_broker_run_id_collision_retries_before_begin(
+    monkeypatch,
+) -> None:
+    manager = RunManager(
+        source_commit="0" * 40,
+        retention=RunRetentionPolicy(max_run_handles=1, max_active_runs=1),
+        stream_capacity=StreamCapacityLimits(max_run_views=2),
+    )
+    first = manager.submit(
+        _config("broker-first", points=2),
+        now="20260809-120000",
+        blocking=True,
+    )
+    second = manager.submit(
+        _config("broker-second", points=2),
+        now="20260809-120001",
+        blocking=True,
+    )
+    assert manager.get(str(second.run_id)) is not None
+    retained_points = [
+        point.to_event() for point in manager.broker.view(second.run_id).points
+    ]
+    fresh = RunId("20260809-120002-broker-fresh-" + "c" * 24)
+    _patch_run_id_sequence(monkeypatch, second.run_id, fresh)
+
+    third = manager.submit(
+        _config("broker-third", points=2),
+        now="20260809-120002",
+        blocking=True,
+    )
+
+    assert third.run_id == fresh
+    assert manager.broker.view(first.run_id) is None
+    retained_second = manager.broker.view(second.run_id)
+    assert retained_second is not None
+    assert [point.to_event() for point in retained_second.points] == retained_points
+    assert manager.broker.view(fresh) is not None
+    assert manager.broker.stats()["rejected_after_commit"] == 0
+    assert manager.broker.stats()["pending_run_views"] == 0
+
+
+def test_broker_begin_existing_view_fails_closed_before_worker_or_intent(
+    tmp_path, monkeypatch,
+) -> None:
+    store = _store(tmp_path / "broker-begin-collision.sqlite3")
+    manager = RunManager(source_commit="0" * 40, store=store)
+    original_begin = manager.broker.begin
+    raced = False
+
+    def race_begin(run_id, *, context=None, reservation=None):
+        nonlocal raced
+        if reservation is not None and not raced:
+            raced = True
+            original_begin(run_id, context=context)
+            manager.broker.observe_lifecycle(
+                LifecycleEvent(
+                    run_id=run_id,
+                    phase=Phase.FINALIZED,
+                    outcome=Outcome.COMPLETED,
+                    state_rev=1,
+                )
+            )
+            assert manager.broker.current_run is None
+        return original_begin(
+            run_id,
+            context=context,
+            reservation=reservation,
+        )
+
+    monkeypatch.setattr(manager.broker, "begin", race_begin)
+
+    with pytest.raises(RuntimeError, match="retained broker view"):
+        manager.submit(
+            _config("broker-race", points=2),
+            now="20260809-120003",
+        )
+
+    assert raced is True
+    assert manager.list_runs() == []
+    assert store.load_run_rows() == []
+    assert manager._pending_run_ids == set()
+    status = manager.capacity_status()["run_manager"]
+    assert status["active_runs"] == 0
+    assert status["pending_admissions"] == 0
+    assert manager.broker.stats()["runs"] == 1
+    assert manager.broker.stats()["retained_points"] == 0
+    assert manager.broker.stats()["pending_run_views"] == 0
+    assert manager.broker.current_run is None
+
+
+def test_durable_run_id_collision_retries_without_touching_existing_row(
+    tmp_path, monkeypatch,
+) -> None:
+    store = _store(tmp_path / "durable-id-collision.sqlite3")
+    manager = RunManager(source_commit="0" * 40, store=store)
+    existing_cfg = _config("durable-existing", points=2)
+    existing = RunId("20260809-120000-durable-existing-" + "a" * 24)
+    existing_snapshot = {
+        "run_id": str(existing),
+        "profile_id": existing_cfg.profile_id,
+        "adapter": existing_cfg.adapter,
+        "total_points": existing_cfg.total_points,
+        "done": False,
+        "principal": "existing-owner",
+        "synthetic": True,
+        "effective_config_sha256": existing_cfg.sha256(),
+    }
+    store.record_run_intent(
+        run_id=str(existing),
+        config=existing_cfg.to_dict(),
+        snapshot=existing_snapshot,
+    )
+    fresh = RunId("20260809-120000-durable-fresh-" + "b" * 24)
+    _patch_run_id_sequence(monkeypatch, existing, fresh)
+
+    handle = manager.submit(
+        _config("new", points=2),
+        now="20260809-120000",
+        blocking=True,
+    )
+
+    assert handle.run_id == fresh
+    assert store.load_run_row(str(existing)) == {
+        "run_id": str(existing),
+        "config": json.loads(json.dumps(existing_cfg.to_dict())),
+        "snapshot": existing_snapshot,
+        "status": "active",
+    }
+    assert store.run_events(str(existing)) == []
+    assert manager.broker.stats()["runs"] == 1
+    assert manager.broker.stats()["pending_run_views"] == 0
+
+
+def test_durable_insert_race_rolls_back_then_retries_with_a_fresh_id(
+    tmp_path, monkeypatch,
+) -> None:
+    store = _store(tmp_path / "durable-id-race.sqlite3")
+    manager = RunManager(source_commit="0" * 40, store=store)
+    collided = RunId("20260809-120000-raced-" + "a" * 24)
+    fresh = RunId("20260809-120000-race-retry-" + "b" * 24)
+    _patch_run_id_sequence(monkeypatch, collided, fresh)
+    original = store.record_run_intent
+    calls = 0
+
+    def concurrent_insert_then_conflict(**kwargs) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            # Another controller wins the SQLite primary-key race with the
+            # same immutable intent bytes after our optimistic lookup.
+            original(**kwargs)
+        original(**kwargs)
+
+    monkeypatch.setattr(store, "record_run_intent", concurrent_insert_then_conflict)
+
+    handle = manager.submit(
+        _config("race", points=3),
+        now="20260809-120000",
+        blocking=True,
+    )
+
+    assert handle.run_id == fresh
+    assert calls == 2
+    assert store.load_run_row(str(collided))["status"] == "active"
+    assert store.run_events(str(collided)) == []
+    assert store.load_run_row(str(fresh))["status"] == "completed"
+    assert manager.broker.stats()["runs"] == 1
+    assert manager.broker.stats()["pending_run_views"] == 0
+
+
+def test_exhausted_run_id_retries_release_all_admission_state(monkeypatch) -> None:
+    manager = RunManager(source_commit="0" * 40)
+    existing = manager.submit(
+        _config("existing", points=2),
+        now="20260809-120000",
+        blocking=True,
+    )
+    monkeypatch.setattr(
+        RunId,
+        "mint",
+        classmethod(lambda _cls, _label, *, now: existing.run_id),
+    )
+
+    with pytest.raises(RuntimeError, match="after 8 attempts"):
+        manager.submit(_config("exhausted", points=2), now="20260809-120000")
+
+    assert [row["run_id"] for row in manager.list_runs()] == [str(existing.run_id)]
+    assert manager.broker.stats()["runs"] == 1
+    assert manager.broker.stats()["pending_run_views"] == 0
+    assert manager._pending_run_ids == set()
+    status = manager.capacity_status()["run_manager"]
+    assert status["pending_admissions"] == 0
+    assert status["pending_work"] == {
+        "points": 0,
+        "total_shots": 0,
+        "dense_result_cells": 0,
+        "photon_histogram_cells": 0,
+    }
 
 
 def test_broker_capacity_failure_precedes_durable_intent_and_releases_admission(

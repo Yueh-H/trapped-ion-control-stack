@@ -60,16 +60,35 @@ Screenshots and example output must be generated from bundled synthetic
 profiles. A visual resemblance to a laboratory workflow does not upgrade its
 claim level.
 
-## Fresh-history rule
+## History rewrite and purge rule
 
 Deleting a sensitive file from the working tree does not remove it from Git
-history. A public repository must therefore be created from the sanitized
-snapshot builder as a new root history. It must not publish this private
-development repository's existing `.git` directory or hidden branches.
+history. This repository preserves a selectively rewritten legacy history:
+forbidden files were removed from every reachable ref, sensitive blobs and
+commit messages were replaced, and the rewritten heads and tags must be
+force-updated together. A server-side cleanup is not complete until stale pull
+request refs, cached views, and unreachable objects have also been purged by
+the hosting provider.
 
-The private repository remains the engineering workspace. The generated public
-snapshot is the only candidate for changing visibility or pushing to a public
-remote.
+Use `python tools/check_publication.py --allow-rewritten-history` to scan every
+reachable blob and commit message without imposing the one-root fresh-snapshot
+topology rule. The snapshot builder remains the safer alternative when a
+history cannot be sanitized with confidence.
+
+## Continuous-ingestion controls
+
+Every contributor should install the versioned hook with
+`sh tools/install_git_hooks.sh`. The hook exports the staged index into a
+temporary tree and runs `tools/check_publication.py --tree-only` against that
+exact tree. The pull-request workflow repeats the scanner in a clean runner and
+the repository security settings add provider-level push protection when
+available. A hook can be bypassed locally, and provider scanners do not detect
+every confidential datum, so the review checklist and human provenance sign-off
+remain mandatory.
+
+The repository-root `AGENTS.md` is the durable project memory for automation:
+before any external upload, uncertain or possibly sensitive material must be
+paused for explicit user confirmation and sanitized before staging.
 
 ## Required release gates
 

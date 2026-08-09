@@ -16,6 +16,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..atomic_io import atomic_write_json
 from ..contracts import CalibrationEntry, CalibrationRejected, DataSource
 
 #: 擬合品質下限。低於這個值的擬合，其最佳值沒有意義。
@@ -97,8 +98,7 @@ class CalibrationStore:
             },
             "history": self.history,
         }
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
+        atomic_write_json(path, payload, indent=2, sort_keys=True)
 
     @classmethod
     def load(cls, path: Path) -> "CalibrationStore":

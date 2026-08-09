@@ -32,7 +32,11 @@ def _payload(adapter: SoftwareSimulationAdapter) -> list[dict[str, object]]:
     points = []
     adapter.execute(
         _fixed_config(adapter=adapter.name),
-        RunId.mint("fixed", now="20260808-000000", entropy="cafe"),
+        RunId.mint(
+            "fixed",
+            now="20260808-000000",
+            entropy="cafe" * 6,
+        ),
         lambda point: points.append(point) or True,
     )
     return [asdict(point) for point in points]

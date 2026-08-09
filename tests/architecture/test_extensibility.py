@@ -4,16 +4,14 @@
 這個檔案把它變成一個會失敗的數字。
 """
 
-import shutil
 import subprocess
+import sys
 import textwrap
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-ADAPTERS = ROOT / "src" / "tisl" / "adapters"
-
 NEW_ADAPTER = textwrap.dedent(
     '''
     """暫時性的示範 adapter，用來量測擴充成本。"""
@@ -51,9 +49,18 @@ NEW_ADAPTER = textwrap.dedent(
 
 
 @pytest.fixture()
-def temporary_adapter():
-    path = ADAPTERS / "demo_awg.py"
-    assert not path.exists(), "demo_awg.py should not be committed"
+def temporary_adapter(tmp_path, monkeypatch):
+    from tisl import adapters as adapters_pkg
+    from tisl import registry
+
+    plugin_dir = tmp_path / "adapter_plugins"
+    plugin_dir.mkdir()
+    monkeypatch.setattr(
+        adapters_pkg,
+        "__path__",
+        [*adapters_pkg.__path__, str(plugin_dir)],
+    )
+    path = plugin_dir / "demo_awg.py"
     before = subprocess.run(
         ["git", "status", "--porcelain", "--", "src/tisl"],
         cwd=ROOT, capture_output=True, text=True, check=True,
@@ -63,8 +70,10 @@ def temporary_adapter():
     try:
         yield path, modified_before
     finally:
-        path.unlink(missing_ok=True)
-        shutil.rmtree(ADAPTERS / "__pycache__", ignore_errors=True)
+        sys.modules.pop("tisl.adapters.demo_awg", None)
+        sys.modules.pop("tisl.adapters.demo_awg_clash", None)
+        monkeypatch.undo()
+        registry.all_descriptors(refresh=True)
 
 
 def test_adding_a_lane_modifies_zero_existing_files(temporary_adapter):
@@ -108,13 +117,11 @@ def test_duplicate_backend_ids_fail_at_registration(temporary_adapter):
     """衝突要在註冊當下就被抓到，不是在執行到一半時。"""
     from tisl import registry
 
-    clash = ADAPTERS / "demo_awg_clash.py"
+    clash = temporary_adapter[0].with_name("demo_awg_clash.py")
     clash.write_text(NEW_ADAPTER, encoding="utf-8")
-    try:
-        with pytest.raises(registry.RegistryError, match="duplicate backend id"):
-            registry.all_descriptors(refresh=True)
-    finally:
-        clash.unlink(missing_ok=True)
+    # Keep the tmp_path-owned source available for coverage reporting. The
+    # fixture restores the package search path and registry cache.
+    with pytest.raises(registry.RegistryError, match="duplicate backend id"):
         registry.all_descriptors(refresh=True)
 
 

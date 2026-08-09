@@ -1,16 +1,37 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools==84.0.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "tisl-artiq-bridge"
-version = "0.1.0"
+version = "0.3.0"
 description = "Vendor-neutral TISL client descriptor for a separately deployed ARTIQ gateway"
-requires-python = ">=3.11"
-dependencies = ["tisl>=0.2,<0.3"]
+readme = "README.md"
+requires-python = ">=3.11,<3.15"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Jen-Yueh Hsiao" }]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+]
+dependencies = ["tisl>=0.3,<0.4"]
+
+[project.urls]
+Repository = "https://github.com/Yueh-H/trapped-ion-control-studio"
+Documentation = "https://github.com/Yueh-H/trapped-ion-control-studio#readme"
 
 [project.entry-points."tisl.execution_adapters"]
 artiq_bridge = "tisl_artiq_bridge.adapter:DESCRIPTOR"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools]
+license-files = ["LICENSE", "NOTICE"]

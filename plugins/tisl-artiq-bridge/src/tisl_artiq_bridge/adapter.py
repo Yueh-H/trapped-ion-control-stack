@@ -12,6 +12,8 @@ import os
 from tisl.adapters.remote_bridge import RemoteBridgeAdapter
 from tisl.plugin_sdk import AdapterCapability, ClaimLevel, PluginDescriptor
 
+from . import __version__
+
 ARTIQ_BRIDGE_CAPABILITY = AdapterCapability(
     adapter="artiq_bridge",
     max_claim_level=ClaimLevel.INTEGRATION_TESTED,
@@ -54,7 +56,7 @@ DESCRIPTOR = PluginDescriptor(
     plugin_id="artiq_bridge",
     capability=ARTIQ_BRIDGE_CAPABILITY,
     make=_make_from_environment,
-    implementation_version="0.1.0",
+    implementation_version=__version__,
     summary="Client-only descriptor for a separately deployed ARTIQ gateway.",
     limits={"max_qubits": 12, "max_concurrent_runs": 4},
 )

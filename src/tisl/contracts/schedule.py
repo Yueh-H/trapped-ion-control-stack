@@ -220,28 +220,62 @@ def apply(schedule: PulseSchedule, block: str, param: str, value: float) -> Puls
 
     if scope == "qubit":
         qubit = int(key)
-        params = {**schedule.qubit_params, qubit: {**schedule.qubit_params[qubit], param: value}}
+        params: dict[int, dict[str, float]] = {
+            **schedule.qubit_params,
+            qubit: {**schedule.qubit_params[qubit], param: value},
+        }
         return replace(schedule, qubit_params=params)
 
     if scope == "channel":
-        params = {**schedule.channel_params, key: {**schedule.channel_params[key], param: value}}
-        return replace(schedule, channel_params=params)
+        channel_params: dict[str, dict[str, float]] = {
+            **schedule.channel_params,
+            key: {**schedule.channel_params[key], param: value},
+        }
+        return replace(schedule, channel_params=channel_params)
 
     if scope == "op":
         index = int(key)
         ops = list(schedule.ops)
-        ops[index] = replace(ops[index], **{param: value})
+        ops[index] = _replace_pulse_parameter(ops[index], param, value)
         return resequence(replace(schedule, ops=tuple(ops)))
 
     if scope == "gate":
-        ops = [replace(op, **{param: value}) if op.origin_kind == key else op for op in schedule.ops]
+        ops = [
+            _replace_pulse_parameter(op, param, value) if op.origin_kind == key else op
+            for op in schedule.ops
+        ]
         return resequence(replace(schedule, ops=tuple(ops)))
 
     if scope == "block":
-        ops = [replace(op, **{param: value}) if op.block_id == key else op for op in schedule.ops]
+        ops = [
+            _replace_pulse_parameter(op, param, value) if op.block_id == key else op
+            for op in schedule.ops
+        ]
         return resequence(replace(schedule, ops=tuple(ops)))
 
     raise ScheduleError(f"unknown address scope {scope!r}")
+
+
+def _replace_pulse_parameter(op: PulseOp, param: str, value: float) -> PulseOp:
+    """Typed replacement for the closed sweepable PulseOp field set."""
+
+    if param == "start_us":
+        return replace(op, start_us=value)
+    if param == "duration_us":
+        return replace(op, duration_us=value)
+    if param == "freq_mhz":
+        return replace(op, freq_mhz=value)
+    if param == "phase_turns":
+        return replace(op, phase_turns=value)
+    if param == "amplitude":
+        return replace(op, amplitude=value)
+    if param == "pm_freq_mhz":
+        return replace(op, pm_freq_mhz=value)
+    if param == "pm_depth":
+        return replace(op, pm_depth=value)
+    if param == "detuning_mhz":
+        return replace(op, detuning_mhz=value)
+    raise ScheduleError(f"pulse parameter {param!r} is not sweepable")
 
 
 def apply_all(schedule: PulseSchedule, assignments: dict[tuple[str, str], float]) -> PulseSchedule:

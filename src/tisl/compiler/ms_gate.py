@@ -175,15 +175,59 @@ def trajectory(spec: MSGateSpec, *, detuning_error_khz: float = 0.0) -> list[com
     return points
 
 
+def _trajectory_endpoint(spec: MSGateSpec, *, detuning_error_khz: float = 0.0) -> complex:
+    """Return the same midpoint-rule endpoint as :func:`trajectory` without its history.
+
+    Optimization asks for the endpoint millions of times but never consumes the
+    intermediate samples.  Each constant-phase segment is a finite geometric
+    series, so evaluating that series directly preserves the declared midpoint
+    model while avoiding a ``segments * SAMPLES_PER_SEGMENT`` allocation and
+    Python loop for every objective probe.
+    """
+    if not math.isfinite(detuning_error_khz):
+        raise MSGateError("detuning error must be finite")
+    angular_frequency = 2.0 * math.pi * (
+        spec.detuning_khz + detuning_error_khz
+    ) * 1e3
+    alpha = 0j
+    elapsed_s = 0.0
+
+    for segment in spec.segments:
+        duration_s = segment.duration_us * 1e-6
+        step_s = duration_s / SAMPLES_PER_SEGMENT
+        sample_rotation = cmath.exp(1j * angular_frequency * step_s)
+        denominator = sample_rotation - 1.0
+        first_sample = cmath.exp(
+            1j * angular_frequency * (elapsed_s + step_s / 2.0)
+        )
+        if abs(denominator) < 1e-12:
+            # Near an integer sample rotation, direct division loses precision.
+            # This rare path is still bounded by the fixed sampling contract.
+            sample_sum = sum(
+                cmath.exp(
+                    1j * angular_frequency * (elapsed_s + (index + 0.5) * step_s)
+                )
+                for index in range(SAMPLES_PER_SEGMENT)
+            )
+        else:
+            sample_sum = first_sample * (
+                (sample_rotation ** SAMPLES_PER_SEGMENT - 1.0) / denominator
+            )
+        phase = cmath.exp(2j * math.pi * segment.phase_turns)
+        alpha += phase * step_s * sample_sum
+        elapsed_s += duration_s
+    return alpha
+
+
 def closure_error(spec: MSGateSpec, *, detuning_error_khz: float = 0.0) -> float:
     """``|α(τ)|`` 正規化到「完全不閉合」的尺度。0 = 閉合，1 = 最糟。
 
     分母是「所有相位同調累加」的情形（也就是軌跡走成一條直線），
     所以這個數是無量綱、可跨設計比較的。
     """
-    points = trajectory(spec, detuning_error_khz=detuning_error_khz)
     worst = spec.gate_us * 1e-6
-    return abs(points[-1]) / worst if worst > 0 else 0.0
+    endpoint = _trajectory_endpoint(spec, detuning_error_khz=detuning_error_khz)
+    return abs(endpoint) / worst if worst > 0 else 0.0
 
 
 def enclosed_area(spec: MSGateSpec) -> float:

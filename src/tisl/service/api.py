@@ -36,6 +36,7 @@ from ..contracts import (
     PARAMETER_WORKSPACE_SCHEMA,
 )
 from ..contracts.plugin import PLUGIN_CATALOG_PATH, PLUGIN_CATALOG_SCHEMA
+from .api_schemas import route_schema_refs, schema_catalog
 from .security import CONTROL_AUDITOR_ROLE
 
 
@@ -141,6 +142,7 @@ class Route:
             "role_policy": self.role_policy,
             "idempotency": self.idempotency,
             "safety_class": self.safety_class,
+            "contracts": route_schema_refs(self.method, self.path),
         }
 
 
@@ -319,7 +321,8 @@ ROUTES: tuple[Route, ...] = (
           required_role="physical_operator"),
     _physical(f"{API_PREFIX}/hardware/runs/prepare", "prepare_hardware_run",
               "Create a hash-bound plan from server-owned admission and fresh readback; no output.",
-              request_fields=("adapter", "axes", "shots", "analysis", "profile_id", "qubits", "extras"),
+              request_fields=("adapter", "axes", "shots", "seed", "analysis", "label",
+                              "profile_id", "qubits", "extras"),
               idempotency="content_addressed"),
     _physical(f"{API_PREFIX}/hardware/runs/start", "start_hardware_run",
               "Start an exact prepared plan with one-shot approval and an idempotency key.",
@@ -393,6 +396,7 @@ def descriptor() -> dict[str, Any]:
         "api_route_count": API_ROUTE_COUNT,
         "limits": {"request_body_bytes": MAX_REQUEST_BODY_BYTES},
         "routes": [route.to_dict() for route in ROUTES],
+        "schema_catalog": schema_catalog(ROUTES),
         "schemas": {
             "plugin_catalog": {
                 "schema_version": PLUGIN_CATALOG_SCHEMA,

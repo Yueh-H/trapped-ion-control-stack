@@ -27,7 +27,7 @@ from __future__ import annotations
 import ast
 import math
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -165,7 +165,7 @@ class Circuit:
 # 只放**真的需要**的幾個。一個號稱支援 40 種閘、其中 33 種沒有測試的
 # 編譯器，比一個只支援 7 種的編譯器更難信任。
 
-def _one(kind: str):
+def _one(kind: str) -> Callable[[tuple[int, ...], float], list[NativeOp]]:
     def build(qubits: tuple[int, ...], angle: float) -> list[NativeOp]:
         return [NativeOp(kind=kind, q1=qubits[0], angle=angle)]
     return build

@@ -14,6 +14,8 @@ from tisl.plugin_sdk import (
     ScriptSpec,
 )
 
+from . import __version__
+
 PLUGIN_ID = "trusted_script_demo"
 PACKAGE_DIR = Path(__file__).resolve().parent
 
@@ -46,7 +48,7 @@ DESCRIPTOR = PluginDescriptor(
     plugin_id=PLUGIN_ID,
     capability=CAPABILITY,
     make=_make,
-    implementation_version="0.1.0",
+    implementation_version=__version__,
     summary="Reference trusted JSONL subprocess plugin with deterministic output.",
     config_schema={
         "parameters": [{

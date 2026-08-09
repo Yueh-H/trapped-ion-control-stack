@@ -16,3 +16,20 @@ demos/**/out/
 *.bak
 *.bak-*
 *.bak.*
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Local credentials and private material never belong in Git. The publication
+# scanner is authoritative; these patterns are only the first accidental-add
+# barrier.
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+*.secrets
+credentials.json

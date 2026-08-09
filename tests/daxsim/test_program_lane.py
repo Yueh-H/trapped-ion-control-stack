@@ -5,7 +5,6 @@ the ARTIQ compiler。edge-counter readout 是 deterministic constant-rate photon
 source，不構成硬體或 vendor runtime 驗證。
 """
 
-import math
 
 import pytest
 
@@ -13,7 +12,7 @@ from tisl import registry
 from tisl.analysis import get as get_fitter
 from tisl.compiler import compile_qasm
 from tisl.compiler.modalities.microwave_nearfield import REF_RABI_KHZ
-from tisl.compiler.profiles import magic_reference, raman_reference
+from tisl.compiler.profiles import magic_reference
 from tisl.contracts import RunConfig, RunId, ScanAxis, TerminalState
 from tisl.core import Pipeline
 from tisl.core.faults import Fault, FaultKind

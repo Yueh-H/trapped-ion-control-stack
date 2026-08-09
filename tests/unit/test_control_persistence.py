@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from contextlib import closing
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -260,7 +261,7 @@ def test_hardware_finalization_reconciles_commit_success_with_lost_ack(
 
     forged_event = dict(terminal_events[0])
     forged_event["detail"] = {"durable_lifecycle_complete": False}
-    with sqlite3.connect(subject.path) as connection:
+    with closing(sqlite3.connect(subject.path)) as connection, connection:
         connection.execute(
             "UPDATE run_events SET payload_json = ? WHERE run_id = ? AND sequence = 1",
             (
@@ -296,7 +297,7 @@ def test_software_inhibit_is_persistent_and_idempotent(tmp_path):
 def test_deleted_or_modified_inhibit_row_cannot_disagree_with_latch_audit(tmp_path):
     deleted = store(tmp_path / "deleted")
     deleted.latch_inhibit(principal="operator", reason="must remain latched")
-    with sqlite3.connect(deleted.path) as connection:
+    with closing(sqlite3.connect(deleted.path)) as connection, connection:
         connection.execute(
             "DELETE FROM control_state WHERE key = 'software_inhibit'"
         )
@@ -309,7 +310,7 @@ def test_deleted_or_modified_inhibit_row_cannot_disagree_with_latch_audit(tmp_pa
     modified = store(tmp_path / "modified")
     latch = modified.latch_inhibit(principal="operator", reason="original")
     forged = {**latch, "reason": "forged-safe-state"}
-    with sqlite3.connect(modified.path) as connection:
+    with closing(sqlite3.connect(modified.path)) as connection, connection:
         connection.execute(
             "UPDATE control_state SET value_json = ? "
             "WHERE key = 'software_inhibit'",
@@ -331,7 +332,7 @@ def test_inhibit_audit_binding_rejects_missing_or_extra_latch_entry(tmp_path):
         "reset": "out_of_band_only_after_verified_safe_state",
         "is_physical_interlock": False,
     }
-    with sqlite3.connect(missing.path) as connection:
+    with closing(sqlite3.connect(missing.path)) as connection, connection:
         connection.execute(
             "INSERT INTO control_state(key, value_json, updated_at_s) VALUES (?, ?, ?)",
             (
@@ -363,7 +364,7 @@ def test_inhibit_audit_binding_rejects_missing_or_extra_latch_entry(tmp_path):
 def test_inhibit_binding_uses_exact_json_types(tmp_path, field, replacement):
     subject = store(tmp_path)
     subject.latch_inhibit(principal="operator", reason="exact binding")
-    with sqlite3.connect(subject.path) as connection:
+    with closing(sqlite3.connect(subject.path)) as connection, connection:
         connection.row_factory = sqlite3.Row
         row = connection.execute(
             "SELECT * FROM audit_log WHERE sequence = 1"
@@ -523,7 +524,7 @@ def test_completed_idempotency_replay_rejects_mutated_or_unbound_response(
         )
         response["run_id"] = other_run_id
         encoded = json.dumps(response, sort_keys=True, separators=(",", ":"))
-    with sqlite3.connect(subject.path) as connection:
+    with closing(sqlite3.connect(subject.path)) as connection, connection:
         connection.execute(
             "UPDATE idempotency SET response_json = ?",
             (encoded,),
@@ -550,7 +551,7 @@ def test_valid_completed_replay_does_not_depend_on_audit_gate(tmp_path):
         target="controller",
         payload={"valid_before_tamper": True},
     )
-    with sqlite3.connect(subject.path) as connection:
+    with closing(sqlite3.connect(subject.path)) as connection, connection:
         connection.execute(
             "UPDATE audit_log SET payload_json = '{' WHERE sequence = 1"
         )
@@ -645,7 +646,7 @@ def test_invalid_audit_json_is_a_control_store_error(tmp_path, corrupt_payload):
     subject.append_audit(
         principal="operator", action="test", target="controller", payload={"ok": True},
     )
-    with sqlite3.connect(subject.path) as connection:
+    with closing(sqlite3.connect(subject.path)) as connection, connection:
         connection.execute(
             "UPDATE audit_log SET payload_json = ? WHERE sequence = 1",
             (corrupt_payload,),
@@ -749,7 +750,7 @@ def test_direct_run_events_default_preserves_complete_bounded_history(tmp_path):
         config=cfg.to_dict(),
         snapshot=_run_snapshot(cfg, run_id, synthetic=True),
     )
-    with sqlite3.connect(subject.path) as connection:
+    with closing(sqlite3.connect(subject.path)) as connection, connection:
         connection.executemany(
             """INSERT INTO run_events(
                    run_id, sequence, event_type, payload_json, occurred_at_s

@@ -14,6 +14,7 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import closing
 from dataclasses import dataclass
 
 import pytest
@@ -136,7 +137,8 @@ def _request(
         with urllib.request.urlopen(request, timeout=5) as response:
             return response.status, json.loads(response.read())
     except urllib.error.HTTPError as exc:
-        return exc.code, json.loads(exc.read())
+        with closing(exc):
+            return exc.code, json.loads(exc.read())
 
 
 def test_route_table_declares_conditional_physical_run_roles_and_handlers() -> None:

@@ -1,0 +1,293 @@
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from tools import build_public_snapshot, check_publication
+
+
+def _git(root: Path, *args: str) -> None:
+    subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+
+
+def _commit(root: Path, message: str) -> None:
+    _git(root, "add", "--all")
+    _git(
+        root,
+        "-c", "user.name=Publication Test",
+        "-c", "user.email=publication@example.invalid",
+        "commit", "-m", message,
+    )
+
+
+def _clean_repository(root: Path) -> None:
+    _git(root, "init", "--initial-branch=main")
+    (root / "capabilities.yaml").write_text("evidence_items: []\n", encoding="utf-8")
+    (root / "README.md").write_text("# Public reference\n", encoding="utf-8")
+    _commit(root, "Initial public snapshot")
+
+
+def _copy_publication_guard(root: Path) -> None:
+    project_root = Path(__file__).resolve().parents[2]
+    scanner = root / "tools" / "check_publication.py"
+    hook = root / "tools" / "git-hooks" / "pre-commit"
+    installer = root / "tools" / "install_git_hooks.sh"
+    scanner.parent.mkdir(parents=True, exist_ok=True)
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(project_root / "tools" / "check_publication.py", scanner)
+    shutil.copy2(project_root / "tools" / "git-hooks" / "pre-commit", hook)
+    shutil.copy2(project_root / "tools" / "install_git_hooks.sh", installer)
+    hook.chmod(hook.stat().st_mode | 0o111)
+    installer.chmod(installer.stat().st_mode | 0o111)
+
+
+def test_strict_publication_scan_accepts_clean_single_root_history(tmp_path) -> None:
+    _clean_repository(tmp_path)
+
+    assert check_publication.run(tmp_path) == []
+
+    (tmp_path / "README.md").write_text("# Updated public reference\n", encoding="utf-8")
+    _commit(tmp_path, "Update public reference")
+    assert any(
+        finding.check == "fresh-history" for finding in check_publication.run(tmp_path)
+    )
+    assert check_publication.run(tmp_path, require_fresh_history=False) == []
+
+
+def test_local_hook_scans_staged_index_even_if_worktree_is_cleaned(tmp_path) -> None:
+    _clean_repository(tmp_path)
+    _copy_publication_guard(tmp_path)
+    _commit(tmp_path, "Install publication guard")
+
+    subprocess.run(
+        ["sh", "tools/install_git_hooks.sh"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHON": sys.executable},
+    )
+    assert subprocess.run(
+        ["git", "config", "--local", "--get", "core.hooksPath"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip() == "tools/git-hooks"
+
+    fixture_value = "actual-" + "production-secret"
+    staged = tmp_path / "staged.txt"
+    staged.write_text('password = "' + fixture_value + '"\n', encoding="utf-8")
+    _git(tmp_path, "add", "staged.txt")
+    staged.write_text("synthetic placeholder\n", encoding="utf-8")
+    failed = subprocess.run(
+        [
+            "git",
+            "-c", "user.name=Publication Test",
+            "-c", "user.email=publication@example.invalid",
+            "commit", "-m", "Guard staged content",
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHON": sys.executable},
+    )
+
+    assert failed.returncode != 0
+    assert "credential" in (failed.stdout + failed.stderr).casefold()
+
+
+def test_strict_publication_scan_checks_tree_and_every_history_blob(tmp_path) -> None:
+    _clean_repository(tmp_path)
+    sensitive = "\n".join(
+        (
+            "endpoint = http://" + "10.42." + "19.233",
+            "path = /" + "Users/private-user/lab",
+            "source = artiq" + "controller",
+            "api_key = \"" + "gh" + "p_" + "A" * 35 + "\"",
+        )
+    )
+    (tmp_path / "private.txt").write_text(sensitive, encoding="utf-8")
+    private_message = "Update " + "source-" + "system-" + "inventory"
+    _commit(tmp_path, private_message)
+    (tmp_path / "private.txt").unlink()
+
+    checks = {finding.check for finding in check_publication.run(tmp_path)}
+
+    assert {"fresh-history", "network-address", "absolute-home", "private-provenance", "credential"} <= checks
+    assert any(
+        finding.check == "private-provenance"
+        and finding.location.startswith("git-message:")
+        for finding in check_publication.run(tmp_path)
+    )
+
+
+def test_strict_publication_scan_checks_extensionless_history_blobs(tmp_path) -> None:
+    _clean_repository(tmp_path)
+    (tmp_path / "PRIVATE_SOURCE").write_text(
+        "path = /" + "Users/private-user/lab\n",
+        encoding="utf-8",
+    )
+    _commit(tmp_path, "Add extensionless private source")
+    (tmp_path / "PRIVATE_SOURCE").unlink()
+
+    findings = check_publication.run(tmp_path)
+
+    assert any(
+        finding.check == "absolute-home" and "PRIVATE_SOURCE" in finding.location
+        for finding in findings
+    )
+
+
+def test_secret_scan_cannot_be_bypassed_by_json_yaml_or_binary_markers() -> None:
+    fixture_value = "actual-" + "production-secret"
+    basic_value = "dXNl" + "cjpwYXNzd29yZA=="
+    jwt_value = "eyJ" + "hbGciOiJIUzI1NiJ9" + "." + "eyJzdWIiOiIxMjM0NTY3ODkwIn0" + "." + "c2lnbmF0dXJl"
+    netrc_key = "pass" + "word"
+    samples = {
+        "docs/capture.bin": b"\0password = \"" + fixture_value.encode() + b"\"",
+        "config.json": ('{"password": "' + fixture_value + '"}').encode(),
+        "config.yaml": ("password: " + fixture_value).encode(),
+        "tools/check_publication.py": ("password = \"" + fixture_value + "\"").encode(),
+        "multiline.json": ('{"password":\n"' + fixture_value + '"}').encode(),
+        "generic-token.txt": ("token = \"" + fixture_value + "\"").encode(),
+        "generic-secret.txt": ("secret = \"" + fixture_value + "\"").encode(),
+        "short-password.txt": b'password = "' + b"real" + b'123"',
+        "prefixed-env.txt": ("TISL_REMOTE_BRIDGE_TOKEN=\"" + fixture_value + "\"").encode(),
+        "sdk-key.txt": ("AWS_SECRET_ACCESS_KEY=\"" + fixture_value + "\"").encode(),
+        "auth-header.txt": ("authorization=\"Bearer " + fixture_value + "\"").encode(),
+        "url-userinfo.txt": ("https://admin:" + fixture_value + "@example.invalid").encode(),
+        "basic-auth.txt": ("Authorization: Basic " + basic_value).encode(),
+        ".netrc": (
+            "machine example.invalid login operator " + netrc_key + " " + fixture_value
+        ).encode(),
+        "database-url.txt": (
+            "postgresql://operator:" + fixture_value + "@database.example.invalid/app"
+        ).encode(),
+        "standalone-jwt.txt": jwt_value.encode(),
+    }
+
+    for location, raw in samples.items():
+        findings = check_publication._content_findings(location, raw)
+        assert any(finding.check == "credential" for finding in findings), location
+
+
+def test_strict_scan_rejects_opaque_assets_without_a_sanitizer() -> None:
+    findings = check_publication._content_findings("docs/capture.png", b"\x89PNG\0opaque")
+
+    assert any(finding.check == "unsupported-binary" for finding in findings)
+
+
+def test_strict_scan_rejects_private_work_item_references() -> None:
+    reference = "P" + "R #42"
+
+    findings = check_publication._content_findings("CHANGELOG.md", reference.encode())
+
+    assert any(finding.check == "private-provenance" for finding in findings)
+
+
+def test_network_scan_covers_ipv4_ipv6_and_bracketed_url_hosts() -> None:
+    ipv4 = "198" + ".51.100.17"
+    ipv6 = "2001" + ":" + "db8" + "::" + "17"
+    samples = (
+        f"endpoint = http://{ipv4}:8420",
+        f"endpoint = https://[{ipv6}]:8443",
+        f"bind = {ipv6}",
+    )
+
+    for text in samples:
+        findings = check_publication._content_findings("config.txt", text.encode())
+        assert any(finding.check == "network-address" for finding in findings), text
+
+
+def test_network_scan_rejects_internal_hostnames() -> None:
+    internal_hostname = "control" + ".lab" + ".internal"
+    mixed_case_hostname = "Control" + ".Lab" + ".Internal"
+
+    for text in (
+        f"endpoint=https://{internal_hostname}/api",
+        f"https://{mixed_case_hostname}/api",
+    ):
+        findings = check_publication._content_findings("config.txt", text.encode())
+
+        assert any(finding.check == "network-address" for finding in findings), text
+
+
+def test_network_scan_allows_numeric_loopback_and_unspecified_bind_hosts() -> None:
+    loopback_v6 = ":" + ":1"
+    mapped_loopback = ":" + ":ffff:" + "127.0.0.1"
+    unspecified_v6 = ":" + ":"
+    text = "\n".join((
+        "http://127.0.0.1:8420",
+        f"http://[{loopback_v6}]:8420",
+        f"http://[{mapped_loopback}]:8420",
+        f"bind={unspecified_v6}",
+        "bind=0.0.0.0",
+    ))
+
+    findings = check_publication._content_findings("config.txt", text.encode())
+
+    assert not any(finding.check == "network-address" for finding in findings)
+
+
+def test_public_snapshot_allowlist_rejects_internal_and_generated_paths() -> None:
+    lower_inventory = "docs/source_" + "system_" + "inventory.md"
+    assert build_public_snapshot._allowed("src/tisl/contracts/run.py")
+    assert build_public_snapshot._allowed("docs/SUPPORT_MATRIX.md")
+    assert build_public_snapshot._allowed("AGENTS.md")
+    assert not build_public_snapshot._allowed("CLAUDE.md")
+    assert not build_public_snapshot._allowed("docs/private_INVENTORY.md")
+    assert not build_public_snapshot._allowed(lower_inventory)
+    assert not build_public_snapshot._allowed("docs/Review-Summary.md")
+    assert not build_public_snapshot._allowed("docs/.netrc")
+    assert not build_public_snapshot._allowed("src/tisl/__pycache__/run.pyc")
+    assert not build_public_snapshot._allowed("../outside.txt")
+
+
+def test_forbidden_paths_are_case_insensitive_and_cover_secret_configs(tmp_path) -> None:
+    _clean_repository(tmp_path)
+    forbidden = (
+        "docs/source_" + "system_" + "inventory.md",
+        "docs/Review-Summary.md",
+        "docs/.NeTrC",
+    )
+    for relative in forbidden:
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("redacted fixture\n", encoding="utf-8")
+
+    locations = {
+        finding.location for finding in check_publication.check_forbidden_paths(tmp_path)
+    }
+
+    assert set(forbidden) <= locations
+
+
+def test_snapshot_force_tracks_source_files_ignored_by_exported_gitignore(tmp_path) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    _git(source, "init", "--initial-branch=main")
+    (source / ".gitignore").write_text("docs/hidden.txt\n", encoding="utf-8")
+    hidden = source / "docs" / "hidden.txt"
+    hidden.parent.mkdir()
+    hidden.write_text("public fixture\n", encoding="utf-8")
+    _git(source, "add", ".gitignore")
+    _git(source, "add", "--force", "docs/hidden.txt")
+    _commit(source, "Tracked ignored fixture")
+
+    output = tmp_path / "public"
+    build_public_snapshot.build(output, verify=False, source_root=source)
+
+    indexed = subprocess.run(
+        ["git", "ls-files"], cwd=output, check=True, capture_output=True, text=True,
+    ).stdout.splitlines()
+    manifest = (output / "PUBLIC_SNAPSHOT_MANIFEST.json").read_text(encoding="utf-8")
+    assert "docs/hidden.txt" in indexed
+    assert '"path": "docs/hidden.txt"' in manifest
+    assert subprocess.run(
+        ["git", "status", "--porcelain", "--untracked-files=all"],
+        cwd=output, check=True, capture_output=True, text=True,
+    ).stdout == ""

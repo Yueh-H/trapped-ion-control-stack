@@ -2,6 +2,10 @@
 
 刻意把設定與證據存在同一個檔案裡：**replay 需要知道當初跑的是什麼**。
 把設定存在別處（或不存）的系統，事後只能靠人回想，那不叫可重現。
+
+Run record 與 raw artifact 各自以 atomic replace 落盤，但兩個檔案不是一個
+跨檔 transaction。若程序在兩次 replace 之間中止，record verification 會以
+缺少 artifact 或 hash 不符的方式 fail closed，不會假裝整組已提交。
 """
 
 from __future__ import annotations
@@ -12,6 +16,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from .atomic_io import atomic_write_json
 from .contracts import Artifact, LivePoint, RunConfig, RunId, RunResult, ScanAxis, sha256_of
 from .core.ports import ArtifactWriter
 
@@ -35,11 +40,13 @@ def record_dict(cfg: RunConfig, result: RunResult) -> dict[str, Any]:
 
 
 def save(cfg: RunConfig, result: RunResult, out_dir: Path) -> Path:
-    out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"{result.run_id}.json"
-    path.write_text(
-        json.dumps(record_dict(cfg, result), indent=2, sort_keys=True, ensure_ascii=False),
-        encoding="utf-8",
+    atomic_write_json(
+        path,
+        record_dict(cfg, result),
+        indent=2,
+        sort_keys=True,
+        ensure_ascii=False,
     )
     return path
 
@@ -53,15 +60,12 @@ def raw_writer(out_dir: Path) -> ArtifactWriter:
     """
 
     def write(run_id: RunId, points: list[LivePoint]) -> Artifact:
-        out_dir.mkdir(parents=True, exist_ok=True)
         name = f"{run_id}.points.json"
         payload = [
             {"index": p.index, "x": p.x, "y": p.y, "shots": p.shots, "counts": list(p.counts)}
             for p in points
         ]
-        (out_dir / name).write_text(
-            json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8"
-        )
+        atomic_write_json(out_dir / name, payload, indent=2, sort_keys=True)
         return Artifact(path=name, sha256=sha256_of(payload), kind="raw_points")
 
     return write

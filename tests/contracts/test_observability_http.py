@@ -10,6 +10,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from contextlib import closing
 
 import pytest
 
@@ -256,8 +257,9 @@ def test_storeless_http_run_work_budget_rejects_before_adapter_resolution() -> N
         )
         with pytest.raises(urllib.error.HTTPError) as exc:
             urllib.request.urlopen(request, timeout=2)
-        assert exc.value.code == 400
-        assert "point budget" in json.loads(exc.value.read())["error"]
+        with closing(exc.value) as response:
+            assert response.code == 400
+            assert "point budget" in json.loads(response.read())["error"]
         assert resolved == []
         assert manager.list_runs() == []
     finally:
@@ -278,8 +280,9 @@ def test_sse_capacity_is_rejected_with_429_before_stream_headers() -> None:
     try:
         with pytest.raises(urllib.error.HTTPError) as exc:
             urllib.request.urlopen(url, timeout=2)
-        assert exc.value.code == 429
-        payload = json.loads(exc.value.read())
+        with closing(exc.value) as response:
+            assert response.code == 429
+            payload = json.loads(response.read())
         assert "subscriber capacity" in payload["error"]
         assert manager.broker.stats()["subscribers"] == 1
         observability = manager.observability
@@ -385,8 +388,9 @@ def test_durable_event_endpoint_never_silently_truncates_legacy_history() -> Non
     try:
         with pytest.raises(urllib.error.HTTPError) as exc:
             urllib.request.urlopen(base, timeout=2)
-        assert exc.value.code == 409
-        assert "pagination" in json.loads(exc.value.read())["error"]
+        with closing(exc.value) as response:
+            assert response.code == 409
+            assert "pagination" in json.loads(response.read())["error"]
 
         with urllib.request.urlopen(
             base + "?after_sequence=0&limit=1000", timeout=2,

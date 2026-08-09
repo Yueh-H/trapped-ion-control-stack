@@ -9,6 +9,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from contextlib import closing
 
 import pytest
 
@@ -122,16 +123,18 @@ def test_a_wrong_method_is_405_not_404(server):
     base, _ = server
     with pytest.raises(urllib.error.HTTPError) as exc:
         _post(base, f"{API_PREFIX}/lanes", {})
-    assert exc.value.code == 405
-    assert "GET" in exc.value.headers.get("Allow", "")
+    with closing(exc.value) as response:
+        assert response.code == 405
+        assert "GET" in response.headers.get("Allow", "")
 
 
 def test_an_unknown_path_points_at_the_descriptor(server):
     base, _ = server
     with pytest.raises(urllib.error.HTTPError) as exc:
         _get(base, f"{API_PREFIX}/nope")
-    assert exc.value.code == 404
-    assert API_PREFIX in json.loads(exc.value.read())["hint"]
+    with closing(exc.value) as response:
+        assert response.code == 404
+        assert API_PREFIX in json.loads(response.read())["hint"]
 
 
 def test_a_run_id_does_not_swallow_the_stream_suffix(server):
@@ -235,18 +238,21 @@ def test_device_calls_are_typed_allowlisted_and_deterministic(server):
 
     with pytest.raises(urllib.error.HTTPError) as exc:
         _post(base, f"{path}/hidden_reset", {})
-    assert exc.value.code == 400
-    assert "does not declare" in json.loads(exc.value.read())["error"]
+    with closing(exc.value) as response:
+        assert response.code == 400
+        assert "does not declare" in json.loads(response.read())["error"]
 
 
 def test_device_calls_reject_unknown_devices_and_non_object_kwargs(server):
     base, _ = server
     with pytest.raises(urllib.error.HTTPError) as exc:
         _get(base, f"{API_PREFIX}/devices/not-registered")
-    assert exc.value.code == 404
+    with closing(exc.value) as response:
+        assert response.code == 404
     with pytest.raises(urllib.error.HTTPError) as exc:
         _post(base, f"{API_PREFIX}/devices/core/calls/reset", {"kwargs": []})
-    assert exc.value.code == 400
+    with closing(exc.value) as response:
+        assert response.code == 400
 
 
 def test_device_methods_are_exposed_as_typed_automation_blocks(server):
@@ -314,7 +320,8 @@ def test_invalid_automation_requests_fail_closed(server, body):
     base, _ = server
     with pytest.raises(urllib.error.HTTPError) as exc:
         _post(base, f"{API_PREFIX}/automation/plans/execute", body)
-    assert exc.value.code in (400, 404)
+    with closing(exc.value) as response:
+        assert response.code in (400, 404)
 
 
 def test_execute_rejects_a_profile_changed_after_compile(
@@ -356,8 +363,9 @@ def test_execute_rejects_a_profile_changed_after_compile(
             "parameters": {},
             "plan_sha256": compiled["plan"]["plan_sha256"],
         })
-    assert exc.value.code == 409
-    assert "stale" in json.loads(exc.value.read())["error"]
+    with closing(exc.value) as response:
+        assert response.code == 409
+        assert "stale" in json.loads(response.read())["error"]
     _, status = _post(base, f"{API_PREFIX}/devices/microwave0/calls/status", {})
     assert status["value"]["amplitude"] == 0.0
 
@@ -382,7 +390,8 @@ def test_an_unknown_scan_is_404(server):
     base, _ = server
     with pytest.raises(urllib.error.HTTPError) as exc:
         _get(base, f"{API_PREFIX}/scans/nope")
-    assert exc.value.code == 404
+    with closing(exc.value) as response:
+        assert response.code == 404
 
 
 def test_there_are_no_write_endpoints_for_scans_or_profiles():
@@ -396,8 +405,9 @@ def test_an_unknown_profile_is_404_and_lists_what_exists(server):
     base, _ = server
     with pytest.raises(urllib.error.HTTPError) as exc:
         _get(base, f"{API_PREFIX}/profiles/not-a-machine")
-    assert exc.value.code == 404
-    assert "available" in json.loads(exc.value.read())["error"]
+    with closing(exc.value) as response:
+        assert response.code == 404
+        assert "available" in json.loads(response.read())["error"]
 
 
 def test_autocalibration_catalog_and_dependency_plan_are_explicit(server):
@@ -439,8 +449,9 @@ def test_autocalibration_preview_uses_server_run_and_writeback_is_rejected(serve
             "candidate": candidate,
             "data_source": "real",
         })
-    assert exc.value.code == 409
-    assert "request payloads cannot grant" in json.loads(exc.value.read())["error"]
+    with closing(exc.value) as response:
+        assert response.code == 409
+        assert "request payloads cannot grant" in json.loads(response.read())["error"]
 
 
 # --- 編譯（不執行）-----------------------------------------------------------
@@ -481,7 +492,8 @@ def test_invalid_optimization_requests_fail_closed(server, body):
     base, _ = server
     with pytest.raises(urllib.error.HTTPError) as exc:
         _post(base, f"{API_PREFIX}/optimizations", body)
-    assert exc.value.code == 400
+    with closing(exc.value) as response:
+        assert response.code == 400
 
 
 def test_control_optimizer_catalog_exposes_input_schemas(server):
@@ -528,7 +540,8 @@ def test_invalid_control_optimization_requests_are_400(server, body):
     base, _ = server
     with pytest.raises(urllib.error.HTTPError) as exc:
         _post(base, f"{API_PREFIX}/control-optimizations", body)
-    assert exc.value.code == 400
+    with closing(exc.value) as response:
+        assert response.code == 400
 
 
 def test_ms_backend_rejects_a_microwave_profile_even_with_raman_globals(server):
@@ -546,8 +559,9 @@ def test_ms_backend_rejects_a_microwave_profile_even_with_raman_globals(server):
             "optimizer_id": "ms_phase_robustness",
             "profile": profile,
         })
-    assert exc.value.code == 400
-    assert "incompatible with modality" in json.loads(exc.value.read())["error"]
+    with closing(exc.value) as response:
+        assert response.code == 400
+        assert "incompatible with modality" in json.loads(response.read())["error"]
 
 
 @pytest.mark.parametrize("global_name", ["motional_mode_khz", "ms_detuning_khz"])
@@ -562,8 +576,9 @@ def test_ms_non_finite_profile_globals_are_standard_json_400(server, global_name
             "optimizer_id": "ms_phase_robustness",
             "profile": profile,
         })
-    assert exc.value.code == 400
-    raw = exc.value.read()
+    with closing(exc.value) as response:
+        assert response.code == 400
+        raw = response.read()
     assert b"NaN" not in raw and b"Infinity" not in raw
     assert "finite" in json.loads(raw)["error"]
 
@@ -639,7 +654,8 @@ def test_a_bad_override_address_is_400(server):
         _post(base, f"{API_PREFIX}/programs/compile",
               {"qasm": QASM, "profile": "magic-reference",
                "overrides": {"op:0.durationn_us": 1.0}})
-    assert exc.value.code == 400
+    with closing(exc.value) as response:
+        assert response.code == 400
 
 
 def test_compiling_executes_nothing(server):
@@ -712,7 +728,8 @@ def test_unknown_sequence_block_is_a_client_error(server):
         _post(base, f"{API_PREFIX}/sequences/compile", {
             "profile": "magic-reference", "sequence": broken,
         })
-    assert exc.value.code == 400
+    with closing(exc.value) as response:
+        assert response.code == 400
 
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
@@ -729,8 +746,9 @@ def test_sequence_compile_rejects_non_finite_block_parameters(server, value):
         _post(base, f"{API_PREFIX}/sequences/compile", {
             "profile": "magic-reference", "sequence": broken,
         })
-    assert exc.value.code == 400
-    assert "finite" in json.loads(exc.value.read())["error"]
+    with closing(exc.value) as response:
+        assert response.code == 400
+        assert "finite" in json.loads(response.read())["error"]
 
 
 def test_sequence_compile_rejects_string_enabled_and_out_of_range_qubits(server):
@@ -747,8 +765,9 @@ def test_sequence_compile_rejects_string_enabled_and_out_of_range_qubits(server)
             _post(base, f"{API_PREFIX}/sequences/compile", {
                 "profile": "magic-reference", "sequence": broken,
             })
-        assert exc.value.code == 400
-        assert expected in json.loads(exc.value.read())["error"]
+        with closing(exc.value) as response:
+            assert response.code == 400
+            assert expected in json.loads(response.read())["error"]
 
 
 def test_a_broken_circuit_is_400_with_the_line_number(server):
@@ -756,15 +775,17 @@ def test_a_broken_circuit_is_400_with_the_line_number(server):
     with pytest.raises(urllib.error.HTTPError) as exc:
         _post(base, f"{API_PREFIX}/programs/compile",
               {"qasm": "qubit[1] q;\ntoffoli q[0];\n", "profile": "magic-reference"})
-    assert exc.value.code == 400
-    assert "line 2" in json.loads(exc.value.read())["error"]
+    with closing(exc.value) as response:
+        assert response.code == 400
+        assert "line 2" in json.loads(response.read())["error"]
 
 
 def test_compiling_without_a_circuit_is_400(server):
     base, _ = server
     with pytest.raises(urllib.error.HTTPError) as exc:
         _post(base, f"{API_PREFIX}/programs/compile", {"profile": "magic-reference"})
-    assert exc.value.code == 400
+    with closing(exc.value) as response:
+        assert response.code == 400
 
 
 # --- 執行 --------------------------------------------------------------------
@@ -793,14 +814,16 @@ def test_unknown_run_is_404(server):
     base, _ = server
     with pytest.raises(urllib.error.HTTPError) as exc:
         _get(base, f"{API_PREFIX}/runs/20260806-000000-nope-0000")
-    assert exc.value.code == 404
+    with closing(exc.value) as response:
+        assert response.code == 404
 
 
 def test_invalid_config_is_rejected_with_400(server):
     base, _ = server
     with pytest.raises(urllib.error.HTTPError) as exc:
         _post(base, f"{API_PREFIX}/runs", {**BODY, "axes": []})
-    assert exc.value.code == 400
+    with closing(exc.value) as response:
+        assert response.code == 400
 
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
@@ -814,8 +837,9 @@ def test_run_rejects_non_finite_axes_as_standard_json(server, value):
                 "start": value, "stop": 12, "points": 8,
             }],
         })
-    assert exc.value.code == 400
-    raw = exc.value.read()
+    with closing(exc.value) as response:
+        assert response.code == 400
+        raw = response.read()
     json.loads(
         raw,
         parse_constant=lambda constant: pytest.fail(
@@ -843,7 +867,8 @@ def test_run_request_does_not_coerce_wrong_json_types(server, change):
     base, manager = server
     with pytest.raises(urllib.error.HTTPError) as exc:
         _post(base, f"{API_PREFIX}/runs", {**BODY, **change})
-    assert exc.value.code == 400
+    with closing(exc.value) as response:
+        assert response.code == 400
     assert manager.list_runs() == []
 
 
@@ -864,7 +889,8 @@ def test_run_request_rejects_malformed_identity_and_extras_without_side_effects(
     base, manager = server
     with pytest.raises(urllib.error.HTTPError) as exc:
         _post(base, f"{API_PREFIX}/runs", {**BODY, **change})
-    assert exc.value.code == 400
+    with closing(exc.value) as response:
+        assert response.code == 400
     assert manager.list_runs() == []
 
 
@@ -880,7 +906,8 @@ def test_standard_json_overflow_inside_extras_is_rejected_without_a_run(server):
 
     with pytest.raises(urllib.error.HTTPError) as exc:
         urllib.request.urlopen(request, timeout=5)
-    assert exc.value.code == 400
+    with closing(exc.value) as response:
+        assert response.code == 400
     assert manager.list_runs() == []
 
 
@@ -895,7 +922,8 @@ def test_run_rejects_exponential_joint_readout_before_starting_a_worker(server):
                 "start": 0, "stop": 0, "points": 1,
             }],
         })
-    assert exc.value.code == 400
+    with closing(exc.value) as response:
+        assert response.code == 400
     assert manager.list_runs() == []
 
 
@@ -903,7 +931,8 @@ def test_terminate_unknown_run_is_404(server):
     base, _ = server
     with pytest.raises(urllib.error.HTTPError) as exc:
         _post(base, f"{API_PREFIX}/runs/20260806-000000-nope-0000/terminate")
-    assert exc.value.code == 404
+    with closing(exc.value) as response:
+        assert response.code == 404
 
 
 def test_sse_stream_carries_run_id_on_every_event(server):
@@ -962,12 +991,12 @@ def test_run_sse_rejects_unknown_or_malformed_identity_before_stream_headers(
         urllib.request.urlopen(
             f"{base}{API_PREFIX}/runs/{run_id}/stream", timeout=5,
         )
-
-    assert exc.value.code == expected_status
-    assert not exc.value.headers.get("Content-Type", "").startswith(
-        "text/event-stream"
-    )
-    assert expected_error in json.loads(exc.value.read())["error"]
+    with closing(exc.value) as response:
+        assert response.code == expected_status
+        assert not response.headers.get("Content-Type", "").startswith(
+            "text/event-stream"
+        )
+        assert expected_error in json.loads(response.read())["error"]
 
 
 def test_recovered_run_requires_durable_events_instead_of_phantom_live_stream(
@@ -999,8 +1028,9 @@ def test_recovered_run_requires_durable_events_instead_of_phantom_live_stream(
             urllib.request.urlopen(
                 f"{base}{API_PREFIX}/runs/{handle.run_id}/stream", timeout=5,
             )
-        assert exc.value.code == 409
-        body = json.loads(exc.value.read())
+        with closing(exc.value) as response:
+            assert response.code == 409
+            body = json.loads(response.read())
         assert "durable events endpoint" in body["error"]
     finally:
         httpd.shutdown()
@@ -1042,6 +1072,7 @@ def test_browser_frontend_routes_are_not_exposed_by_the_api_only_service(server)
     for attempt in ("/", "/ui/app.js", "/ui/app.css"):
         with pytest.raises(urllib.error.HTTPError) as exc:
             _get(base, attempt)
-        assert exc.value.code == 404
-        payload = json.loads(exc.value.read())
+        with closing(exc.value) as response:
+            assert response.code == 404
+            payload = json.loads(response.read())
         assert payload["error"] == "no such route"

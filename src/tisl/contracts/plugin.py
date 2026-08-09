@@ -72,6 +72,7 @@ def _validate_step_alignment(
     step = raw.get("step")
     if step is None:
         return
+    assert isinstance(step, (int, float)) and not isinstance(step, bool)
     assert isinstance(value, (int, float)) and not isinstance(value, bool)
     origin = raw.get("minimum", 0)
     assert isinstance(origin, (int, float)) and not isinstance(origin, bool)
@@ -290,10 +291,12 @@ class PluginDescriptor:
             except DeviceContractError as exc:
                 raise PluginContractError(str(exc)) from exc
             max_length = raw.get("max_length")
-            if max_length is not None and len(str(resolved)) > max_length:
-                raise PluginContractError(
-                    f"configuration.{spec.name} exceeds max_length {max_length}"
-                )
+            if max_length is not None:
+                assert isinstance(max_length, int) and not isinstance(max_length, bool)
+                if len(str(resolved)) > max_length:
+                    raise PluginContractError(
+                        f"configuration.{spec.name} exceeds max_length {max_length}"
+                    )
             _validate_step_alignment(
                 raw, resolved, path=f"configuration.{spec.name}"
             )
@@ -340,11 +343,13 @@ class PluginDescriptor:
         }
         for limit_name, amount in requested.items():
             ceiling = self.limits.get(limit_name)
-            if ceiling is not None and amount > ceiling:
-                raise PluginContractError(
-                    f"plugin {self.plugin_id!r} {limit_name} exceeded: "
-                    f"requested {amount}, limit {ceiling}"
-                )
+            if ceiling is not None:
+                assert isinstance(ceiling, int) and not isinstance(ceiling, bool)
+                if amount > ceiling:
+                    raise PluginContractError(
+                        f"plugin {self.plugin_id!r} {limit_name} exceeded: "
+                        f"requested {amount}, limit {ceiling}"
+                    )
 
 
 __all__ = [

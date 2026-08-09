@@ -1,0 +1,55 @@
+# Changelog
+
+All notable public changes follow semantic versioning. Package versions for core and bundled
+external-plugin examples move together for this reference release.
+
+## [Unreleased] — 0.3.0 release candidate
+
+### Added
+
+- Versioned execution-plugin discovery, trusted subprocess seam, and bounded remote-bridge client.
+- Complete Draft 2020-12 request/response/error schema catalog for every `/api/v1` route.
+- Registry-driven parameter workspace, multi-qubit telemetry, parity/joint-population analysis, and
+  PyQt LivePoint visualizations.
+- Repository-wide correctness lint, strict typing baseline, branch coverage floor, Ubuntu
+  CPython 3.11–3.14 full-suite CI, and macOS 15 arm64 CPython 3.11/3.14 targeted smoke.
+- Strict fresh-history publication exporter/scanner with file hashes, claim-boundary checks,
+  deterministic source archive, and core/plugin artifact digests.
+- Dedicated run-admission/execution, five HTTP route families, control-store
+  backend/records/journal/capacity/validation/recovery, and cohesive PyQt tab modules with
+  compatibility-focused architecture tests.
+- Case-insensitive publication path filtering and adversarial secret detection for secret config,
+  Basic/Bearer/JWT/database URL credentials, internal hostnames, and numeric IP addresses.
+
+### Changed
+
+- New Run IDs use a 96-bit random suffix; legacy 4-hex IDs remain readable.
+- Run submission retries bounded ID collisions across memory, durable precheck, and SQLite insert
+  races while rolling back broker, claim, and admission reservations.
+- Core, `tisl-script-example`, and `tisl-artiq-bridge` distribution/descriptor versions are 0.3.0;
+  plugin packages require `tisl>=0.3,<0.4`.
+- Supported package Python range is CPython 3.11–3.14. Ubuntu 24.04 x64 runs the full suite on
+  every minor; macOS 15 arm64 release-gates targeted smoke on 3.11 and 3.14 only. Other
+  OS/architectures and macOS 3.12/3.13 are not release-gated.
+- Release CI pins GitHub Actions by commit and setuptools exactly, then byte-compares two sanitized
+  snapshots, deterministic source archives, and all three wheels before isolated installation.
+
+### Fixed
+
+- Run record, raw artifact, and calibration writes now use POSIX per-file atomic replacement,
+  file/directory fsync, ancestor-directory durability attempts, bounded failure semantics, and
+  permission preservation for existing files. Final power-loss behavior still depends on the
+  filesystem, mount options, and storage controller.
+- Private source inventory, derived requirement inventory, and identifiable provenance were removed
+  from the public candidate tree; the capability SSOT now cites only reproducible local sources.
+- MS phase-closure optimization evaluates the same midpoint-rule endpoint as a finite geometric
+  series, eliminating repeated trajectory allocation while preserving deterministic results.
+
+### Claim and deployment boundary
+
+- This release candidate is synthetic/reference software. It does not establish real-time hardware
+  timing, physical device behavior, photon statistics, physical parameters, or gate/state fidelity.
+- The remote bridge is a client seam, not an ARTIQ gateway or commissioned hardware integration.
+- TLS/Auth lifecycle, interlock, network policy, and physical commissioning remain deployment work.
+- Do not publish the private development Git history. Publish only the one-root-commit snapshot
+  produced by `tools/build_public_snapshot.py` after all release gates pass.

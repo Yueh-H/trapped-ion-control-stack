@@ -16,6 +16,7 @@ from tisl.core import (
     StreamBroker,
     StreamCapacityLimits,
 )
+from tisl.observability import ObservationContext
 from tisl.service import RunManager
 
 
@@ -81,6 +82,57 @@ def test_broker_reservation_must_be_owned_pending_and_single_use() -> None:
         reusable.begin(RUN_B, reservation=token)
     assert reusable.stats()["runs"] == 1
     assert reusable.stats()["pending_run_views"] == 0
+
+
+def test_reserved_begin_collision_preserves_empty_follow_current() -> None:
+    broker = StreamBroker(
+        clock=FakeClock(),
+        capacity=StreamCapacityLimits(max_run_views=2),
+    )
+    broker.begin(RUN_A)
+    broker.observe_lifecycle(_finalize(RUN_A, 1))
+    retained = broker.view(RUN_A)
+    assert broker.current_run is None
+    collided_context = ObservationContext(
+        request_id="1" * 16,
+        trace_id="2" * 32,
+        span_id="3" * 16,
+        run_id=str(RUN_A),
+    )
+
+    reservation = broker.reserve_run_view()
+    token = broker.begin(
+        RUN_A,
+        context=collided_context,
+        reservation=reservation,
+    )
+
+    assert token.created is False
+    assert reservation.state == "consumed"
+    assert broker.current_run is None
+    assert broker.view(RUN_A) is retained
+    assert retained is not None and retained.observation_context is None
+    assert broker.stats()["pending_run_views"] == 0
+
+
+def test_reserved_begin_collision_preserves_another_follow_current() -> None:
+    broker = StreamBroker(
+        clock=FakeClock(),
+        capacity=StreamCapacityLimits(max_run_views=3),
+    )
+    broker.begin(RUN_A)
+    broker.observe_lifecycle(_finalize(RUN_A, 1))
+    broker.begin(RUN_B)
+    assert broker.current_run == RUN_B
+
+    reservation = broker.reserve_run_view()
+    token = broker.begin(RUN_A, reservation=reservation)
+
+    assert token.created is False
+    assert token.previous_current == RUN_B
+    assert reservation.state == "consumed"
+    assert broker.current_run == RUN_B
+    assert broker.stats()["pending_run_views"] == 0
 
 
 def test_live_point_event_carries_typed_per_qubit_marginals():

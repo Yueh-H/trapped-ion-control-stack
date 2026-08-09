@@ -6,7 +6,6 @@
 在送去執行之前就完成了。
 """
 
-import math
 
 import pytest
 

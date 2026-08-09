@@ -84,7 +84,7 @@ def main() -> int:
     magic_sched = schedules["magic-reference"]
     tones = sorted({op.freq_mhz for op in magic_sched.ops if op.channel == "mw_drive"})
     print(f"  MAGIC : 一根天線（mw_drive），離子靠 tone 分開 → {tones} MHz")
-    print(f"          19.09 T/m 的梯度讓相鄰離子共振差 4.342 MHz")
+    print("          19.09 T/m 的梯度讓相鄰離子共振差 4.342 MHz")
     print(f"  Raman : 每顆離子一條光路 → {[c for c in schedules['raman-reference'].channels()]}")
     print("  這不是同一件事的兩個參數：一個是「把頻率調到共振」，一個是「把光束打到位置」。")
 
@@ -143,7 +143,7 @@ def main() -> int:
     print(f"  terminal    : {result.terminal_state.value}  ({result.completed_points}/{result.total_points} 點)")
     print(f"  fit         : t_pi={result.fit['t_pi']:.4f} us   R²={result.fit['r_squared']:.5f}")
     print(f"  profile 的 Ω₁/2π = {REF_RABI_KHZ} kHz ⇒ 半週期 {expected_us:.4f} us")
-    print(f"  → 編譯鏈自洽（這不是物理量的真值，真值是我們從 profile 餵進去的）")
+    print("  → 編譯鏈自洽（這不是物理量的真值，真值是我們從 profile 餵進去的）")
     print(f"  claim level : {result.evidence.claim_level.value}")
 
     banner("8. 這條 lane 不能證明什麼")

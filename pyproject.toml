@@ -1,25 +1,48 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools==84.0.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "tisl"
-version = "0.2.0"
+version = "0.3.0"
 description = "Trapped-ion systems engineering: a reference control/verification platform that refuses to let software green pass for physical evidence"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.11,<3.15"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Jen-Yueh Hsiao" }]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+]
 
 # 執行期零第三方相依。HTTP/SSE 用 stdlib http.server 實作。
 # 這不是潔癖：它讓「clone 之後三個指令內跑出第一個 demo」成為可驗證的事實，
 # 也讓測試不會因為缺套件而被靜默跳過（見 quality_attributes.yaml: ci_cd）。
 dependencies = []
 
+[project.urls]
+Repository = "https://github.com/Yueh-H/trapped-ion-control-studio"
+Documentation = "https://github.com/Yueh-H/trapped-ion-control-studio#readme"
+
 [project.optional-dependencies]
 # 只有 SSOT 生成工具需要 YAML。核心與 demo 不需要。
 tools = ["pyyaml>=6.0"]
-dev = ["pyyaml>=6.0", "pytest>=8.0"]
+dev = [
+    "jsonschema>=4.23,<5",
+    "mypy>=1.14,<2",
+    "pyyaml>=6.0",
+    "pytest>=8.0",
+    "pytest-cov>=6,<8",
+    "ruff>=0.9,<1",
+    "setuptools==84.0.0",
+]
 # 桌面 GUI 是 optional：headless API、compiler 與模擬 runtime 不 import Qt。
 gui = ["PyQt6>=6.7,<7"]
 
@@ -28,6 +51,9 @@ tisl = "tisl.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools]
+license-files = ["LICENSE", "NOTICE"]
 
 [tool.setuptools.package-data]
 "tisl" = ["device_db/*.json", "automation_profiles/*.json"]
@@ -40,4 +66,54 @@ markers = [
     # Legacy marker name retained for migration compatibility.  These tests exercise
     # the bundled clean-room ARTIQ-like runtime and require no vendor dependencies.
     "daxsim: clean-room ARTIQ-like compatibility tests (stdlib runtime)",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+extend-exclude = ["build", "dist"]
+
+[tool.ruff.lint]
+# Baseline is repository-wide and fail-closed for syntax/import/name errors.
+# E702 is formatting debt in the legacy Qt builders, not a correctness rule.
+select = ["E4", "E7", "E9", "F"]
+ignore = ["E702"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = [
+    "src/tisl/atomic_io.py",
+    "src/tisl/service/api_schemas.py",
+    "src/tisl/service/http_runtime.py",
+    "src/tisl/service/http_bootstrap.py",
+    "src/tisl/service/persistence.py",
+    "src/tisl/service/control_store_backend.py",
+    "src/tisl/service/control_store_records.py",
+    "src/tisl/service/control_store_run_journal.py",
+    "src/tisl/service/control_store_capacity.py",
+    "src/tisl/service/control_store_validation.py",
+    "src/tisl/service/control_store_recovery.py",
+    "src/tisl/service/run_admission.py",
+    "src/tisl/service/run_execution.py",
+    "src/tisl/adapters/remote_bridge.py",
+    "src/tisl/gui/api_client.py",
+    "src/tisl/contracts",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["tisl"]
+omit = [
+    "src/tisl/adapters/demo_*.py",
+    "src/tisl/compiler/blocks/*_clash.py",
+]
+
+[tool.coverage.report]
+fail_under = 82
+show_missing = true
+skip_covered = true
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "if __name__ == .__main__.:",
 ]

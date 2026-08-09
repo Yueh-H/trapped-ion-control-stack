@@ -4,6 +4,7 @@ import json
 import threading
 import urllib.error
 import urllib.request
+from contextlib import closing
 
 import pytest
 
@@ -59,7 +60,8 @@ def command(snapshot: dict, **changes) -> dict:
 def error(base: str, method: str, payload: dict) -> tuple[int, dict]:
     with pytest.raises(urllib.error.HTTPError) as caught:
         request(base, method, payload)
-    return caught.value.code, json.loads(caught.value.read())
+    with closing(caught.value) as response:
+        return response.code, json.loads(response.read())
 
 
 def post_api(base: str, resource: str, payload: dict) -> tuple[int, dict]:
@@ -167,9 +169,9 @@ def test_execution_endpoint_rejects_a_stale_workspace_reference(server):
     )
     with pytest.raises(urllib.error.HTTPError) as caught:
         urllib.request.urlopen(http_request, timeout=5)
-
-    assert caught.value.code == 409
-    error_payload = json.loads(caught.value.read())
+    with closing(caught.value) as response:
+        assert response.code == 409
+        error_payload = json.loads(response.read())
     assert f"active revision={active['revision']}" in error_payload["error"]
     assert active["sha256"] in error_payload["error"]
 
@@ -199,7 +201,8 @@ def test_initialized_workspace_rejects_missing_reference_and_mismatched_managed_
     ):
         with pytest.raises(urllib.error.HTTPError) as caught:
             post_api(base, "/programs/compile", payload)
-        assert caught.value.code == 409
+        with closing(caught.value) as response:
+            assert response.code == 409
 
     status, compiled = post_api(base, "/programs/compile", {
         **base_payload,
@@ -273,7 +276,8 @@ def test_program_run_binds_profile_and_sequence_to_the_active_workspace(server):
     for payload in rejected:
         with pytest.raises(urllib.error.HTTPError) as caught:
             post_api(base, "/runs", payload)
-        assert caught.value.code == 409
+        with closing(caught.value) as response:
+            assert response.code == 409
 
     status, accepted = post_api(base, "/runs", {
         **body,

@@ -6,21 +6,21 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       QT_QPA_PLATFORM: offscreen
     strategy:
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install Qt runtime libraries
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends --yes libegl1
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -43,16 +43,47 @@ jobs:
           with zipfile.ZipFile(wheel) as archive:
               names = set(archive.namelist())
           required = {
+              "tisl/atomic_io.py",
               "tisl/gui/api_client.py",
+              "tisl/gui/defaults.py",
+              "tisl/gui/scan_layout.py",
+              "tisl/gui/scan_run.py",
+              "tisl/gui/scan_sections.py",
+              "tisl/gui/scan_sequence.py",
               "tisl/gui/main_window.py",
               "tisl/gui/scan_tab.py",
+              "tisl/gui/scan_workspace.py",
+              "tisl/gui/fullstack_automation.py",
+              "tisl/gui/fullstack_circuit.py",
+              "tisl/gui/fullstack_control.py",
+              "tisl/gui/fullstack_layout.py",
+              "tisl/gui/fullstack_sections.py",
               "tisl/gui/fullstack_tab.py",
+              "tisl/gui/fullstack_workspace.py",
               "tisl/adapters/software_sim.py",
               "tisl/contracts/hardware.py",
               "tisl/core/hardware.py",
               "tisl/observability/core.py",
               "tisl/service/hardware.py",
+              "tisl/service/api_schemas.py",
+              "tisl/service/app.py",
+              "tisl/service/http_catalog_routes.py",
+              "tisl/service/http_compute_routes.py",
+              "tisl/service/http_run_routes.py",
+              "tisl/service/http_runtime.py",
+              "tisl/service/http_streaming_routes.py",
+              "tisl/service/http_workspace_routes.py",
+              "tisl/service/http_bootstrap.py",
               "tisl/service/persistence.py",
+              "tisl/service/control_store_backend.py",
+              "tisl/service/control_store_capacity.py",
+              "tisl/service/control_store_records.py",
+              "tisl/service/control_store_run_journal.py",
+              "tisl/service/control_store_validation.py",
+              "tisl/service/control_store_recovery.py",
+              "tisl/service/run_admission.py",
+              "tisl/service/run_execution.py",
+              "tisl/service/runs.py",
               "tisl/service/control_store_ops.py",
               "tisl/service/security.py",
               "tisl/device_db/magic-reference.json",
@@ -104,18 +135,38 @@ jobs:
           print("external plugin wheels are entry-point discoverable")
           PY
 
-      # Legacy daxsim-named tests are now clean-room and must execute on vanilla Python.
+      # 3.14 also owns the measured coverage baseline; every supported minor runs once.
       - name: Tests
-        run: pytest -ra
-
-      - name: No skipped compatibility tests
+        if: matrix.python-version != '3.14'
         run: |
-          pytest -ra -q 2>&1 | tee /tmp/pytest.out
+          set -o pipefail
+          python -m pytest -ra -q 2>&1 | tee /tmp/pytest.out
+
+      - name: Tests with branch coverage baseline
+        if: matrix.python-version == '3.14'
+        run: |
+          set -o pipefail
+          python -m pytest -ra -q --cov=tisl --cov-branch --cov-report=term 2>&1 | tee /tmp/pytest.out
+
+      - name: No skipped tests
+        run: |
           if grep -qE "^SKIPPED" /tmp/pytest.out; then
-            echo "::error::clean-room compatibility tests must run, not skip"
+            echo "::error::supported CI tests must run, not skip"
             grep -E "^SKIPPED" /tmp/pytest.out
             exit 1
           fi
+
+      - name: Repository-wide correctness lint
+        if: matrix.python-version == '3.14'
+        run: ruff check src tests tools plugins demos benchmarks
+
+      - name: Strict typing baseline
+        if: matrix.python-version == '3.14'
+        run: mypy
+
+      - name: Fail-closed current-tree secret and publication scan
+        if: matrix.python-version == '3.14'
+        run: python tools/check_publication.py --tree-only
 
       - name: SSOT is in sync with its generated files
         run: python tools/render_ssot.py --check
@@ -170,18 +221,153 @@ jobs:
           python -m tisl.cli control-store backup --store "$ops_tmp/control.sqlite3" --output "$ops_tmp/backup"
           python -m tisl.cli control-store verify --store "$ops_tmp/backup" --full
 
-  publication-readiness:
-    runs-on: ubuntu-latest
+  macos-smoke:
+    runs-on: macos-15
+    env:
+      QT_QPA_PLATFORM: offscreen
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.14"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
-          fetch-depth: 0        # 需要完整歷史才能檢查歷史裡有沒有殘留
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install -e ".[tools]"
+          python-version: ${{ matrix.python-version }}
+      - run: pip install -e ".[dev,gui]"
+      - name: POSIX persistence, API schema, Run ID, and GUI smoke
+        run: |
+          python -m pytest -q \
+            tests/unit/test_atomic_persistence.py \
+            tests/unit/test_control_persistence.py \
+            tests/unit/test_run_manager_persistence.py \
+            tests/unit/test_run_ids.py \
+            tests/unit/test_software_sim_adapter.py \
+            tests/contracts/test_api_schema_catalog.py \
+            tests/contracts/test_pipeline_e2e.py \
+            tests/contracts/test_plugin_conformance.py \
+            tests/integration/test_external_plugin_examples.py \
+            tests/integration/test_pyqt_frontend.py
 
-      # --report：目前 repo 仍為 private，規劃文件本身會命中組織識別字樣。
-      # 轉為公開之前，這一步必須改成不帶 --report 的嚴格模式。
-      - name: Publication readiness (report only until the repo goes public)
-        run: python tools/check_publication.py --report
+  publication-readiness:
+    needs: [test, macos-smoke]
+    runs-on: ubuntu-24.04
+    env:
+      # wheel honors SOURCE_DATE_EPOCH for deterministic ZIP member timestamps.
+      SOURCE_DATE_EPOCH: "946684800"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.14"
+      - name: Install snapshot tooling
+        run: pip install -e ".[dev]"
+
+      # Never scan-and-publish the private development history.  Export an allowlisted
+      # tree, create one deterministic root commit, then scan every blob in that history.
+      - name: Build and strictly verify fresh-history public snapshot
+        run: |
+          snapshot_root="$RUNNER_TEMP/tisl-public"
+          replay_root="$RUNNER_TEMP/tisl-public-replay"
+          python tools/build_public_snapshot.py --output "$snapshot_root"
+          python tools/build_public_snapshot.py --output "$replay_root"
+          test "$(git -C "$snapshot_root" rev-list --count --all)" = 1
+          test "$(git -C "$replay_root" rev-list --count --all)" = 1
+          python "$snapshot_root/tools/check_publication.py"
+          python "$replay_root/tools/check_publication.py"
+          snapshot_commit="$(git -C "$snapshot_root" rev-parse HEAD)"
+          replay_commit="$(git -C "$replay_root" rev-parse HEAD)"
+          test "$snapshot_commit" = "$replay_commit"
+          git -C "$snapshot_root" archive \
+            --format=tar --prefix=tisl-0.3.0/ "$snapshot_commit" \
+            | gzip -n > "$RUNNER_TEMP/tisl-0.3.0-source.tar.gz"
+          git -C "$replay_root" archive \
+            --format=tar --prefix=tisl-0.3.0/ "$replay_commit" \
+            | gzip -n > "$RUNNER_TEMP/tisl-0.3.0-source-replay.tar.gz"
+          cmp "$RUNNER_TEMP/tisl-0.3.0-source.tar.gz" \
+            "$RUNNER_TEMP/tisl-0.3.0-source-replay.tar.gz"
+          printf '%s\n' "$snapshot_commit" > "$RUNNER_TEMP/tisl-0.3.0-public-commit.txt"
+
+          release_dist="$RUNNER_TEMP/release-dist"
+          replay_dist="$RUNNER_TEMP/release-dist-replay"
+          mkdir -p "$release_dist" "$replay_dist"
+          python -m pip wheel "$snapshot_root" --no-deps --wheel-dir "$release_dist"
+          python -m pip wheel "$snapshot_root/plugins/tisl-script-example" \
+            --no-deps --wheel-dir "$release_dist"
+          python -m pip wheel "$snapshot_root/plugins/tisl-artiq-bridge" \
+            --no-deps --wheel-dir "$release_dist"
+          python -m pip wheel "$replay_root" --no-deps --wheel-dir "$replay_dist"
+          python -m pip wheel "$replay_root/plugins/tisl-script-example" \
+            --no-deps --wheel-dir "$replay_dist"
+          python -m pip wheel "$replay_root/plugins/tisl-artiq-bridge" \
+            --no-deps --wheel-dir "$replay_dist"
+          test "$(find "$release_dist" -name '*-0.3.0-*.whl' | wc -l | tr -d ' ')" = 3
+          test "$(find "$replay_dist" -name '*-0.3.0-*.whl' | wc -l | tr -d ' ')" = 3
+          for wheel in "$release_dist"/*.whl; do
+            cmp "$wheel" "$replay_dist/$(basename "$wheel")"
+          done
+
+          # Validate the artifacts produced from the sanitized tree, rather
+          # than relying on the earlier editable checkout install.  This is the
+          # release-candidate consumer boundary.
+          release_venv="$RUNNER_TEMP/release-venv"
+          python -m venv "$release_venv"
+          "$release_venv/bin/python" -m pip install \
+            --no-index --no-deps --find-links "$release_dist" \
+            tisl==0.3.0 tisl-script-example==0.3.0 tisl-artiq-bridge==0.3.0
+          "$release_venv/bin/python" -m pip check
+          "$release_venv/bin/python" - <<'PY'
+          import importlib.metadata
+          import json
+          import threading
+          import urllib.request
+
+          import tisl
+          from tisl.registry import all_descriptors, plugin_catalog
+          from tisl.service import API_PREFIX, RunManager, make_server
+
+          assert tisl.__version__ == "0.3.0"
+          for distribution in ("tisl", "tisl-script-example", "tisl-artiq-bridge"):
+              assert importlib.metadata.version(distribution) == "0.3.0"
+          descriptors = all_descriptors(refresh=True)
+          assert {"trusted_script_demo", "artiq_bridge"} <= descriptors.keys()
+          catalog = {item["plugin_id"]: item for item in plugin_catalog()["plugins"]}
+          assert len(catalog["trusted_script_demo"]["identity_sha256"]) == 64
+          assert len(catalog["artiq_bridge"]["identity_sha256"]) == 64
+          manager = RunManager(source_commit="release-candidate")
+          server = make_server(manager, host="127.0.0.1", port=0)
+          thread = threading.Thread(target=server.serve_forever, daemon=True)
+          thread.start()
+          try:
+              url = f"http://127.0.0.1:{server.server_address[1]}{API_PREFIX}/health"
+              with urllib.request.urlopen(url, timeout=5) as response:
+                  assert response.status == 200
+                  assert json.load(response)["status"] == "ok"
+          finally:
+              server.shutdown()
+              server.server_close()
+              thread.join(timeout=5)
+          assert not thread.is_alive()
+          print("sanitized release wheels install and discover together")
+          PY
+          "$release_venv/bin/tisl" devices >/dev/null
+          (
+            cd "$RUNNER_TEMP"
+            sha256sum \
+              tisl-0.3.0-source.tar.gz \
+              tisl-0.3.0-public-commit.txt \
+              release-dist/*.whl \
+              > tisl-0.3.0-SHA256SUMS
+          )
+
+      - name: Upload sanitized release candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tisl-0.3.0-release-candidate
+          path: |
+            ${{ runner.temp }}/tisl-0.3.0-source.tar.gz
+            ${{ runner.temp }}/tisl-0.3.0-public-commit.txt
+            ${{ runner.temp }}/tisl-0.3.0-SHA256SUMS
+            ${{ runner.temp }}/release-dist/*.whl
+          if-no-files-found: error

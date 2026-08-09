@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import threading
 import urllib.error
@@ -102,6 +103,34 @@ def test_client_exposes_json_api_errors_without_html_or_transport_details(api_se
             "optimizer_id": "not-registered", "profile": "magic-reference",
         })
     assert exc.value.status == 400
+
+
+@pytest.mark.parametrize("transport", ["json", "sse"])
+def test_http_error_responses_are_closed(monkeypatch, transport):
+    body = io.BytesIO(b'{"error":"service unavailable"}')
+    error = urllib.error.HTTPError(
+        "https://control.invalid/v1/resource",
+        503,
+        "Service Unavailable",
+        {},
+        body,
+    )
+
+    def urlopen(_request, *, timeout):
+        del timeout
+        raise error
+
+    monkeypatch.setattr("tisl.gui.api_client._NO_REDIRECT_OPENER.open", urlopen)
+    client = ApiClient("https://control.invalid")
+
+    with pytest.raises(ApiError) as exc:
+        if transport == "json":
+            client.get("/health")
+        else:
+            list(client.stream_run("missing-run", threading.Event()))
+
+    assert exc.value.status == 503
+    assert body.closed is True
 
 
 def test_authenticated_hardware_helpers_use_the_versioned_api(monkeypatch):

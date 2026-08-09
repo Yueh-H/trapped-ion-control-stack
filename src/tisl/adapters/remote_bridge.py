@@ -168,11 +168,15 @@ class HttpBridgeTransport:
                         )
                 raw = response.read(self._limits.max_response_bytes + 1)
         except urllib.error.HTTPError as exc:
-            if exc.code in _REDIRECT_CODES:
+            try:
+                code = exc.code
+            finally:
+                exc.close()
+            if code in _REDIRECT_CODES:
                 raise BridgeTransportError(
-                    f"bridge redirect refused (HTTP {exc.code}); endpoint is server-owned"
+                    f"bridge redirect refused (HTTP {code}); endpoint is server-owned"
                 ) from exc
-            raise BridgeTransportError(f"bridge returned HTTP {exc.code}") from exc
+            raise BridgeTransportError(f"bridge returned HTTP {code}") from exc
         except TimeoutError as exc:
             raise BridgeTimeoutError("bridge request timed out") from exc
         except urllib.error.URLError as exc:

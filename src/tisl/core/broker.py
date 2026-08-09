@@ -420,6 +420,18 @@ class StreamBroker:
                     del self._pending_run_view_reservations[id(reservation)]
                     reservation.state = "consumed"
                     consumed_reservation = True
+                    if not created:
+                        # A reserved begin is the broker half of a new-run
+                        # admission, not an idempotent follow-mode switch.  If
+                        # another owner won the identity race, consume the
+                        # capacity token but leave the retained view, its
+                        # observation context, and ``current`` untouched.
+                        self._refresh_metrics()
+                        return BrokerBeginToken(
+                            run_id=run_id,
+                            previous_current=previous_current,
+                            created=False,
+                        )
                 self._ensure(run_id, context=context)
                 self._current = run_id
                 self._refresh_metrics()
@@ -432,6 +444,7 @@ class StreamBroker:
                     if key in self._order:
                         self._order.remove(key)
                 if consumed_reservation:
+                    assert reservation is not None
                     reservation.state = "pending"
                     self._pending_run_view_reservations[id(reservation)] = reservation
                 self._current = previous_current

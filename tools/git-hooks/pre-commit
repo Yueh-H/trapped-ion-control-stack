@@ -1,0 +1,26 @@
+#!/bin/sh
+set -eu
+
+# Scan exactly what is in the index. Scanning the working tree alone permits a
+# staged sensitive file to be replaced by a clean working-tree copy before the
+# hook runs. CI remains the authoritative gate, but this gives contributors a
+# fail-closed local check before the first push.
+repo_root=$(git rev-parse --show-toplevel)
+python_cmd=${PYTHON:-python3}
+staged_root=$(mktemp -d "${TMPDIR:-/tmp}/tisl-staged.XXXXXX")
+
+cleanup() {
+    staged_root="$staged_root" "$python_cmd" - <<'PY'
+import os
+import shutil
+from pathlib import Path
+
+shutil.rmtree(Path(os.environ["staged_root"]), ignore_errors=True)
+PY
+}
+trap cleanup EXIT HUP INT TERM
+
+git -C "$repo_root" checkout-index --all --prefix="$staged_root/"
+git -C "$staged_root" init --quiet --initial-branch=main
+git -C "$staged_root" add --all
+"$python_cmd" "$repo_root/tools/check_publication.py" --root "$staged_root" --tree-only

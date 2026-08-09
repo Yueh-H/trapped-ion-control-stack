@@ -117,12 +117,12 @@ class LivePoint:
                 )
         if any(qubit < 0 for qubit in self.readout_qubits):
             raise ValueError("readout qubits must be non-negative")
-        for qubit, histogram in zip(
+        for qubit, outcome_histogram in zip(
             self.readout_qubits, self.per_qubit_counts, strict=True,
         ):
-            if len(histogram) != 2:
+            if len(outcome_histogram) != 2:
                 raise ValueError(f"qubit {qubit}: histogram must contain outcomes 0 and 1")
-            dark, bright = histogram
+            dark, bright = outcome_histogram
             if dark < 0 or bright < 0:
                 raise ValueError(f"qubit {qubit}: histogram counts must be non-negative")
             if dark + bright != self.shots:

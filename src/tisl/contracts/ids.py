@@ -12,11 +12,17 @@
 from __future__ import annotations
 
 import re
-import uuid
+import secrets
 from dataclasses import dataclass
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
-_RUN_ID_RE = re.compile(r"^\d{8}-\d{6}-[a-z0-9-]*-[0-9a-f]{4}$")
+# Four hexadecimal characters are retained as a read-only compatibility shape
+# for records created before v0.3.  Newly minted ids use 24 hexadecimal
+# characters (96 bits) and never fall back to the legacy shape.
+_RUN_ID_RE = re.compile(
+    r"^\d{8}-\d{6}-[a-z0-9-]*-(?:[0-9a-f]{4}|[0-9a-f]{24})$"
+)
+_RUN_ID_ENTROPY_HEX_LENGTH = 24
 
 
 def _slugify(label: str) -> str:
@@ -26,9 +32,11 @@ def _slugify(label: str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class RunId:
-    """``YYYYmmdd-HHMMSS-<label-slug>-<4 hex>``
+    """``YYYYmmdd-HHMMSS-<label-slug>-<24 hex>``
 
-    可讀（人能在檔名裡認出來）、可排序（時間前綴）、且不會碰撞（隨機尾碼）。
+    可讀（人能在檔名裡認出來）、可排序（時間前綴），並使用 96-bit
+    cryptographic random tail 降低碰撞機率。v0.3 以前的 4-hex id
+    仍可被解析，但不再產生。
     """
 
     value: str
@@ -43,8 +51,18 @@ class RunId:
 
         ``now`` 必須由呼叫端傳入（格式 ``YYYYmmdd-HHMMSS``），不在這裡讀時鐘。
         理由：時鐘是外部世界，contracts 層不碰外部世界——這也讓測試不需要 monkeypatch。
+
+        ``entropy`` 是 deterministic test seam；若提供，必須是至少 24 個
+        lowercase hexadecimal characters。生產路徑使用 ``secrets.token_hex``。
         """
-        tail = (entropy or uuid.uuid4().hex)[:4]
+        if entropy is None:
+            tail = secrets.token_hex(_RUN_ID_ENTROPY_HEX_LENGTH // 2)
+        else:
+            if not re.fullmatch(r"[0-9a-f]{24,}", entropy):
+                raise ValueError(
+                    "entropy must contain at least 24 lowercase hexadecimal characters"
+                )
+            tail = entropy[:_RUN_ID_ENTROPY_HEX_LENGTH]
         return cls(f"{now}-{_slugify(label)}-{tail}")
 
     def __str__(self) -> str:

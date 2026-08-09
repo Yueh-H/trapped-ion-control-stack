@@ -28,7 +28,7 @@
 ## 三個指令跑起來
 
 ```bash
-git clone https://github.com/Yueh-H/trapped-ion-systems-engineering && cd trapped-ion-systems-engineering
+git clone https://github.com/Yueh-H/trapped-ion-control-studio && cd trapped-ion-control-studio
 python demos/d01_live_point/run.py      # live point + 四種故障注入
 python demos/d02_software_sim/run.py    # 確定性、可重播、拒絕污染校正基準
 ```
@@ -60,9 +60,9 @@ python demos/d14_laser_free_compiler/run.py # Raman vs MAGIC-inspired reference 
 | 故障目錄 | 9 | `len(FAILURE_CATALOG)` |
 | 擬合模型 | 5 | `len(analysis.names())` |
 | 證據等級 | 8 | `len(ClaimLevel)` |
-| 測試函式 | 807 | AST parse of `tests/**/*.py` |
-| 測試案例（參數化展開後） | 1100 | `pytest --collect-only -q` |
-| 盤點的能力 | 85 | `capabilities.yaml` |
+| 測試函式 | 894 | AST parse of `tests/**/*.py` |
+| 測試案例（參數化展開後） | 1194 | `pytest --collect-only -q` |
+| 盤點的能力 | 46 | `capabilities.yaml` |
 | 規劃的 demo | 14 | `demos.yaml` |
 | 非功能性需求 | 20 | `quality_attributes.yaml` |
 
@@ -137,7 +137,7 @@ src/tisl/gui/            ← optional PyQt6 desktop，只透過 /api/v1 說話
 
 | Attribute | Check status | Automated check | Metric | Acceptance |
 |---|---|---|---|---|
-| Maintainability | planned | python tools/render_ssot.py --check —— 重新生成所有衍生文件並與 committed 版本比對，不符即 fail | 手寫且會漂移的清單數量 | = 0 |
+| Maintainability | current | render_ssot --check 防止生成物漂移；architecture/focused tests 鎖定 facade 行數、唯一 method/route owner、helper dependency direction 與 delegated execution/admission 行為 | 生成物漂移數；拆分後 facade identity/import-cycle regression 數 | 兩者皆 = 0 |
 | Extensibility | current | 外部 entry point 不改 core 即被 API/PyQt/runtime 使用；conformance kit 跑 production Pipeline；exporter 只注入 ObservationSink 即接收既有 emitters 的事件 | 新增一個 execution plugin 所需修改的既有 core/GUI/API 檔案數；新增 exporter 所需修改的既有 emitter 數 | 兩者皆 = 0（新增檔案與 composition wiring 不限） |
 | Automation | planned | tests/test_agent_policy.py —— 斷言任何輸入都無法讓 agent 繞過 human approval 觸發硬體寫入 | 一次完整例行流程所需的人工介入次數（不含刻意設計的核准點） | <= 1（僅核准點） |
 | Reliability | planned | tests/test_failure_lab.py —— 9 種故障各自斷言 terminal state 與證據完整性 | 故障注入後收斂到 terminal 或明確 indeterminate/unsafe state 的比例 | 100%；未標記 uncertainty 的 silent clean success = 0 |
@@ -148,22 +148,22 @@ src/tisl/gui/            ← optional PyQt6 desktop，只透過 /api/v1 說話
 | Reproducibility | planned | tests/test_replay_determinism.py —— 同 seed 兩次執行的證據包 hash 必須相同 | 重播 hash 相符率 | 100%（模擬 lane） |
 | Safety | planned | tests/test_admission.py —— 斷言四層任一缺失即拒絕 | 繞過 admission 觸發受限動作的已知路徑數 | = 0 |
 | Fail-closed behavior | planned | tests/test_failure_lab.py（9 種故障） | 故障情境中「靜默降級或部分成功而未標記」的數量 | = 0 |
-| Portability | planned | tests/test_no_hardcoded_hosts.py —— grep 斷言原始碼中無硬編 IP/主機名 | 硬編主機/路徑的數量 | = 0 |
+| Portability | current | architecture gate 斷言原始碼中無硬編 non-loopback address；publication scanner 另拒絕 absolute home path 與 private provenance | 硬編主機/路徑的數量 | = 0 |
 | Scalability | current | 斷言 global/plugin work 與 concurrency 超限在執行前明確拒絕，並驗證 LivePoint、histogram、subprocess、bridge 與 queue 的有界資源 | execution path 無界成長的資料結構數；未被 admission 的宣告 limit 數 | 兩者皆 = 0 |
 | Configuration management | current | schema default/type/bound/step/unknown-field 與 encoded-size fail-closed；GUI 提交同一 canonical plugin_parameters；hardware plan 拒絕 identity/config drift | 未經 schema 驗證即進入執行路徑的設定欄位數 | = 0 |
-| Security | planned | CI 跑 secret scanner（含 git 歷史全量掃描），命中即 fail | repo 與歷史中的密鑰數 | = 0 |
-| CI/CD | planned | CI 自身 | 被靜默跳過的測試數 | = 0（所有 skip 必須在摘要中顯示並有理由） |
-| Deployment | planned | CI 在乾淨容器中安裝並跑完所有 demo 的 smoke path | 從 clone 到跑出第一個 demo 所需指令數 | <= 3 |
+| Security | current | CI 建立 fresh-history allowlisted snapshot，對 tree 與每個 Git blob 跑 strict adversarial scanner；另測 physical RBAC、server-owned script/bridge config 與 credential redaction | 公開 snapshot tree 與完整 one-root history 中的敏感 finding 數 | = 0 |
+| CI/CD | current | Ubuntu CPython 3.11–3.14 full suite、3.14 lint/type/coverage、macOS 3.11/3.14 smoke、wheel/plugin conformance、SSOT、strict fresh-history publication gate與 deterministic double-build comparison | 被靜默跳過的測試數 | = 0（所有 skip 必須在摘要中顯示並有理由） |
+| Deployment | current | CI build wheel、乾淨 venv install、pip check、plugin discovery/conformance 並執行所有 demo entry points | 從 clone 到跑出第一個 demo 所需指令數 | <= 3 |
 | Operability | planned | tests/test_error_messages.py —— 斷言每個錯誤類別都有非空的 user_message 與 suggested_action | 只有 stack trace 沒有可讀訊息的失敗路徑數 | = 0 |
 | Documentation quality | planned | python tools/render_ssot.py --check + tests/unit/test_evidence_contract.py（斷言每個 evidence 的 does_not_prove 非空） | 未標 claim level 的宣稱數；does_not_prove 為空的證據數 | 皆 = 0 |
-| Team onboarding | planned | CI 檢查每個 platform 子模組在 OWNERS 表中有對應條目 | 新人從 clone 到提交第一個有意義 PR 所需時間 | <= 1 個工作天（以 D5「新增一個 adapter」作為標準入門任務） |
+| Team onboarding | planned | planned：新增正式 OWNERS/CODEOWNERS 後，CI 檢查每個 platform 子模組都有對應 owner；目前尚無此 gate | 新人從 clone 到提交第一個有意義 PR 所需時間 | <= 1 個工作天（以 D5「新增一個 adapter」作為標準入門任務） |
 
 ## 文件
 
 | 檔案 | 內容 |
 |---|---|
 | [ARCHITECTURE_OPTIONS.md](docs/ARCHITECTURE_OPTIONS.md) | 三個架構方案與選型理由 |
-| [CAPABILITY_MAP.html](docs/CAPABILITY_MAP.html) | 85 項能力總表（由本工具生成） |
+| [CAPABILITY_MAP.html](docs/CAPABILITY_MAP.html) | 46 項能力總表（由本工具生成） |
 | [CONTROL_STACK.html](docs/CONTROL_STACK.html) | 完整架構、clean-room 相容性、安全邊界與已知限制 |
 | [DEMO_CATALOG.md](docs/DEMO_CATALOG.md) | 14 個 demo 的完整規格 |
 | [EVIDENCE_MODEL.md](docs/EVIDENCE_MODEL.md) | 證據等級與十環節溯源鏈 |
@@ -175,8 +175,10 @@ src/tisl/gui/            ← optional PyQt6 desktop，只透過 /api/v1 說話
 | [PRE_HARDWARE_READINESS.md](docs/PRE_HARDWARE_READINESS.md) | 實體接線前的軟體／部署邊界與 commissioning gates |
 | [PUBLICATION_BOUNDARY.md](docs/PUBLICATION_BOUNDARY.md) | 可以說什麼、不可以說什麼 |
 | [QUALITY_ATTRIBUTES.md](docs/QUALITY_ATTRIBUTES.md) | 20 項非功能性能力 |
+| [QUALITY_GATES.md](docs/QUALITY_GATES.md) | lint、typing、coverage、testing、publication 與 packaging 的可執行基線 |
 | [REPOSITORY_BLUEPRINT.md](docs/REPOSITORY_BLUEPRINT.md) | 模組責任與依賴邊界 |
 | [SCALABILITY_AND_MULTI_QUBIT_EXPANSION.html](docs/SCALABILITY_AND_MULTI_QUBIT_EXPANSION.html) | 可擴展性 vs 規模擴展性稽核與多-qubit roadmap |
+| [SUPPORT_MATRIX.md](docs/SUPPORT_MATRIX.md) | 明確的 Python、OS、GUI、persistence 與 deployment 支援範圍 |
 | [TEAM_BUILDING_PLAYBOOK.md](docs/TEAM_BUILDING_PLAYBOOK.md) | 模組所有權、DoD、貢獻流程 |
 
 ## 授權
