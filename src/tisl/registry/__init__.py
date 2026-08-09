@@ -251,12 +251,6 @@ def _discover_all() -> tuple[
     return found, plugins
 
 
-def _discover() -> dict[str, AdapterDescriptor]:
-    """Compatibility wrapper for callers that inspected the old private helper."""
-
-    return _discover_all()[0]
-
-
 def all_descriptors(*, refresh: bool = False) -> dict[str, AdapterDescriptor]:
     return dict(_registry_snapshot(refresh=refresh).adapters)
 

@@ -128,7 +128,8 @@ def test_content_hash_ignores_run_id():
 def test_claim_levels_are_ordered():
     assert ClaimLevel.UNIT_TESTED < ClaimLevel.SOFTWARE_SIMULATED
     assert ClaimLevel.ELECTRICALLY_VERIFIED < ClaimLevel.PHYSICAL_ION_VERIFIED
-    assert max(ClaimLevel) if False else True  # 明確不依賴 enum 預設排序
+    # max() 走自訂 __lt__ 全序，明確不依賴 enum 的宣告順序。
+    assert max(ClaimLevel) is ClaimLevel.PHYSICAL_ION_VERIFIED
 
 
 def test_unknown_claim_level_fails_loudly():

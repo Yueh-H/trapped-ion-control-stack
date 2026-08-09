@@ -6,10 +6,13 @@ from tisl import registry
 from tisl.adapters.reference_awg import ReferenceAwgAdapter
 from tisl.adapters.sim import DESCRIPTOR, SimAdapter
 from tisl.adapters.software_sim import (
+    GROUND_TRUTH_T_PI_US,
+    READOUT_FIDELITY,
     SOFTWARE_SIM_CAPABILITY,
     SoftwareSimulationAdapter,
 )
 from tisl.contracts import RunConfig, RunId, ScanAxis
+from tisl.kernels.contract import MODEL_READOUT_FIDELITY, MODEL_T_PI_US
 
 
 def _fixed_config(*, adapter: str = "sim") -> RunConfig:
@@ -79,3 +82,14 @@ def test_reference_awg_uses_the_canonical_simulation_executor() -> None:
     payload = _payload(adapter)
     assert len(payload) == 3
     assert all(sum(point["counts"]) == point["shots"] for point in payload)
+
+
+def test_host_model_truths_match_the_kernel_contract() -> None:
+    """kernels 刻意不 import adapters（自我包容），同值只能靠這條釘住。
+
+    兩邊的註解都宣稱「刻意同值，兩條 lane 才能直接對比」；對照
+    MAX_DDS_PROFILES 在 compiler 與 kernels 各宣告一次、由
+    test_ms_gate_design 斷言相等——這裡是同一個模式的 Rabi 版本。
+    """
+    assert GROUND_TRUTH_T_PI_US == MODEL_T_PI_US
+    assert READOUT_FIDELITY == MODEL_READOUT_FIDELITY

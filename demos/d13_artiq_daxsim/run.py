@@ -23,7 +23,7 @@ from tisl.analysis import get as get_fitter  # noqa: E402
 from tisl.contracts import RunConfig, ScanAxis  # noqa: E402
 from tisl.core import Pipeline  # noqa: E402
 from tisl.kernels import harness  # noqa: E402
-from tisl.kernels.contract import READOUT_EDGE_COUNTER, READOUT_HOST_MODEL  # noqa: E402
+from tisl.kernels.contract import READOUT_EDGE_COUNTER  # noqa: E402
 from tisl.kernels.device_db_sim import DEVICE_DB, REQUIRED_DEVICES  # noqa: E402
 
 CFG = RunConfig(

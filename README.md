@@ -60,8 +60,8 @@ python demos/d14_laser_free_compiler/run.py # Raman vs MAGIC-inspired reference 
 | 故障目錄 | 9 | `len(FAILURE_CATALOG)` |
 | 擬合模型 | 5 | `len(analysis.names())` |
 | 證據等級 | 8 | `len(ClaimLevel)` |
-| 測試函式 | 798 | AST parse of `tests/**/*.py` |
-| 測試案例（參數化展開後） | 1091 | `pytest --collect-only -q` |
+| 測試函式 | 807 | AST parse of `tests/**/*.py` |
+| 測試案例（參數化展開後） | 1100 | `pytest --collect-only -q` |
 | 盤點的能力 | 85 | `capabilities.yaml` |
 | 規劃的 demo | 14 | `demos.yaml` |
 | 非功能性需求 | 20 | `quality_attributes.yaml` |
@@ -162,15 +162,22 @@ src/tisl/gui/            ← optional PyQt6 desktop，只透過 /api/v1 說話
 
 | 檔案 | 內容 |
 |---|---|
-| [EVIDENCE_MODEL.md](docs/EVIDENCE_MODEL.md) | 證據等級與十環節溯源鏈 |
 | [ARCHITECTURE_OPTIONS.md](docs/ARCHITECTURE_OPTIONS.md) | 三個架構方案與選型理由 |
-| [REPOSITORY_BLUEPRINT.md](docs/REPOSITORY_BLUEPRINT.md) | 模組責任與依賴邊界 |
-| [PLUGIN_PLATFORM.html](docs/PLUGIN_PLATFORM.html) | Execution plugin、客製 script、remote bridge 與多-qubit 擴展指南 |
+| [CAPABILITY_MAP.html](docs/CAPABILITY_MAP.html) | 85 項能力總表（由本工具生成） |
+| [CONTROL_STACK.html](docs/CONTROL_STACK.html) | 完整架構、clean-room 相容性、安全邊界與已知限制 |
 | [DEMO_CATALOG.md](docs/DEMO_CATALOG.md) | 14 個 demo 的完整規格 |
-| [QUALITY_ATTRIBUTES.md](docs/QUALITY_ATTRIBUTES.md) | 20 項非功能性能力 |
-| [PUBLICATION_BOUNDARY.md](docs/PUBLICATION_BOUNDARY.md) | 可以說什麼、不可以說什麼 |
-| [TEAM_BUILDING_PLAYBOOK.md](docs/TEAM_BUILDING_PLAYBOOK.md) | 模組所有權、DoD、貢獻流程 |
+| [EVIDENCE_MODEL.md](docs/EVIDENCE_MODEL.md) | 證據等級與十環節溯源鏈 |
 | [IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) | 里程碑與驗收條件 |
+| [OBSERVABILITY_AND_CAPACITY.md](docs/OBSERVABILITY_AND_CAPACITY.md) | 跨層 trace 關聯、metrics 與容量行為契約 |
+| [PLUGIN_PLATFORM.html](docs/PLUGIN_PLATFORM.html) | Execution plugin、客製 script、remote bridge 與多-qubit 擴展指南 |
+| [PLUGIN_PLATFORM.md](docs/PLUGIN_PLATFORM.md) | PLUGIN_PLATFORM.html 的 Markdown 版（給 agent 與離線閱讀） |
+| [PRE_HARDWARE_OPERATIONS.md](docs/PRE_HARDWARE_OPERATIONS.md) | 實體上電前的維運與復原演練 runbook |
+| [PRE_HARDWARE_READINESS.md](docs/PRE_HARDWARE_READINESS.md) | 實體接線前的軟體／部署邊界與 commissioning gates |
+| [PUBLICATION_BOUNDARY.md](docs/PUBLICATION_BOUNDARY.md) | 可以說什麼、不可以說什麼 |
+| [QUALITY_ATTRIBUTES.md](docs/QUALITY_ATTRIBUTES.md) | 20 項非功能性能力 |
+| [REPOSITORY_BLUEPRINT.md](docs/REPOSITORY_BLUEPRINT.md) | 模組責任與依賴邊界 |
+| [SCALABILITY_AND_MULTI_QUBIT_EXPANSION.html](docs/SCALABILITY_AND_MULTI_QUBIT_EXPANSION.html) | 可擴展性 vs 規模擴展性稽核與多-qubit roadmap |
+| [TEAM_BUILDING_PLAYBOOK.md](docs/TEAM_BUILDING_PLAYBOOK.md) | 模組所有權、DoD、貢獻流程 |
 
 ## 授權
 

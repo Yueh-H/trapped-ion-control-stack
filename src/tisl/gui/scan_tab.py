@@ -419,16 +419,6 @@ class ScanTab(QWidget):
         self._last_livepoint_width = 610
         self._restore_splitter_sizes()
 
-    @property
-    def chart(self):
-        """Compatibility alias for the primary scan projection.
-
-        The separate aggregate Scan curve was retired in favor of the typed
-        per-qubit probability view; callers that previously selected ``chart``
-        now receive that primary projection.
-        """
-        return self.livepoint.probability_chart
-
     def _restore_splitter_sizes(self) -> None:
         self._last_profile_width = self._saved_pane_width(
             "scan/profile_pane_width", self._last_profile_width,
@@ -472,9 +462,6 @@ class ScanTab(QWidget):
         self._update_pane_buttons()
 
     def _profile_splitter_moved(self, position: int, index: int) -> None:
-        self._workspace_splitter_moved(position, index)
-
-    def _livepoint_splitter_moved(self, position: int, index: int) -> None:
         self._workspace_splitter_moved(position, index)
 
     def _save_splitter_sizes(self) -> None:

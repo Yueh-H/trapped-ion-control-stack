@@ -5,6 +5,7 @@
 """
 
 import importlib.util
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -245,3 +246,76 @@ def test_generated_files_are_in_sync_with_the_ssot():
         cwd=ROOT, capture_output=True, text=True,
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+# ---------------------------------------------------------------------------
+# 手寫敘述文件裡的數字，釘住 SSOT／程式碼的量測值。
+#
+# 生成物（README、CAPABILITY_MAP、demos/README）由 --check 防漂移；docs/ 的
+# 手寫敘述不在那道防線內，而且真的漂移過：route 從 41 變 42 時，三份文件
+# 與 capabilities.yaml 的 counts 都沒跟上。這一節讓下一次成長（新 route、
+# 新 demo、新 shipped NFR）直接紅在指出該改哪一行的測試上。
+# 新增一個手寫的數字宣稱時，在這裡補一條對應的釘。
+
+
+def _doc_numbers(path: str, pattern: str) -> list[int]:
+    text = (ROOT / path).read_text(encoding="utf-8")
+    found = [int(value) for value in re.findall(pattern, text, flags=re.MULTILINE)]
+    assert found, f"{path} 找不到 {pattern!r}；宣稱句被改寫時請同步更新這條釘"
+    return found
+
+
+def test_route_count_claims_in_prose_docs_match_the_service_table():
+    from tisl.service import ROUTE_COUNT
+
+    claims = {
+        "docs/IMPLEMENTATION_ROADMAP.md": [r"(\d+) table-driven routes"],
+        "docs/PRE_HARDWARE_READINESS.md": [r"All (\d+) routes declare"],
+        "docs/CONTROL_STACK.html": [
+            r"(\d+)-route headless",
+            r"(\d+) 個 route 都宣告",
+            r"全部 (\d+) routes",
+        ],
+    }
+    for path, patterns in claims.items():
+        for pattern in patterns:
+            assert _doc_numbers(path, pattern) == [ROUTE_COUNT], (
+                f"{path} 的 route 數與 len(service.ROUTES) 不符"
+            )
+
+
+def test_capabilities_route_counts_match_the_service_table(caps):
+    """counts 欄位附了 count_command 不代表有人重跑過；這裡代跑。"""
+
+    from tisl.service import ROUTE_COUNT
+
+    by_id = {cap["id"]: cap for cap in caps["capabilities"]}
+    assert by_id["service.http_api"]["counts"]["application_routes"] == ROUTE_COUNT
+    assert by_id["service.api_contract"]["counts"]["routes"] == ROUTE_COUNT
+
+
+def test_demo_catalog_narrative_matches_the_demo_ssot(demos):
+    entries = demos["demos"]
+    assert _doc_numbers("docs/DEMO_CATALOG.md", r"^(\d+) 個展示案例") == [len(entries)]
+    assert _doc_numbers("docs/DEMO_CATALOG.md", r"\*\*(\d+) 人天\*\*") == [
+        sum(demo["effort_days"] for demo in entries)
+    ]
+    text = (ROOT / "docs/DEMO_CATALOG.md").read_text(encoding="utf-8")
+    for demo in entries:
+        number = demo["id"].removeprefix("D")
+        assert re.search(rf"\| {demo['id']} \||## Demo {number} ", text), (
+            f"{demo['id']} 沒有出現在 DEMO_CATALOG.md（摘要表或完整規格擇一）"
+        )
+
+
+def test_quality_attributes_narrative_matches_the_ssot(qas):
+    text = (ROOT / "docs/QUALITY_ATTRIBUTES.md").read_text(encoding="utf-8")
+    match = re.search(
+        r"(\d+) 項中 (\d+) 項為 `shipped/current`，(\d+) 項仍是 `planned`", text
+    )
+    assert match, "QUALITY_ATTRIBUTES.md 的 current-status 句被改寫；請同步更新這條釘"
+    total, shipped, planned = (int(value) for value in match.groups())
+    entries = qas["quality_attributes"]
+    assert total == len(entries)
+    assert shipped == sum(qa["implementation_status"] == "shipped" for qa in entries)
+    assert planned == sum(qa["implementation_status"] == "planned" for qa in entries)

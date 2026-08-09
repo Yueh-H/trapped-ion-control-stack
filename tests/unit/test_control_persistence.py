@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from tisl.contracts import RunConfig, ScanAxis
+from tisl.contracts import RunConfig, ScanAxis, sha256_of
 from tisl.service import (
     DisabledAuthenticator,
     HardwareControlPlane,
@@ -772,3 +772,20 @@ def test_direct_run_events_default_preserves_complete_bounded_history(tmp_path):
     assert len(complete) == 1_001
     assert complete[-1]["sequence"] == 1_001
     assert len(subject.run_events(run_id, limit=1_000)) == 1_000
+
+
+def test_the_persistence_hash_matches_the_contracts_canonical_hash():
+    """`_sha256` 與 `contracts.sha256_of` 必須 byte-for-byte 一致。
+
+    admission 的 `config_sha256` 由 contracts 端計算，完整性驗證由
+    persistence 端重算；兩份實作是刻意分開的（persistence 另外拒絕
+    non-finite JSON），但只要任一邊改了編碼參數，硬體 plan 的
+    exact-match 驗證就會靜默失效。這條測試讓那種漂移當場現形。
+    """
+    payloads = [
+        {"b": 1, "a": [1, 2.5, True, None, "文"], "nested": {"y": {}, "x": []}},
+        {"empty": {}, "zero": 0, "neg": -1.25, "text": "ascii"},
+        _run_config("hash-parity").to_dict(),
+    ]
+    for payload in payloads:
+        assert _sha256(payload) == sha256_of(payload)
