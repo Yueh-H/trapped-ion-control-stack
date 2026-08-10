@@ -19,6 +19,8 @@
 
 完整架構、clean-room ARTIQ-like compatibility、device-db schema、擴充指南、安全邊界與已知限制：
 **[Control Stack Guide](docs/CONTROL_STACK.html)**。
+系統使用方式、實際硬體狀態與功能／非功能需求：
+**[System Usage & Requirements](docs/SYSTEM_USAGE_AND_REQUIREMENTS.md)**。
 新增 simulator、客製 Python 或遠端 ARTIQ/vendor runtime：
 **[Plugin Platform](docs/PLUGIN_PLATFORM.html)**（[Markdown](docs/PLUGIN_PLATFORM.md)）。
 實體接線前的軟體／部署邊界與維運演練：
@@ -58,11 +60,11 @@ python demos/d14_laser_free_compiler/run.py # Raman vs MAGIC-inspired reference 
 | 內建裝置設定檔 | 2 | `len(profile_store.builtin())` |
 | HTTP 路由（**自己寫的**） | 42 | `len(service.ROUTES)`——其中 42 個是 API |
 | 故障目錄 | 9 | `len(FAILURE_CATALOG)` |
-| 擬合模型 | 5 | `len(analysis.names())` |
+| 擬合模型 | 6 | `len(analysis.names())` |
 | 證據等級 | 8 | `len(ClaimLevel)` |
-| 測試函式 | 895 | AST parse of `tests/**/*.py` |
-| 測試案例（參數化展開後） | 1195 | `pytest --collect-only -q` |
-| 盤點的能力 | 46 | `capabilities.yaml` |
+| 測試函式 | 1036 | AST parse of `tests/**/*.py` |
+| 測試案例（參數化展開後） | 1416 | `pytest --collect-only -q` |
+| 盤點的能力 | 50 | `capabilities.yaml` |
 | 規劃的 demo | 14 | `demos.yaml` |
 | 非功能性需求 | 20 | `quality_attributes.yaml` |
 
@@ -163,7 +165,8 @@ src/tisl/gui/            ← optional PyQt6 desktop，只透過 /api/v1 說話
 | 檔案 | 內容 |
 |---|---|
 | [ARCHITECTURE_OPTIONS.md](docs/ARCHITECTURE_OPTIONS.md) | 三個架構方案與選型理由 |
-| [CAPABILITY_MAP.html](docs/CAPABILITY_MAP.html) | 46 項能力總表（由本工具生成） |
+| [CAPABILITY_MAP.html](docs/CAPABILITY_MAP.html) | 50 項能力總表（由本工具生成） |
+| [CONTROL_SCRIPTS_AND_BACKENDS.md](docs/CONTROL_SCRIPTS_AND_BACKENDS.md) | QASM／scan entry points、event/result contract 與 backend onboarding 清單 |
 | [CONTROL_STACK.html](docs/CONTROL_STACK.html) | 完整架構、clean-room 相容性、安全邊界與已知限制 |
 | [DEMO_CATALOG.md](docs/DEMO_CATALOG.md) | 14 個 demo 的完整規格 |
 | [EVIDENCE_MODEL.md](docs/EVIDENCE_MODEL.md) | 證據等級與十環節溯源鏈 |
@@ -179,6 +182,7 @@ src/tisl/gui/            ← optional PyQt6 desktop，只透過 /api/v1 說話
 | [REPOSITORY_BLUEPRINT.md](docs/REPOSITORY_BLUEPRINT.md) | 模組責任與依賴邊界 |
 | [SCALABILITY_AND_MULTI_QUBIT_EXPANSION.html](docs/SCALABILITY_AND_MULTI_QUBIT_EXPANSION.html) | 可擴展性 vs 規模擴展性稽核與多-qubit roadmap |
 | [SUPPORT_MATRIX.md](docs/SUPPORT_MATRIX.md) | 明確的 Python、OS、GUI、persistence 與 deployment 支援範圍 |
+| [SYSTEM_USAGE_AND_REQUIREMENTS.md](docs/SYSTEM_USAGE_AND_REQUIREMENTS.md) | 系統使用、實際硬體狀態、功能需求與非功能需求入口 |
 | [TEAM_BUILDING_PLAYBOOK.md](docs/TEAM_BUILDING_PLAYBOOK.md) | 模組所有權、DoD、貢獻流程 |
 
 ## 授權

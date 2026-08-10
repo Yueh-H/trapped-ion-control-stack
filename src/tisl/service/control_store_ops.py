@@ -26,9 +26,8 @@ from .persistence import (
     ControlStoreError,
     _decode_inhibit_row,
     _verify_audit_and_inhibit,
-    _verify_application_rows,
-    _verify_control_store_schema,
 )
+from .control_store_validation import _verify_application_rows, _verify_control_store_schema
 
 
 BACKUP_FORMAT = "tisl.control-store-backup/v1"

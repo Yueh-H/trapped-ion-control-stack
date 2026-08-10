@@ -33,7 +33,7 @@ _SEQUENCE_QASM = (
     "qubit[2] q;\nrx(pi) q[0];\ncx q[0], q[1];\n"
     "measure q[0];\nmeasure q[1];\n"
 )
-_SEQUENCE_BLOCKS = [
+_SEQUENCE_BLOCKS: list[dict[str, Any]] = [
     {"block_id": block_id, "instance_id": block_id, "enabled": True, "parameters": {}}
     for block_id in (
         "precooling", "doppler_cooling", "initialization", "gate_operation", "detection"
@@ -140,7 +140,7 @@ _BUILTIN: tuple[dict[str, Any], ...] = (
         "title": "2 維：脈衝長度 × 調變深度",
         "category": "Two-qubit gates", "tags": ["2D", "MS", "optimization"],
         "note": "軸 2 是內圈，順序與其他 lane 的 itertools.product 一致。",
-        "adapter": "artiq_program", "analysis": "linear", "shots": 60, "seed": 20260806,
+        "adapter": "artiq_program", "analysis": "snapshot", "shots": 60, "seed": 20260806,
         "qubits": [0, 1],
         "profile": "magic-reference",
         "qasm": "qubit[2] q;\nrx(pi) q[0];\ncx q[0], q[1];\nmeasure q[0];\nmeasure q[1];\n",

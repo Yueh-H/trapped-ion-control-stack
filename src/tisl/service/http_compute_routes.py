@@ -5,7 +5,10 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from ..contracts.automation import AutomationPlan, AutomationProfile
+from ..contracts.device import DeviceProfile
 from ..contracts.workspace_keys import WorkspaceSelection, WorkspaceValue
+from ..optimization import OptimizationPass
 from .http_runtime import _ClientError
 from .http_workspace_routes import WorkspaceRoutes
 
@@ -16,19 +19,19 @@ class ComputeRoutes(WorkspaceRoutes):
     devices: Any
     manager: Any
 
-    def _h_automation_blocks(self, _params, _payload) -> None:
+    def _h_automation_blocks(self, _params: dict[str, str], _payload: dict[str, Any]) -> None:
         from ..automation import block_catalog
 
         self._json(200, block_catalog(self.devices))
 
-    def _h_automation_profiles(self, _params, _payload) -> None:
+    def _h_automation_profiles(self, _params: dict[str, str], _payload: dict[str, Any]) -> None:
         from ..automation.profile_store import available
 
         self._json(200, [
             profile.to_dict() for _, profile in sorted(available().items())
         ])
 
-    def _h_automation_profile(self, params, _payload) -> None:
+    def _h_automation_profile(self, params: dict[str, str], _payload: dict[str, Any]) -> None:
         from ..automation.profile_store import ProfileStoreError, load
 
         try:
@@ -37,7 +40,7 @@ class ComputeRoutes(WorkspaceRoutes):
             raise _ClientError(str(exc), 404) from exc
         self._json(200, profile.to_dict())
 
-    def _automation_plan(self, payload):
+    def _automation_plan(self, payload: dict[str, Any]) -> tuple[AutomationProfile, AutomationPlan]:
         from ..automation import AutomationEngine, AutomationError
         from ..automation.profile_store import ProfileStoreError, load
 
@@ -70,7 +73,7 @@ class ComputeRoutes(WorkspaceRoutes):
         except AutomationError as exc:
             raise _ClientError(str(exc)) from exc
 
-    def _h_compile_automation_plan(self, _params, payload) -> None:
+    def _h_compile_automation_plan(self, _params: dict[str, str], payload: dict[str, Any]) -> None:
         profile, plan = self._automation_plan(payload)
         self._json(200, {
             "profile": profile.to_dict(),
@@ -78,7 +81,7 @@ class ComputeRoutes(WorkspaceRoutes):
             "executed": False,
         })
 
-    def _h_execute_automation_plan(self, _params, payload) -> None:
+    def _h_execute_automation_plan(self, _params: dict[str, str], payload: dict[str, Any]) -> None:
         from ..automation import AutomationEngine, AutomationError
 
         dry_run = payload.get("dry_run", False)
@@ -102,7 +105,7 @@ class ComputeRoutes(WorkspaceRoutes):
             raise _ClientError(str(exc)) from exc
         self._json(200, result.to_dict())
 
-    def _h_compile_program(self, _params, payload) -> None:
+    def _h_compile_program(self, _params: dict[str, str], payload: dict[str, Any]) -> None:
         from ..compiler import profile_store
         from ..compiler.describe import describe_program
 
@@ -119,18 +122,18 @@ class ComputeRoutes(WorkspaceRoutes):
         spec = payload.get("profile", "magic")
         try:
             profile = (profile_store.load(spec) if isinstance(spec, str)
-                       else profile_store.DeviceProfile.from_dict(spec))
+                       else DeviceProfile.from_dict(spec))
             self._json(200, describe_program(qasm, profile,
                                              overrides=payload.get("overrides") or {}))
         except Exception as exc:  # noqa: BLE001 —— 編譯錯誤是使用者的輸入問題
             raise _ClientError(str(exc)) from exc
 
-    def _h_blocks(self, _params, _payload) -> None:
+    def _h_blocks(self, _params: dict[str, str], _payload: dict[str, Any]) -> None:
         from ..compiler.blocks import catalog
 
         self._json(200, catalog())
 
-    def _h_compile_sequence(self, _params, payload) -> None:
+    def _h_compile_sequence(self, _params: dict[str, str], payload: dict[str, Any]) -> None:
         from ..compiler import profile_store
         from ..compiler.sequence import describe_sequence
         from ..contracts import SequenceConfig
@@ -159,7 +162,7 @@ class ComputeRoutes(WorkspaceRoutes):
         spec = payload.get("profile", "magic-reference")
         try:
             profile = (profile_store.load(spec) if isinstance(spec, str)
-                       else profile_store.DeviceProfile.from_dict(spec))
+                       else DeviceProfile.from_dict(spec))
             config = SequenceConfig.from_dict(sequence)
             self._json(200, describe_sequence(
                 config, profile, overrides=payload.get("overrides") or {}
@@ -167,7 +170,7 @@ class ComputeRoutes(WorkspaceRoutes):
         except Exception as exc:  # noqa: BLE001 - sequence errors are client input
             raise _ClientError(str(exc)) from exc
 
-    def _h_optimize_program(self, _params, payload) -> None:
+    def _h_optimize_program(self, _params: dict[str, str], payload: dict[str, Any]) -> None:
         from ..compiler import profile_store
         from ..optimization import (
             DEFAULT_PASSES,
@@ -199,17 +202,21 @@ class ComputeRoutes(WorkspaceRoutes):
             not isinstance(pass_ids, list) or not all(isinstance(item, str) for item in pass_ids)
         ):
             raise _ClientError("field 'passes' must be a JSON array of pass ids")
-        available = {candidate.pass_id: candidate for candidate in DEFAULT_PASSES}
+        available: dict[str, OptimizationPass] = {
+            candidate.pass_id: candidate for candidate in DEFAULT_PASSES
+        }
         unknown = sorted(set(pass_ids or ()) - set(available))
         if unknown:
             raise _ClientError(
                 f"unknown optimization passes {unknown}; available={sorted(available)}"
             )
-        selected = None if pass_ids is None else tuple(available[item] for item in pass_ids)
+        selected: tuple[OptimizationPass, ...] | None = (
+            None if pass_ids is None else tuple(available[item] for item in pass_ids)
+        )
         spec = payload.get("profile", "magic-reference")
         try:
             profile = (profile_store.load(spec) if isinstance(spec, str)
-                       else profile_store.DeviceProfile.from_dict(spec))
+                       else DeviceProfile.from_dict(spec))
             result = compile_optimize_simulate(
                 qasm, profile, seed=payload.get("seed", DEFAULT_SEED), passes=selected
             )
@@ -217,12 +224,12 @@ class ComputeRoutes(WorkspaceRoutes):
             raise _ClientError(str(exc)) from exc
         self._json(200, result.to_dict())
 
-    def _h_control_optimizers(self, _params, _payload) -> None:
+    def _h_control_optimizers(self, _params: dict[str, str], _payload: dict[str, Any]) -> None:
         from ..optimization import control_optimizer_catalog
 
         self._json(200, control_optimizer_catalog())
 
-    def _h_optimize_control(self, _params, payload) -> None:
+    def _h_optimize_control(self, _params: dict[str, str], payload: dict[str, Any]) -> None:
         from ..compiler import profile_store
         from ..optimization import ControlOptimizationError, optimize_control
 
@@ -256,7 +263,7 @@ class ComputeRoutes(WorkspaceRoutes):
         spec = payload.get("profile", "magic-reference")
         try:
             profile = (profile_store.load(spec) if isinstance(spec, str)
-                       else profile_store.DeviceProfile.from_dict(spec))
+                       else DeviceProfile.from_dict(spec))
             result = optimize_control(optimizer_id, profile, parameters)
         except (
             ControlOptimizationError,
@@ -267,12 +274,12 @@ class ComputeRoutes(WorkspaceRoutes):
             raise _ClientError(str(exc)) from exc
         self._json(200, result.to_dict())
 
-    def _h_scans(self, _params, _payload) -> None:
+    def _h_scans(self, _params: dict[str, str], _payload: dict[str, Any]) -> None:
         from .. import scan_store
 
         self._json(200, [scan for _, scan in sorted(scan_store.available().items())])
 
-    def _h_scan(self, params, _payload) -> None:
+    def _h_scan(self, params: dict[str, str], _payload: dict[str, Any]) -> None:
         from .. import scan_store
 
         try:
@@ -280,17 +287,17 @@ class ComputeRoutes(WorkspaceRoutes):
         except scan_store.ScanStoreError as exc:
             raise _ClientError(str(exc), 404) from exc
 
-    def _h_autocalibration_recipes(self, _params, _payload) -> None:
+    def _h_autocalibration_recipes(self, _params: dict[str, str], _payload: dict[str, Any]) -> None:
         from ..calibration.autocal import recipe_catalog
 
         self._json(200, [recipe.to_dict() for recipe in recipe_catalog()])
 
-    def _h_autocalibration_graph(self, _params, _payload) -> None:
+    def _h_autocalibration_graph(self, _params: dict[str, str], _payload: dict[str, Any]) -> None:
         from ..calibration.autocal import DEFAULT_GRAPH
 
         self._json(200, DEFAULT_GRAPH.to_dict({}, now_h=time.monotonic() / 3600.0))
 
-    def _h_preview_autocalibration(self, _params, payload) -> None:
+    def _h_preview_autocalibration(self, _params: dict[str, str], payload: dict[str, Any]) -> None:
         from ..calibration.autocal import AutoCalibrationError, preview
 
         workspace = self._validate_parameter_workspace_reference(payload)
@@ -328,7 +335,9 @@ class ComputeRoutes(WorkspaceRoutes):
             raise _ClientError(str(exc)) from exc
         self._json(200, candidate.to_dict())
 
-    def _h_commit_autocalibration(self, _params, _payload) -> None:
+    def _h_commit_autocalibration(
+        self, _params: dict[str, str], _payload: dict[str, Any],
+    ) -> None:
         raise _ClientError(
             "calibration writeback is disabled: this service has no trusted-real "
             "measurement provider, and request payloads cannot grant that authority",

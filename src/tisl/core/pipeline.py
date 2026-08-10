@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 import threading
 from collections.abc import Callable
-from contextlib import nullcontext
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from typing import NoReturn
 
@@ -24,22 +24,25 @@ from ..contracts import (
     ApprovalToken,
     CalibrationRef,
     ClaimLevel,
+    ControlProgramBindingError,
     DeviceCapabilities,
     HardwareStopReport,
     LifecycleEvent,
     LivePoint,
+    Phase,
     Provenance,
     RunConfig,
     RunId,
     RunResult,
     TerminalState,
+    resolve_control_program_binding,
 )
 from ..observability import ObservationContext, ObservabilityHub
 from . import preflight as preflight_mod
 from .evidence import build_bundle
 from .faults import Fault, FaultKind, RetryPolicy
 from .hardware import HardwareAdmission, _consume_hardware_execution_authority
-from .lifecycle import Phase, RunLifecycle
+from .lifecycle import RunLifecycle
 from .ports import (
     ArtifactWriter,
     CancellationAwarePointSink,
@@ -97,6 +100,8 @@ class _ActualWorkGuard:
     run_id: RunId
     max_count_bins_per_point: int | None = None
     max_photon_histogram_bins_per_qubit: int | None = None
+    require_typed_readout: bool = False
+    expected_readout_qubits: tuple[int, ...] | None = None
     accepted_points: int = 0
     fault: Fault | None = None
     publication_failure: Exception | None = None
@@ -175,7 +180,7 @@ class _ActualWorkGuard:
             )
         self._validate_counts(point)
         canonical = self._canonicalize_typed_telemetry(point)
-        self._validate_x(canonical)
+        self._validate_coordinates(canonical)
         # Account before on_point: the physical/simulated work already happened,
         # even if persistence subsequently raises.  That makes retry fail closed.
         self.accepted_points += 1
@@ -276,12 +281,32 @@ class _ActualWorkGuard:
                 point.photon_count_threshold is not None
                 and type(point.photon_count_threshold) is not int
             )
+            or type(point.coordinates) is not tuple
+            or any(
+                isinstance(value, bool) or not isinstance(value, (int, float))
+                for value in point.coordinates
+            )
+            or type(point.axis_addresses) is not tuple
+            or any(type(value) is not str for value in point.axis_addresses)
         ):
             self._reject(
                 FaultKind.COUNT_MISMATCH,
                 "Adapter point readout telemetry is not in its typed tuple form.",
                 detail="readout telemetry type mismatch",
             )
+        coordinates = point.coordinates
+        axis_addresses = point.axis_addresses
+        # Legacy v1 producers emitted only scalar ``x``.  That value can prove
+        # the sole coordinate of a 1-D scan, but it cannot prove any hidden
+        # second-or-later axis.  N-D telemetry therefore fails closed unless
+        # the adapter reports the complete coordinate map itself.
+        if (
+            not coordinates
+            and not axis_addresses
+            and self.cfg.dimensionality == 1
+        ):
+            coordinates = (float(point.x),)
+            axis_addresses = tuple(axis.address for axis in self.cfg.axes)
         try:
             canonical = LivePoint(
                 run_id=point.run_id,
@@ -294,6 +319,10 @@ class _ActualWorkGuard:
                 per_qubit_counts=point.per_qubit_counts,
                 per_qubit_photon_histograms=point.per_qubit_photon_histograms,
                 photon_count_threshold=point.photon_count_threshold,
+                coordinates=coordinates,
+                axis_addresses=axis_addresses,
+                acquired_at_s=point.acquired_at_s,
+                backend_sequence=point.backend_sequence,
             )
         except (TypeError, ValueError) as exc:
             self._reject(
@@ -356,16 +385,43 @@ class _ActualWorkGuard:
                     f"actual_bins={len(counts)}"
                 ),
             )
-        if (
-            self.max_count_bins_per_point is not None
-            and any(qubit not in self.cfg.qubits for qubit in point.readout_qubits)
-        ):
+        if any(qubit not in self.cfg.qubits for qubit in point.readout_qubits):
             self._reject(
                 FaultKind.COUNT_MISMATCH,
                 "Adapter point readout qubits exceed the service reservation.",
                 detail=(
                     f"declared_qubits={self.cfg.qubits}, "
                     f"actual_readout_qubits={point.readout_qubits}"
+                ),
+            )
+        if self.require_typed_readout and (
+            not point.readout_qubits or not point.per_qubit_counts
+        ):
+            self._reject(
+                FaultKind.COUNT_MISMATCH,
+                "Adapter point counts require explicit readout-qubit identity and marginals.",
+                detail="typed_readout_required=true",
+            )
+        if self.require_typed_readout and point.per_qubit_counts:
+            expected_y = point.per_qubit_counts[0][1] / point.shots
+            if not math.isclose(
+                float(point.y), expected_y, rel_tol=0.0, abs_tol=1e-12
+            ):
+                self._reject(
+                    FaultKind.INVALID_MAPPING,
+                    "Adapter point y does not match the first readout-qubit probability.",
+                    detail=f"expected_y={expected_y}, actual_y={point.y}",
+                )
+        if (
+            self.expected_readout_qubits is not None
+            and point.readout_qubits != self.expected_readout_qubits
+        ):
+            self._reject(
+                FaultKind.COUNT_MISMATCH,
+                "Adapter point readout identity does not match the bound program measurements.",
+                detail=(
+                    f"expected={self.expected_readout_qubits}, "
+                    f"actual={point.readout_qubits}"
                 ),
             )
         if point.readout_qubits:
@@ -383,15 +439,86 @@ class _ActualWorkGuard:
                 detail=f"expected {self.cfg.shots}, got {sum(counts)}",
             )
 
-    def _validate_x(self, point: LivePoint) -> None:
+    def _validate_coordinates(self, point: LivePoint) -> None:
         if isinstance(point.x, bool) or not isinstance(point.x, (int, float)):
             self._reject(
                 FaultKind.COMPILER_MISMATCH,
                 "Adapter point x is not a finite numeric scan coordinate.",
                 detail=f"x_type={type(point.x).__name__}",
             )
+        expected_coordinates = self._expected_coordinates(point.index)
+        expected_addresses = tuple(axis.address for axis in self.cfg.axes)
+        if point.axis_addresses != expected_addresses:
+            self._reject(
+                FaultKind.INVALID_MAPPING,
+                "Adapter point axis addresses do not match the submitted scan grid.",
+                detail=(
+                    f"index={point.index}, expected={expected_addresses!r}, "
+                    f"got={point.axis_addresses!r}"
+                ),
+            )
+        if len(point.coordinates) != len(expected_coordinates):
+            self._reject(
+                FaultKind.INVALID_MAPPING,
+                "Adapter point omitted one or more scan coordinates.",
+                detail=(
+                    f"index={point.index}, expected_dimensions={len(expected_coordinates)}, "
+                    f"got_dimensions={len(point.coordinates)}"
+                ),
+            )
+        mismatches = [
+            (address, expected, observed)
+            for address, expected, observed in zip(
+                expected_addresses,
+                expected_coordinates,
+                point.coordinates,
+                strict=True,
+            )
+            if not math.isfinite(float(observed))
+            or not math.isclose(
+                float(observed),
+                expected,
+                rel_tol=_SCAN_X_REL_TOL,
+                abs_tol=_SCAN_X_ABS_TOL,
+            )
+        ]
+        if mismatches:
+            prior_expected = (
+                self._expected_coordinates(point.index - 1)
+                if point.index > 0 else None
+            )
+            repeated_prior_coordinate = (
+                prior_expected is not None
+                and len(prior_expected) == len(point.coordinates)
+                and all(
+                    math.isclose(
+                        float(observed),
+                        prior,
+                        rel_tol=_SCAN_X_REL_TOL,
+                        abs_tol=_SCAN_X_ABS_TOL,
+                    )
+                    for observed, prior in zip(
+                        point.coordinates, prior_expected, strict=True,
+                    )
+                )
+                and prior_expected != expected_coordinates
+            )
+            self._reject(
+                (
+                    FaultKind.STALE_DATA
+                    if repeated_prior_coordinate
+                    else FaultKind.COMPILER_MISMATCH
+                ),
+                (
+                    "Read back data that did not change since the previous run."
+                    if repeated_prior_coordinate
+                    else "Adapter point coordinate does not match the submitted scan grid."
+                ),
+                detail=f"index={point.index}, mismatches={mismatches!r}",
+            )
+
         observed = float(point.x)
-        expected = self._expected_x(point.index)
+        expected = expected_coordinates[0] if expected_coordinates else 0.0
         if (
             not math.isfinite(observed)
             or not math.isfinite(expected)
@@ -402,21 +529,19 @@ class _ActualWorkGuard:
                 abs_tol=_SCAN_X_ABS_TOL,
             )
         ):
-            prior_expected = (
-                self._expected_x(point.index - 1) if point.index > 0 else None
-            )
+            prior_x = self._expected_x(point.index - 1) if point.index > 0 else None
             repeated_prior_coordinate = (
-                prior_expected is not None
-                and math.isfinite(prior_expected)
+                prior_x is not None
+                and math.isfinite(prior_x)
                 and math.isclose(
                     observed,
-                    prior_expected,
+                    prior_x,
                     rel_tol=_SCAN_X_REL_TOL,
                     abs_tol=_SCAN_X_ABS_TOL,
                 )
                 and not math.isclose(
                     expected,
-                    prior_expected,
+                    prior_x,
                     rel_tol=_SCAN_X_REL_TOL,
                     abs_tol=_SCAN_X_ABS_TOL,
                 )
@@ -436,15 +561,24 @@ class _ActualWorkGuard:
             )
 
     def _expected_x(self, index: int) -> float:
-        first_axis = self.cfg.axes[0]
-        trailing_points = self.cfg.total_points // first_axis.points
-        first_axis_index = index // trailing_points
-        if first_axis.points == 1:
-            return float(first_axis.start)
-        step = (float(first_axis.stop) - float(first_axis.start)) / (
-            first_axis.points - 1
-        )
-        return float(first_axis.start) + step * first_axis_index
+        coordinates = self._expected_coordinates(index)
+        return coordinates[0] if coordinates else 0.0
+
+    def _expected_coordinates(self, index: int) -> tuple[float, ...]:
+        expected: list[float] = []
+        for position, axis in enumerate(self.cfg.axes):
+            trailing_points = 1
+            for trailing in self.cfg.axes[position + 1:]:
+                trailing_points *= trailing.points
+            axis_index = (index // trailing_points) % axis.points
+            if axis.explicit_values is not None:
+                expected.append(float(axis.explicit_values[axis_index]))
+            elif axis.points == 1:
+                expected.append(float(axis.start))
+            else:
+                step = (float(axis.stop) - float(axis.start)) / (axis.points - 1)
+                expected.append(float(axis.start) + step * axis_index)
+        return tuple(expected)
 
     def _reject(self, kind: FaultKind, message: str, *, detail: str) -> NoReturn:
         fault = Fault(
@@ -509,6 +643,20 @@ def _default_acceptance(fit: dict[str, float]) -> Acceptance:
     所以擬合模型只要報了 ``amplitude``，它就必須通過對比下限。
     這是 fail-closed：報不出對比的擬合不算通過，不是「暫時通過」。
     """
+    if set(fit) == {"mean_probability", "min_probability", "max_probability"}:
+        valid = (
+            all(math.isfinite(value) and 0.0 <= value <= 1.0 for value in fit.values())
+            and fit["min_probability"]
+            <= fit["mean_probability"]
+            <= fit["max_probability"]
+        )
+        return Acceptance(
+            rule_id="snapshot_data_v1",
+            rule_version=1,
+            accepted=valid,
+            reasons=() if valid else ("snapshot probability summary is invalid",),
+        )
+
     reasons: list[str] = []
 
     r2 = fit.get("r_squared", 0.0)
@@ -544,6 +692,8 @@ class Pipeline:
         analyzer: Analyzer,
         analysis_version: str,
         source_commit: str,
+        profile_sha256: str = "",
+        effective_config_sha256: str | None = None,
         adapter_implementation: str | None = None,
         adapter_identity_sha256: str | None = None,
         dirty: bool = False,
@@ -552,6 +702,7 @@ class Pipeline:
         retry: RetryPolicy = RetryPolicy(),
         on_point: Callable[[LivePoint], None] | None = None,
         on_event: Callable[[LifecycleEvent], None] | None = None,
+        on_preflight: Callable[[dict[str, object]], None] | None = None,
         cancel: Callable[[], bool] | None = None,
         raw_writer: ArtifactWriter | None = None,
         calibration_refs: tuple[CalibrationRef, ...] = (),
@@ -565,6 +716,9 @@ class Pipeline:
         observation_context: ObservationContext | None = None,
         max_count_bins_per_point: int | None = None,
         max_photon_histogram_bins_per_qubit: int | None = None,
+        require_typed_readout: bool = False,
+        expected_readout_qubits: tuple[int, ...] | None = None,
+        analyzer_supports_nd: bool = False,
     ) -> None:
         if max_count_bins_per_point is not None and (
             type(max_count_bins_per_point) is not int
@@ -579,6 +733,30 @@ class Pipeline:
             raise ValueError(
                 "max_photon_histogram_bins_per_qubit must be an integer from 1 to 4096"
             )
+        if type(analyzer_supports_nd) is not bool:
+            raise TypeError("analyzer_supports_nd must be bool")
+        if type(require_typed_readout) is not bool:
+            raise TypeError("require_typed_readout must be bool")
+        if expected_readout_qubits is not None and (
+            type(expected_readout_qubits) is not tuple
+            or not expected_readout_qubits
+            or len(set(expected_readout_qubits)) != len(expected_readout_qubits)
+            or any(type(qubit) is not int or qubit < 0 for qubit in expected_readout_qubits)
+        ):
+            raise ValueError(
+                "expected_readout_qubits must be a non-empty tuple of unique "
+                "non-negative integers or null"
+            )
+        if type(profile_sha256) is not str:
+            raise TypeError("profile_sha256 must be a string")
+        if effective_config_sha256 is not None and (
+            type(effective_config_sha256) is not str
+            or len(effective_config_sha256) != 64
+            or any(char not in "0123456789abcdef" for char in effective_config_sha256)
+        ):
+            raise ValueError(
+                "effective_config_sha256 must be a lowercase SHA-256 digest or null"
+            )
         self._adapter = adapter
         self._adapter_retry_before_first_point = (
             adapter.retry_before_first_point
@@ -591,6 +769,8 @@ class Pipeline:
         self._analyzer = analyzer
         self._analysis_version = analysis_version
         self._source_commit = source_commit
+        self._profile_sha256 = profile_sha256
+        self._effective_config_sha256 = effective_config_sha256
         self._adapter_implementation = adapter_implementation
         self._adapter_identity_sha256 = adapter_identity_sha256
         self._dirty = dirty
@@ -599,6 +779,7 @@ class Pipeline:
         self._retry = retry
         self._on_point = on_point
         self._on_event = on_event
+        self._on_preflight = on_preflight
         self._cancel = cancel or (lambda: False)
         # 原始資料的落盤由呼叫端注入。core 自己不碰檔案系統——
         # 這是「core 不做 I/O」這條規則能被架構測試檢查的前提。
@@ -616,6 +797,9 @@ class Pipeline:
         self._max_photon_histogram_bins_per_qubit = (
             max_photon_histogram_bins_per_qubit
         )
+        self._require_typed_readout = require_typed_readout
+        self._expected_readout_qubits = expected_readout_qubits
+        self._analyzer_supports_nd = analyzer_supports_nd
 
     def _span(
         self,
@@ -623,7 +807,7 @@ class Pipeline:
         *,
         component: str,
         attributes: dict[str, object] | None = None,
-    ):
+    ) -> AbstractContextManager[object]:
         if self._observability is None:
             return nullcontext()
         explicit_context = (
@@ -655,6 +839,71 @@ class Pipeline:
 
         try:
             lifecycle.to(Phase.PREPARING)
+            try:
+                program_kind, _program_source = resolve_control_program_binding(cfg)
+            except ControlProgramBindingError as exc:
+                raise Fault(
+                    kind=FaultKind.CONFIG,
+                    user_message=f"Invalid control-program binding: {exc}",
+                    suggested_action="Correct the typed program binding and resubmit.",
+                ) from exc
+            if program_kind not in self._adapter.capability.accepted_program_kinds:
+                raise Fault(
+                    kind=FaultKind.UNSUPPORTED_CAPABILITY,
+                    user_message=(
+                        f"Adapter {self._adapter.name!r} does not accept program kind "
+                        f"{program_kind!r}."
+                    ),
+                    suggested_action=(
+                        "Select an adapter whose accepted_program_kinds explicitly "
+                        "contains this program kind."
+                    ),
+                )
+            if cfg.dimensionality > 1 and not self._analyzer_supports_nd:
+                raise Fault(
+                    kind=FaultKind.CONFIG,
+                    user_message=(
+                        "The selected analyzer has no declared N-D contract; scalar x "
+                        "analysis would flatten distinct coordinate tuples."
+                    ),
+                    suggested_action=(
+                        "Use a coordinate-aware or coordinate-invariant analyzer that is "
+                        "explicitly admitted for N-D input."
+                    ),
+                )
+            capability = self._adapter.capability
+            if (
+                cfg.dimensionality < capability.min_dimensions
+                or (
+                    capability.max_dimensions is not None
+                    and cfg.dimensionality > capability.max_dimensions
+                )
+            ):
+                upper = (
+                    "unbounded"
+                    if capability.max_dimensions is None
+                    else str(capability.max_dimensions)
+                )
+                raise Fault(
+                    kind=FaultKind.UNSUPPORTED_CAPABILITY,
+                    user_message=(
+                        f"Adapter {self._adapter.name!r} accepts dimensionality "
+                        f"{capability.min_dimensions}..{upper}, not "
+                        f"{cfg.dimensionality}."
+                    ),
+                    suggested_action="Choose a compatible adapter or change the scan shape.",
+                )
+            if (
+                not capability.supports_explicit_axes
+                and any(axis.explicit_values is not None for axis in cfg.axes)
+            ):
+                raise Fault(
+                    kind=FaultKind.UNSUPPORTED_CAPABILITY,
+                    user_message=(
+                        f"Adapter {self._adapter.name!r} does not support explicit scan axes."
+                    ),
+                    suggested_action="Use linear axes or select a compatible adapter.",
+                )
             if self._hardware_authority is not None:
                 if self._now_s is None:
                     raise Fault(
@@ -694,7 +943,11 @@ class Pipeline:
                     component="pipeline",
                     attributes={"adapter": self._adapter.name, "lane": "synthetic"},
                 ):
-                    report = preflight_mod.run_all(cfg, self._caps)
+                    report = preflight_mod.run_all(
+                        cfg,
+                        self._caps,
+                        raise_on_failure=False,
+                    )
             else:
                 raise Fault(
                     kind=FaultKind.CONFIG,
@@ -705,6 +958,10 @@ class Pipeline:
                     suggested_action="Use the authenticated prepare/approve/start control path.",
                 )
             ctx.preflight = report.to_dict()
+            if self._on_preflight is not None:
+                self._on_preflight(ctx.preflight)
+            if not report.passed:
+                raise preflight_mod.blocking_fault(report)
             lifecycle.to(Phase.PREPARED)
 
             with self._span("admission", component="pipeline"):
@@ -741,8 +998,10 @@ class Pipeline:
         except Exception as exc:  # noqa: BLE001 —— 任何未預期例外都要收斂成有分類的失敗
             fault = Fault(
                 kind=FaultKind.INFRA,
-                user_message=f"Unexpected error while running: {exc}",
-                suggested_action="Retry once; if it repeats, capture the detail and file it.",
+                user_message="Unexpected adapter or pipeline failure.",
+                suggested_action=(
+                    "Inspect trusted server diagnostics and reconcile device state before retrying."
+                ),
                 detail=repr(exc),
             )
             terminal = TerminalState.FAILED
@@ -765,7 +1024,7 @@ class Pipeline:
                     if fault is None:
                         fault = Fault(
                             kind=FaultKind.FIT_FAILED,
-                            user_message=f"Analysis failed: {exc}",
+                            user_message="Analysis failed unexpectedly.",
                             suggested_action="Fitting the same data again cannot help; check the data first.",
                             detail=repr(exc),
                         )
@@ -788,15 +1047,26 @@ class Pipeline:
         )
         claim_level = cap.max_claim_level
         extra_limits = cap.extra_limits
+        checks = ctx.preflight.get("checks", [])
+        if not isinstance(checks, list):
+            checks = []
+        preflight_limits = tuple(
+            f"preflight warning: {check.get('message') or check.get('check')}"
+            for check in checks
+            if isinstance(check, dict)
+            and check.get("passed") is False
+            and check.get("critical") is False
+        )
+        extra_limits = (*extra_limits, *preflight_limits)
         if not cap.synthetic:
             claim_level = min(claim_level, ClaimLevel.IMPLEMENTED)
             extra_limits = (*extra_limits, _UNISSUED_HARDWARE_EVIDENCE_LIMIT)
         provenance = Provenance(
             source_commit=self._source_commit,
             dirty=self._dirty,
-            effective_config_sha256=cfg.sha256(),
+            effective_config_sha256=self._effective_config_sha256 or cfg.sha256(),
             profile_id=cfg.profile_id,
-            profile_sha256=cfg.sha256(),
+            profile_sha256=self._profile_sha256,
             analysis_version=self._analysis_version,
             seed=cfg.seed,
             calibration=self._calibration_refs,
@@ -863,23 +1133,22 @@ class Pipeline:
         try:
             report = hardware.safe_state("pipeline execution finalized")
         except Exception as exc:  # noqa: BLE001
-            latch_error = self._latch_unsafe_hardware(
-                f"safe-state request raised {type(exc).__name__}: {exc}"
-            )
+            public_error = f"safe-state request failed ({type(exc).__name__})"
+            latch_error = self._latch_unsafe_hardware(public_error)
             if self._on_control is not None:
                 self._on_control(
                     "hardware_safe_state",
                     {
                         "adapter": hardware.name,
                         "device_id": device_id,
-                        "error": repr(exc),
+                        "error": public_error,
                         "persistent_inhibit_latched": latch_error is None,
                         "inhibit_error": latch_error,
                     },
                 )
             raise Fault(
                 kind=FaultKind.INFRA,
-                user_message=f"Hardware safe-state request failed: {exc}",
+                user_message="Hardware safe-state request failed.",
                 suggested_action="Keep the device inhibited and require operator recovery.",
                 detail=repr(exc),
             ) from exc
@@ -936,7 +1205,7 @@ class Pipeline:
         try:
             self._on_hardware_unsafe(reason)
         except Exception as exc:  # noqa: BLE001 - lease owner must see latch failure
-            return f"{type(exc).__name__}: {exc}"
+            return f"persistent unsafe-state latch failed ({type(exc).__name__})"
         return None
 
     def _execute(self, cfg: RunConfig, ctx: RunContext, *, allow_retry: bool) -> bool:
@@ -954,9 +1223,11 @@ class Pipeline:
             max_photon_histogram_bins_per_qubit=(
                 self._max_photon_histogram_bins_per_qubit
             ),
+            require_typed_readout=self._require_typed_readout,
+            expected_readout_qubits=self._expected_readout_qubits,
         )
 
-        def sink_for_attempt(attempt: int):
+        def sink_for_attempt(attempt: int) -> _PipelinePointSink:
             def sink(point: LivePoint) -> bool:
                 nonlocal cancelled
                 # One lock linearizes concurrent plug-in callbacks with retry

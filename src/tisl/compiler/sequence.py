@@ -120,14 +120,15 @@ def describe_sequence(
 ) -> dict[str, Any]:
     program = parse_qasm(config.qasm).lower()
     schedule = compile_sequence(config, profile)
-    for address in sorted(overrides or {}):
+    override_values = overrides or {}
+    for address in sorted(override_values):
         block, _, parameter = str(address).rpartition(".")
         if not block or not parameter:
             raise SequenceCompileError(
                 f"override key {address!r} is not an address like "
                 "'block:doppler_cooling.freq_mhz'"
             )
-        schedule = apply(schedule, block, parameter, float(overrides[address]))
+        schedule = apply(schedule, block, parameter, float(override_values[address]))
 
     result = describe_schedule(
         schedule,

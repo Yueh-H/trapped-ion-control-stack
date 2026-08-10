@@ -28,7 +28,7 @@ from tisl.registry import RegistryError  # noqa: E402
 CFG = RunConfig(
     profile_id="demo-awg-reference",
     adapter="reference_awg",
-    axes=(ScanAxis("awg", "amplitude", 0.0, 12.0, 9),),
+    axes=(ScanAxis("logical:awg", "amplitude", 0.0, 1.0, 9),),
     shots=64,
     qubits=(0,),
     seed=20260807,
@@ -73,11 +73,12 @@ def main() -> int:
         raise AssertionError("reference_awg was manually wired into the registry core")
 
     adapter = registry.get("reference_awg")
-    adapter.set_parameter("frequency_hz", 12_600_000_000.0)
-    adapter.set_parameter("amplitude", 0.42)
-    if adapter.parameter_state != {
-        "frequency_hz": 12_600_000_000.0,
-        "amplitude": 0.42,
+    adapter.set_parameter("logical:awg.frequency_hz", 8_600_000_000.0)
+    adapter.set_parameter("logical:awg.amplitude", 0.42)
+    dispatched_parameter_state = adapter.parameter_state
+    if dispatched_parameter_state != {
+        "logical:awg.frequency_hz": 8_600_000_000.0,
+        "logical:awg.amplitude": 0.42,
     }:
         raise AssertionError("reference_awg parameter dispatch did not reach its call targets")
 
@@ -136,7 +137,7 @@ def main() -> int:
             ),
             "parameter_codes": dict(PARAMETER_CODES),
             "dispatch_branches": sorted(PARAMETER_DISPATCH),
-            "dispatched_parameter_state": adapter.parameter_state,
+            "dispatched_parameter_state": dispatched_parameter_state,
         },
         "shared_pipeline": {
             "terminal_state": result.terminal_state.value,

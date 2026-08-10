@@ -60,9 +60,9 @@ def limits_for(level: ClaimLevel, *, synthetic: bool, extra: tuple[str, ...] = (
     if level < ClaimLevel.PHYSICAL_ION_VERIFIED:
         limits.append("any gate or state fidelity of a physical device")
     limits.extend(extra)
-    # 去重但保持順序
-    seen: set[str] = set()
-    return tuple(x for x in limits if not (x in seen or seen.add(x)))
+    # dict preserves insertion order, so this removes duplicates without a
+    # side-effecting membership expression.
+    return tuple(dict.fromkeys(limits))
 
 
 def build_bundle(

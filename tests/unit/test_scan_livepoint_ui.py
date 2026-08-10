@@ -198,6 +198,7 @@ def test_livepoint_per_qubit_views_use_only_typed_telemetry(
             {
                 "x": 1.0,
                 "y": 0.99,
+                "coordinates": {"drive.amplitude": 0.2, "drive.phase": -1.0},
                 "photon_count_threshold": 6,
                 "per_qubit": [
                     {"qubit": 0, "probability": 0.2, "histogram": {"0": 8, "1": 2},
@@ -211,6 +212,7 @@ def test_livepoint_per_qubit_views_use_only_typed_telemetry(
             {
                 "x": 2.0,
                 "y": 0.01,
+                "coordinates": {"drive.amplitude": 0.4, "drive.phase": 1.0},
                 "photon_count_threshold": 6,
                 "per_qubit": [
                     {"qubit": 0, "probability": 0.4, "histogram": {"0": 6, "1": 4},
@@ -221,6 +223,11 @@ def test_livepoint_per_qubit_views_use_only_typed_telemetry(
             }
         )
         _pump(application)
+
+        assert panel.snapshot().coordinates == (
+            (("drive.amplitude", 0.2), ("drive.phase", -1.0)),
+            (("drive.amplitude", 0.4), ("drive.phase", 1.0)),
+        )
 
         assert panel.statistics() == {
             0: {

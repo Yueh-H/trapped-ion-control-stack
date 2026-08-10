@@ -139,17 +139,52 @@ _POINT_OPTIONAL = frozenset(
         "per_qubit_counts",
         "per_qubit_photon_histograms",
         "photon_count_threshold",
+        "coordinates",
+        "acquired_at_s",
+        "backend_sequence",
     }
 )
 
 
-def _point_from_event(payload: dict[str, Any], run_id: RunId) -> LivePoint:
+def _point_from_event(
+    payload: dict[str, Any], run_id: RunId, cfg: RunConfig,
+) -> LivePoint:
     _exact_keys(payload, required=_POINT_REQUIRED, optional=_POINT_OPTIONAL)
     if payload["type"] != "point":
         raise _ProtocolError("expected a point event")
     threshold = payload.get("photon_count_threshold")
     if threshold is not None:
         threshold = _integer(threshold, field="photon_count_threshold")
+    raw_coordinates = payload.get("coordinates")
+    coordinates: tuple[float, ...] = ()
+    axis_addresses: tuple[str, ...] = ()
+    if raw_coordinates is None and cfg.dimensionality > 1:
+        raise _ProtocolError(
+            "coordinates is required for multi-dimensional scans"
+        )
+    if raw_coordinates is not None:
+        if type(raw_coordinates) is not dict:
+            raise _ProtocolError("coordinates must be an object")
+        expected_addresses = tuple(axis.address for axis in cfg.axes)
+        if set(raw_coordinates) != set(expected_addresses):
+            raise _ProtocolError(
+                "coordinates keys must exactly match the configured scan axes"
+            )
+        axis_addresses = expected_addresses
+        coordinates = tuple(
+            _finite_number(raw_coordinates[address], field=f"coordinates.{address}")
+            for address in expected_addresses
+        )
+    acquired_at_s = payload.get("acquired_at_s")
+    if acquired_at_s is not None:
+        acquired_at_s = _finite_number(acquired_at_s, field="acquired_at_s")
+        if acquired_at_s < 0.0:
+            raise _ProtocolError("acquired_at_s must be non-negative")
+    backend_sequence = payload.get("backend_sequence")
+    if backend_sequence is not None:
+        backend_sequence = _integer(
+            backend_sequence, field="backend_sequence", minimum=0,
+        )
     try:
         return LivePoint(
             run_id=run_id,
@@ -169,30 +204,54 @@ def _point_from_event(payload: dict[str, Any], run_id: RunId) -> LivePoint:
                 field="per_qubit_photon_histograms",
             ),
             photon_count_threshold=threshold,
+            coordinates=coordinates,
+            axis_addresses=axis_addresses,
+            acquired_at_s=acquired_at_s,
+            backend_sequence=backend_sequence,
         )
     except ValueError as exc:
         raise _ProtocolError(f"invalid point: {exc}") from exc
 
 
 class SubprocessScriptAdapter:
-    """Execute one immutable, server-owned :class:`ScriptSpec` over JSONL."""
+    """Execute one immutable, server-owned :class:`ScriptSpec` over JSONL.
+
+    ``capability`` is also server-owned.  Passing the descriptor's exact object
+    keeps program-kind and scan-shape admission identical to the catalog; the
+    backward-compatible default describes the general JSONL protocol envelope.
+    """
 
     retry_before_first_point = False
 
-    def __init__(self, spec: ScriptSpec) -> None:
+    def __init__(
+        self,
+        spec: ScriptSpec,
+        *,
+        capability: AdapterCapability | None = None,
+    ) -> None:
         if not isinstance(spec, ScriptSpec):
             raise TypeError("spec must be a ScriptSpec")
         self._spec = spec
         self.name = spec.script_id
-        self._capability = AdapterCapability(
-            adapter=self.name,
-            max_claim_level=ClaimLevel.SOFTWARE_SIMULATED,
-            synthetic=True,
-            extra_limits=(
-                "Subprocess execution is not an OS sandbox and only trusted installed "
-                "scripts are allowed.",
-            ),
-        )
+        if capability is None:
+            capability = AdapterCapability(
+                adapter=self.name,
+                max_claim_level=ClaimLevel.SOFTWARE_SIMULATED,
+                synthetic=True,
+                extra_limits=(
+                    "Subprocess execution is not an OS sandbox and only trusted installed "
+                    "scripts are allowed.",
+                ),
+                accepted_program_kinds=("none", "installed_script"),
+            )
+        if not isinstance(capability, AdapterCapability):
+            raise TypeError("capability must be an AdapterCapability")
+        if capability.adapter != self.name:
+            raise ValueError(
+                "capability adapter must match the trusted script id: "
+                f"{capability.adapter!r} != {self.name!r}"
+            )
+        self._capability = capability
 
     @property
     def capability(self) -> AdapterCapability:
@@ -209,6 +268,16 @@ class SubprocessScriptAdapter:
                 FaultKind.CONFIG,
                 "Run requests cannot override a trusted script's execution settings.",
                 detail=f"forbidden extras keys: {forbidden}",
+            )
+        installed_script = cfg.extras.get("installed_script")
+        if (
+            cfg.extras.get("control_program_kind") == "installed_script"
+            and installed_script != self.name
+        ):
+            raise _fault(
+                FaultKind.CONFIG,
+                "The installed-script binding does not match the selected adapter.",
+                detail=f"selected={self.name!r}, requested={installed_script!r}",
             )
         if cfg.adapter != self.name:
             raise _fault(
@@ -260,7 +329,7 @@ class SubprocessScriptAdapter:
             ) from exc
 
         try:
-            cancelled = self._exchange(process, input_record, run_id, sink)
+            cancelled = self._exchange(process, input_record, cfg, run_id, sink)
             if cancelled:
                 self._terminate_process_group(process)
         except Fault:
@@ -284,6 +353,7 @@ class SubprocessScriptAdapter:
         self,
         process: subprocess.Popen[bytes],
         input_record: bytes,
+        cfg: RunConfig,
         run_id: RunId,
         sink: PointSink,
     ) -> bool:
@@ -399,7 +469,7 @@ class SubprocessScriptAdapter:
                                 raise _ProtocolError("terminal must be the final stdout event")
                             event_type = payload.get("type")
                             if event_type == "point":
-                                point = _point_from_event(payload, run_id)
+                                point = _point_from_event(payload, run_id, cfg)
                                 if not sink(point):
                                     return True
                             elif event_type == "terminal":

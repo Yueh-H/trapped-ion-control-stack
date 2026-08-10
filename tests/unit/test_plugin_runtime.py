@@ -179,14 +179,15 @@ def test_server_enforces_plugin_types_steps_work_and_concurrency(installed_plugi
         manager._release_admission(first)
 
 
-def test_legacy_lane_does_not_reinterpret_preexisting_extras_namespace():
+def test_zero_parameter_lane_rejects_undeclared_plugin_parameters():
     cfg = RunConfig(
         profile_id="reference",
         adapter="sim",
         axes=(ScanAxis("rabi", "duration", 0.0, 0.0, 1),),
         extras={PLUGIN_PARAMETERS_KEY: {"legacy": 1}},
     )
-    assert registry.canonicalize_run_config(cfg) is cfg
+    with pytest.raises(PluginContractError, match="unknown fields"):
+        registry.canonicalize_run_config(cfg)
 
 
 def test_registry_discovery_failure_is_not_swallowed_by_wrapper_resolver(monkeypatch):

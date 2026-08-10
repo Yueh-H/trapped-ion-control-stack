@@ -49,14 +49,28 @@ class PreflightReport:
 MAX_POINTS = 1_000_000
 #: 單次執行的 shot 總數上限。
 MAX_TOTAL_SHOTS = 50_000_000
+MULTIDIMENSIONAL_ANALYSES = frozenset({"snapshot"})
 
 Check = Callable[[RunConfig, "DeviceCapabilities | None"], Sequence[PreflightResult]]
 
 
 def _check_axes(cfg: RunConfig, _caps: DeviceCapabilities | None) -> list[PreflightResult]:
-    out = [PreflightResult("axes_present", bool(cfg.axes), True, "" if cfg.axes else "no scan axis")]
+    out = [
+        PreflightResult(
+            "execution_shape",
+            True,
+            True,
+            f"{cfg.dimensionality}-D scan" if cfg.axes else "one-shot execution",
+        )
+    ]
     seen: set[tuple[str, str]] = set()
-    dupes = [f"{a.block}.{a.param}" for a in cfg.axes if (a.block, a.param) in seen or seen.add((a.block, a.param))]
+    dupes: list[str] = []
+    for axis in cfg.axes:
+        key = (axis.block, axis.param)
+        if key in seen:
+            dupes.append(f"{axis.block}.{axis.param}")
+        else:
+            seen.add(key)
     out.append(
         PreflightResult(
             "axes_unique", not dupes, True, "" if not dupes else f"duplicate axes: {dupes}"
@@ -103,6 +117,30 @@ def _check_dimensionality(cfg: RunConfig, _caps: DeviceCapabilities | None) -> l
     ]
 
 
+def _check_analysis_shape(
+    cfg: RunConfig,
+    _caps: DeviceCapabilities | None,
+) -> list[PreflightResult]:
+    """Prevent scalar-x fitters from silently flattening an N-D data cube."""
+
+    supported = (
+        cfg.dimensionality <= 1
+        or cfg.analysis in MULTIDIMENSIONAL_ANALYSES
+    )
+    return [
+        PreflightResult(
+            "analysis_shape",
+            supported,
+            True,
+            "" if supported else (
+                f"analysis {cfg.analysis!r} has only a scalar-x contract and cannot "
+                f"consume a {cfg.dimensionality}-D scan; use one of "
+                f"{sorted(MULTIDIMENSIONAL_ANALYSES)} or a declared N-D analyzer"
+            ),
+        )
+    ]
+
+
 def _check_admission(cfg: RunConfig, caps: DeviceCapabilities | None) -> list[PreflightResult]:
     if caps is None:
         return [PreflightResult("device_admission", True, False, "no device capability document supplied")]
@@ -129,23 +167,38 @@ DEFAULT_CHECKS: tuple[Check, ...] = (
     _check_axes,
     _check_scale,
     _check_dimensionality,
+    _check_analysis_shape,
     _check_admission,
     _check_seed_for_replay,
 )
 
 
-def run_all(cfg: RunConfig, caps: DeviceCapabilities | None = None, *,
-            checks: Sequence[Check] = DEFAULT_CHECKS) -> PreflightReport:
+def blocking_fault(report: PreflightReport) -> Fault:
+    """Build the public failure for an already-evaluated preflight report."""
+
+    blocking = [result for result in report.failures if result.critical]
+    return Fault(
+        kind=FaultKind.CONFIG,
+        user_message="Preflight blocked this run: "
+        + "; ".join(result.message or result.check for result in blocking),
+        suggested_action="Fix the configuration and resubmit. Nothing was sent to the device.",
+        detail=repr([result.to_dict() for result in blocking]),
+    )
+
+
+def run_all(
+    cfg: RunConfig,
+    caps: DeviceCapabilities | None = None,
+    *,
+    checks: Sequence[Check] = DEFAULT_CHECKS,
+    raise_on_failure: bool = True,
+) -> PreflightReport:
     """跑完所有檢查。critical 失敗會 raise :class:`Fault`。"""
     report = PreflightReport()
     for check in checks:
         report.results.extend(check(cfg, caps))
-    if not report.passed:
-        blocking = [r for r in report.failures if r.critical]
-        raise Fault(
-            kind=FaultKind.CONFIG,
-            user_message="Preflight blocked this run: " + "; ".join(r.message or r.check for r in blocking),
-            suggested_action="Fix the configuration and resubmit. Nothing was sent to the device.",
-            detail=repr([r.to_dict() for r in blocking]),
-        )
+    if type(raise_on_failure) is not bool:
+        raise TypeError("raise_on_failure must be bool")
+    if not report.passed and raise_on_failure:
+        raise blocking_fault(report)
     return report

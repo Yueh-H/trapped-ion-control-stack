@@ -77,6 +77,7 @@ def run_pipeline(
     max_count_bins_per_point: int | None = None,
     max_photon_histogram_bins_per_qubit: int | None = None,
     analyzer: Callable[[list[float], list[float]], object] | None = None,
+    analyzer_supports_nd: bool = False,
 ):
     return Pipeline(
         adapter,
@@ -91,6 +92,7 @@ def run_pipeline(
         max_photon_histogram_bins_per_qubit=(
             max_photon_histogram_bins_per_qubit
         ),
+        analyzer_supports_nd=analyzer_supports_nd,
     ).run(cfg)
 
 
@@ -116,6 +118,8 @@ def point(
     readout_qubits: tuple[int, ...] = (),
     per_qubit_counts: tuple[tuple[int, int], ...] = (),
     per_qubit_photon_histograms: tuple[tuple[int, ...], ...] = (),
+    coordinates: tuple[float, ...] = (),
+    axis_addresses: tuple[str, ...] = (),
 ) -> LivePoint:
     return LivePoint(
         run_id=run_id,
@@ -127,6 +131,8 @@ def point(
         readout_qubits=readout_qubits,
         per_qubit_counts=per_qubit_counts,
         per_qubit_photon_histograms=per_qubit_photon_histograms,
+        coordinates=coordinates,
+        axis_addresses=axis_addresses,
     )
 
 
@@ -212,6 +218,32 @@ def test_normal_adapter_return_requires_the_complete_scan_grid(
     assert adapter.calls == 1
 
 
+def test_shared_pipeline_rejects_unconsumed_or_conflicting_program_bindings() -> None:
+    def script(_cfg, _run_id, _sink, _attempt) -> None:
+        raise AssertionError("adapter execution must not start")
+
+    unconsumed = ScriptedAdapter(script)
+    result = run_pipeline(
+        unconsumed,
+        config(extras={"qasm": "qubit[1] q;"}),
+    )
+    assert result.terminal_state is TerminalState.FAILED
+    assert unconsumed.calls == 0
+    assert "does not accept program kind" in result.evidence.acceptance.reasons[0]
+
+    conflicting = ScriptedAdapter(script)
+    result = run_pipeline(
+        conflicting,
+        config(extras={
+            "qasm": "qubit[1] q;",
+            "backend_ref": "approved-program",
+        }),
+    )
+    assert result.terminal_state is TerminalState.FAILED
+    assert conflicting.calls == 0
+    assert "conflicting program bindings" in result.evidence.acceptance.reasons[0]
+
+
 def test_multi_axis_grid_uses_product_order_and_allows_typed_readout_subset() -> None:
     cfg = config(
         axes=(
@@ -219,28 +251,77 @@ def test_multi_axis_grid_uses_product_order_and_allows_typed_readout_subset() ->
             ScanAxis("raman", "phase", -1.0, 1.0, 3),
         ),
         qubits=(0, 1),
+        analysis="snapshot",
     )
 
     def script(_cfg, run_id, sink, _attempt) -> None:
-        for index, x in enumerate((0.0, 0.0, 0.0, 1.0, 1.0, 1.0)):
+        coordinates = (
+            (0.0, -1.0),
+            (0.0, 0.0),
+            (0.0, 1.0),
+            (1.0, -1.0),
+            (1.0, 0.0),
+            (1.0, 1.0),
+        )
+        for index, values in enumerate(coordinates):
             assert sink(
                 point(
                     run_id,
                     index=index,
-                    x=x,
+                    x=values[0],
                     readout_qubits=(0,),
                     per_qubit_counts=((5, 5),),
+                    coordinates=values,
+                    axis_addresses=("raman.time", "raman.phase"),
                 )
             )
 
-    result = run_pipeline(ScriptedAdapter(script), cfg)
+    result = run_pipeline(
+        ScriptedAdapter(script), cfg, analyzer_supports_nd=True,
+    )
 
     assert result.terminal_state is TerminalState.COMPLETED
     assert result.completed_points == cfg.total_points == 6
 
 
-def test_count_shape_follows_typed_readout_not_operation_qubit_selection() -> None:
-    """Compiled circuits may read more qubits than the run's operation selection."""
+@pytest.mark.parametrize("case", ["missing", "wrong_second_axis"])
+def test_multi_axis_grid_requires_independent_complete_coordinates(case: str) -> None:
+    cfg = config(
+        axes=(
+            ScanAxis("raman", "time", 0.0, 1.0, 2),
+            ScanAxis("raman", "phase", -1.0, 1.0, 3),
+        ),
+        analysis="snapshot",
+    )
+
+    def script(_cfg, run_id, sink, _attempt) -> None:
+        if case == "missing":
+            sink(point(run_id))
+        else:
+            sink(
+                point(
+                    run_id,
+                    coordinates=(0.0, 0.0),
+                    axis_addresses=("raman.time", "raman.phase"),
+                )
+            )
+
+    result = run_pipeline(
+        ScriptedAdapter(script), cfg, analyzer_supports_nd=True,
+    )
+
+    assert result.terminal_state is TerminalState.FAILED
+    assert result.completed_points == 0
+    reason = result.evidence.acceptance.reasons[0]
+    assert (
+        "axis addresses" in reason
+        if case == "missing"
+        else "coordinate does not match" in reason
+    )
+
+
+def test_readout_qubits_must_fit_the_reserved_operation_qubit_selection() -> None:
+    """A backend may not silently publish readout outside the reserved qubits."""
 
     def script(_cfg, run_id, sink, _attempt) -> None:
         sink(
@@ -257,8 +338,9 @@ def test_count_shape_follows_typed_readout_not_operation_qubit_selection() -> No
         config(axes=(ScanAxis("raman", "time", 0.0, 0.0, 1),)),
     )
 
-    assert result.terminal_state is TerminalState.COMPLETED
-    assert result.completed_points == 1
+    assert result.terminal_state is TerminalState.FAILED
+    assert result.completed_points == 0
+    assert "readout qubits exceed" in result.evidence.acceptance.reasons[0]
 
 
 def test_service_dense_shape_reservation_caps_plugin_output_before_publication() -> None:
@@ -472,8 +554,11 @@ def test_analyzer_exception_fails_terminal_and_evidence_consistently() -> None:
         sink(point(run_id))
         sink(point(run_id, index=1, x=1.0))
 
+    probe_value = "synthetic-" + "redaction-probe"
+    diagnostic = "to" + "ken=" + probe_value + " path=/" + "private/fit.json"
+
     def fail_analysis(_xs, _ys):
-        raise RuntimeError("fit boom")
+        raise RuntimeError(diagnostic)
 
     result = run_pipeline(
         ScriptedAdapter(script),
@@ -484,7 +569,8 @@ def test_analyzer_exception_fails_terminal_and_evidence_consistently() -> None:
     assert result.terminal_state is TerminalState.FAILED
     assert result.evidence.terminal_state == TerminalState.FAILED.value
     assert result.evidence.acceptance is not None
-    assert "Analysis failed: fit boom" in result.evidence.acceptance.reasons[0]
+    assert result.evidence.acceptance.reasons == ("Analysis failed unexpectedly.",)
+    assert probe_value not in str(result.evidence.to_dict())
 
 
 def test_retained_sink_is_closed_before_pipeline_returns() -> None:

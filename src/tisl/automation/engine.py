@@ -65,7 +65,7 @@ class AutomationRunResult:
         return self.status == "completed"
 
     def to_dict(self) -> dict[str, JsonValue]:
-        limitations = (
+        limitations: list[JsonValue] = (
             [
                 "any command was sent to a physical instrument",
                 "physical RF, DC, or AWG output",
@@ -98,16 +98,39 @@ def block_catalog(devices: DeviceRegistry) -> list[dict[str, JsonValue]]:
     """Expose every allowlisted device method as one composable block."""
     result: list[dict[str, JsonValue]] = []
     payload = devices.describe_all()
-    for device in payload["devices"]:  # type: ignore[index,union-attr]
-        for method in device["methods"]:  # type: ignore[index,union-attr]
+    device_values = payload.get("devices")
+    if not isinstance(device_values, list):
+        raise AutomationError("device registry catalog has no device list")
+    for device_value in device_values:
+        if not isinstance(device_value, dict):
+            raise AutomationError("device registry catalog contains a non-object device")
+        device_id = device_value.get("device_id")
+        transport = device_value.get("transport")
+        method_values = device_value.get("methods")
+        if not isinstance(device_id, str) or not isinstance(transport, str):
+            raise AutomationError("device registry catalog contains an invalid device identity")
+        if not isinstance(method_values, list):
+            raise AutomationError(f"device {device_id!r} catalog has no method list")
+        for method_value in method_values:
+            if not isinstance(method_value, dict):
+                raise AutomationError(f"device {device_id!r} catalog contains a non-object method")
+            method_name = method_value.get("name")
+            summary = method_value.get("summary")
+            parameters = method_value.get("parameters")
+            if not isinstance(method_name, str) or not isinstance(summary, str):
+                raise AutomationError(f"device {device_id!r} catalog has invalid method metadata")
+            if not isinstance(parameters, list):
+                raise AutomationError(
+                    f"device {device_id!r} method {method_name!r} has no parameter list"
+                )
             result.append({
-                "block_id": f"device:{device['device_id']}.{method['name']}",  # type: ignore[index]
-                "device_id": device["device_id"],  # type: ignore[index]
-                "method": method["name"],  # type: ignore[index]
-                "transport": device["transport"],  # type: ignore[index]
-                "label": f"{device['device_id']} · {method['name']}",  # type: ignore[index]
-                "description": method["summary"],  # type: ignore[index]
-                "parameters": method["parameters"],  # type: ignore[index]
+                "block_id": f"device:{device_id}.{method_name}",
+                "device_id": device_id,
+                "method": method_name,
+                "transport": transport,
+                "label": f"{device_id} · {method_name}",
+                "description": summary,
+                "parameters": parameters,
             })
     return sorted(result, key=lambda item: str(item["block_id"]))
 

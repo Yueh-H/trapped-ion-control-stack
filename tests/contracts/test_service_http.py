@@ -18,6 +18,7 @@ from tisl.contracts.plugin import (
     EXECUTION_ADAPTER_ENTRY_POINT_GROUP,
     PLUGIN_CATALOG_PATH,
     PLUGIN_CATALOG_SCHEMA,
+    PluginContractError,
 )
 from tisl.service import (
     API_PREFIX,
@@ -28,6 +29,9 @@ from tisl.service import (
     SqliteControlStore,
     make_server,
 )
+from tisl.service import run_execution, runs as run_service
+from tisl.service.app import Handler
+from tisl.public_errors import GENERIC_INTERNAL_ERROR_MESSAGE
 
 
 @pytest.fixture()
@@ -118,6 +122,34 @@ def test_health_reports_the_measured_route_count(server):
     assert payload["routes"] == ROUTE_COUNT
 
 
+def test_unexpected_http_500_does_not_disclose_exception_details(server, monkeypatch):
+    base, _ = server
+    probe_value = "synthetic-" + "redaction-probe"
+    probe_host = "private" + ".invalid"
+    probe_path = "/" + "private/service.sock"
+    diagnostic = (
+        "to" + "ken=" + probe_value
+        + " endpoint=https://" + probe_host
+        + " path=" + probe_path
+    )
+
+    def fail_health(_self, _params, _payload):
+        # This type is safe for expected admission rejections, but a generic
+        # HTTP 500 must never expose its deployment-specific message.
+        raise PluginContractError(diagnostic)
+
+    monkeypatch.setattr(Handler, "_h_health", fail_health)
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        _get(base, f"{API_PREFIX}/health")
+    with closing(exc.value) as response:
+        assert response.code == 500
+        raw = response.read().decode()
+    assert json.loads(raw) == {"error": GENERIC_INTERNAL_ERROR_MESSAGE}
+    assert probe_value not in raw
+    assert probe_host not in raw
+    assert probe_path not in raw
+
+
 def test_a_wrong_method_is_405_not_404(server):
     """「路徑不存在」與「方法不對」是兩件事；混成 404 會讓前端猜不到要修什麼。"""
     base, _ = server
@@ -154,6 +186,11 @@ def test_lanes_expose_their_claim_ceiling(server):
     _, payload = _get(base, f"{API_PREFIX}/lanes")
     by_id = {d["backend_id"]: d for d in payload}
     assert by_id["sim"]["max_claim_level"] == "software_simulated"
+    assert by_id["sim"]["accepted_program_kinds"] == ["none"]
+    assert by_id["artiq_program"]["accepted_program_kinds"] == ["qasm"]
+    assert by_id["artiq_sim"]["min_dimensions"] == 1
+    assert by_id["artiq_sim"]["max_dimensions"] == 1
+    assert by_id["artiq_sim"]["supports_explicit_axes"] is False
     assert by_id["sim"]["synthetic"] is True
 
 
@@ -810,6 +847,162 @@ def test_submit_then_poll_until_done(server):
     assert info["evidence"]["does_not_prove"]
 
 
+def test_zero_axis_request_without_analysis_completes_as_snapshot(server):
+    base, _ = server
+    status, payload = _post(base, f"{API_PREFIX}/runs", {
+        "profile_id": "one-shot-default",
+        "adapter": "sim",
+        "axes": [],
+        "shots": 20,
+        "seed": 7,
+    })
+    assert status == 202
+
+    for _ in range(100):
+        _, info = _get(base, f"{API_PREFIX}/runs/{payload['run_id']}")
+        if info["done"]:
+            break
+        time.sleep(0.05)
+    else:
+        pytest.fail("zero-axis run did not finish in time")
+
+    assert info["terminal_state"] == "completed"
+    assert info["completed_points"] == info["total_points"] == 1
+    assert set(info["fit"]) == {
+        "max_probability",
+        "mean_probability",
+        "min_probability",
+    }
+
+
+def test_async_run_status_does_not_disclose_worker_exception_details(
+    server, monkeypatch,
+):
+    base, _ = server
+    probe_value = "synthetic-" + "redaction-probe"
+    probe_host = "private" + ".invalid"
+    probe_path = "/" + "private/device.map"
+    diagnostic = (
+        "to" + "ken=" + probe_value
+        + " endpoint=https://" + probe_host
+        + " path=" + probe_path
+    )
+
+    def fail_run(_self, _cfg, *, run_id):
+        del run_id
+        raise RuntimeError(diagnostic)
+
+    monkeypatch.setattr(run_execution.Pipeline, "run", fail_run)
+    status, submitted = _post(base, f"{API_PREFIX}/runs", BODY)
+    assert status == 202
+
+    for _ in range(100):
+        _, info = _get(base, f"{API_PREFIX}/runs/{submitted['run_id']}")
+        if info["done"]:
+            break
+        time.sleep(0.05)
+    else:
+        pytest.fail("run did not finish in time")
+
+    public_status = json.dumps(info)
+    assert info["error"] == GENERIC_INTERNAL_ERROR_MESSAGE
+    assert probe_value not in public_status
+    assert probe_host not in public_status
+    assert probe_path not in public_status
+
+
+def test_async_analyzer_exception_is_redacted_from_every_durable_run_sink(
+    tmp_path, monkeypatch,
+):
+    probe_value = "synthetic-" + "redaction-probe"
+    probe_host = "private" + ".invalid"
+    probe_path = "/" + "private/analyzer.json"
+    diagnostic = (
+        "to" + "ken=" + probe_value
+        + " endpoint=https://" + probe_host
+        + " path=" + probe_path
+    )
+
+    def fail_analysis(_xs, _ys):
+        raise RuntimeError(diagnostic)
+
+    monkeypatch.setattr(run_service, "get_fitter", lambda _name: fail_analysis)
+    store = SqliteControlStore(tmp_path / "analyzer-redaction.sqlite3")
+    manager = RunManager(source_commit="0" * 40, store=store)
+    httpd = make_server(manager, host="127.0.0.1", port=0)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    try:
+        status, submitted = _post(base, f"{API_PREFIX}/runs", BODY)
+        assert status == 202
+        for _ in range(100):
+            _, public_status = _get(
+                base, f"{API_PREFIX}/runs/{submitted['run_id']}",
+            )
+            if public_status["done"]:
+                break
+            time.sleep(0.05)
+        else:
+            pytest.fail("run did not finish in time")
+        _, public_events = _get(
+            base, f"{API_PREFIX}/runs/{submitted['run_id']}/events",
+        )
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=5)
+
+    durable = store.load_run_row(submitted["run_id"])
+    assert durable is not None
+    assert public_status["evidence"]["acceptance"]["reasons"] == [
+        "Analysis failed unexpectedly."
+    ]
+    lifecycle = [
+        event["payload"] for event in public_events
+        if event["event_type"] == "lifecycle"
+    ]
+    assert lifecycle[-1]["detail"]["fault"]["user_message"] == (
+        "Analysis failed unexpectedly."
+    )
+    all_sinks = json.dumps({
+        "status": public_status,
+        "list": manager.list_runs(),
+        "durable": durable,
+        "events": public_events,
+    })
+    assert probe_value not in all_sinks
+    assert probe_host not in all_sinks
+    assert probe_path not in all_sinks
+
+
+def test_pre_start_resolver_exception_is_a_redacted_http_500(server):
+    base, manager = server
+    probe_value = "synthetic-" + "redaction-probe"
+    probe_host = "private" + ".invalid"
+    probe_path = "/" + "private/adapter.sock"
+    diagnostic = (
+        "to" + "ken=" + probe_value
+        + " endpoint=https://" + probe_host
+        + " path=" + probe_path
+    )
+
+    def fail_resolver(_adapter_id):
+        raise RuntimeError(diagnostic)
+
+    manager._adapter_resolver = fail_resolver
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        _post(base, f"{API_PREFIX}/runs", {**BODY, "adapter": "resolver-probe"})
+    with closing(exc.value) as response:
+        assert response.code == 500
+        raw = response.read().decode()
+    assert json.loads(raw) == {"error": GENERIC_INTERNAL_ERROR_MESSAGE}
+    assert probe_value not in raw
+    assert probe_host not in raw
+    assert probe_path not in raw
+    assert manager.list_runs() == []
+
+
 def test_unknown_run_is_404(server):
     base, _ = server
     with pytest.raises(urllib.error.HTTPError) as exc:
@@ -821,7 +1014,7 @@ def test_unknown_run_is_404(server):
 def test_invalid_config_is_rejected_with_400(server):
     base, _ = server
     with pytest.raises(urllib.error.HTTPError) as exc:
-        _post(base, f"{API_PREFIX}/runs", {**BODY, "axes": []})
+        _post(base, f"{API_PREFIX}/runs", {**BODY, "shots": 0})
     with closing(exc.value) as response:
         assert response.code == 400
 

@@ -1,0 +1,135 @@
+{
+  "schema": "tisl.backend-onboarding-manifest/v1",
+  "manifest_id": "synthetic-artiq-reference",
+  "backend_family": "artiq",
+  "example_only": true,
+  "program_binding": {
+    "accepted_control_program_kinds": [
+      "none",
+      "qasm",
+      "backend_ref"
+    ],
+    "frontend_program_kinds": [
+      "openqasm3_source",
+      "compiled_pulse_schedule"
+    ],
+    "selected_example_kind": "openqasm3_source",
+    "normalization": "TISL parses the supported QASM subset and compiles a PulseSchedule before gateway submission.",
+    "gateway_binding": "An independently deployed ARTIQ gateway must bind the approved schedule to an allowlisted experiment, scheduler submission, and versioned dataset manifest.",
+    "gateway_contract": "tisl.remote-execution/v1",
+    "dataset_family": "tisl.program.*",
+    "program_allowlist_required": true,
+    "request_supplied_executable_allowed": false,
+    "status": "synthetic_path_verified_vendor_binding_unverified"
+  },
+  "sweep_binding": {
+    "minimum_dimensions": 0,
+    "maximum_dimensions": null,
+    "supports_explicit_axes": true,
+    "source_contract": "RunConfig.axes/ScanAxis",
+    "bindings": [
+      {
+        "tisl_address": "global.cool_us",
+        "backend_parameter_reference": "synthetic.cooling_duration",
+        "unit": "us",
+        "minimum": 0.0,
+        "maximum": 1000000.0
+      },
+      {
+        "tisl_address": "op:0.duration_us",
+        "backend_parameter_reference": "synthetic.first_operation_duration",
+        "unit": "us",
+        "minimum": 0.0,
+        "maximum": 1000000.0
+      }
+    ],
+    "unknown_address_policy": "reject_before_first_point",
+    "status": "synthetic_schedule_addressing_verified_vendor_dataset_binding_unverified"
+  },
+  "server_owned_connection": {
+    "ownership": "server_or_gateway_operator",
+    "transport": "tisl.remote-execution/v1 JSON/HTTP or injected BridgeTransport",
+    "endpoint_source": "server_configuration",
+    "endpoint_example": "http://127.0.0.1:8781",
+    "credential_source": "server_secret_store",
+    "credential_reference_example": "synthetic-artiq-credential-reference",
+    "credential_value": null,
+    "request_override_allowed": false
+  },
+  "device_map": {
+    "ownership": "server_or_gateway_operator",
+    "map_version": "synthetic-1",
+    "resources": [
+      {
+        "logical_id": "drive",
+        "backend_resource_reference": "synthetic.artiq.drive.0",
+        "role": "drive",
+        "unit_contract": "frequency_hz, amplitude_fraction, phase_turns"
+      },
+      {
+        "logical_id": "readout",
+        "backend_resource_reference": "synthetic.artiq.readout.0",
+        "role": "readout",
+        "unit_contract": "duration_us, integer_counts"
+      }
+    ],
+    "request_override_allowed": false,
+    "as_built_mapping_status": "unverified"
+  },
+  "result_mapping": {
+    "normalized_stream_schema": "tisl.control-event/v1",
+    "remote_event_protocol": "tisl.remote-execution/v1",
+    "mappings": [
+      {
+        "backend_result": "shot outcome counts",
+        "normalized_target": "point event payload.counts"
+      },
+      {
+        "backend_result": "per-qubit discriminator counts",
+        "normalized_target": "point event payload.per_qubit"
+      },
+      {
+        "backend_result": "scheduler or gateway terminal state",
+        "normalized_target": "result event payload.terminal_state"
+      }
+    ],
+    "large_result_policy": "Store bounded content-addressed artifacts and emit only their byte count, media type, and SHA-256 manifest.",
+    "vendor_result_mapping_status": "unverified"
+  },
+  "execution_control": {
+    "execution_timeout_s": 300.0,
+    "timeout_owner": "server",
+    "cancel": {
+      "required": true,
+      "request": "POST /v1/runs/{remote_run_id}/cancel",
+      "acknowledgement": "cancelled=true",
+      "terminal_reconciliation_required_for_physical_use": true,
+      "vendor_scheduler_cancel_status": "unverified"
+    },
+    "safe_state": {
+      "required_for_physical_use": true,
+      "software_contract": "HardwareExecutionAdapter.safe_state and emergency_stop",
+      "implementation_status": "unverified",
+      "independent_physical_interlock_required": true
+    }
+  },
+  "claim_ceiling": {
+    "tisl_structure": "integration_tested",
+    "synthetic_reference_lane": "software_simulated",
+    "vendor_runtime": "planned_only",
+    "physical_device": "planned_only",
+    "promotion_rule": "Vendor runtime, electrical, and physical claims require separate conformance and acceptance artifacts; gateway self-report is insufficient."
+  },
+  "verification": {
+    "repository_verified": [
+      "Supported QASM can be compiled and executed by the clean-room synthetic artiq_program lane.",
+      "ScanAxis values can address the compiled synthetic schedule.",
+      "The remote bridge client validates bounded JSON, run identity, sequence, points, faults, terminal state, timeout, and cancel acknowledgement."
+    ],
+    "requires_vendor_runtime_verification": [
+      "ARTIQ import, compiler, master, scheduler, dataset database, experiment submission, and cancellation",
+      "DAX and RTIO timing behavior",
+      "gateware, firmware, device/channel map, readback, interlock, safe state, and physical output"
+    ]
+  }
+}

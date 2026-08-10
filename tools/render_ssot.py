@@ -72,6 +72,7 @@ def shipped_demo_ids() -> set[str]:
 DOC_DESCRIPTIONS: dict[str, str] = {
     "ARCHITECTURE_OPTIONS.md": "三個架構方案與選型理由",
     "CAPABILITY_MAP.html": "{cap_count} 項能力總表（由本工具生成）",
+    "CONTROL_SCRIPTS_AND_BACKENDS.md": "QASM／scan entry points、event/result contract 與 backend onboarding 清單",
     "CONTROL_STACK.html": "完整架構、clean-room 相容性、安全邊界與已知限制",
     "DEMO_CATALOG.md": "{demo_count} 個 demo 的完整規格",
     "EVIDENCE_MODEL.md": "證據等級與十環節溯源鏈",
@@ -87,6 +88,7 @@ DOC_DESCRIPTIONS: dict[str, str] = {
     "REPOSITORY_BLUEPRINT.md": "模組責任與依賴邊界",
     "SCALABILITY_AND_MULTI_QUBIT_EXPANSION.html": "可擴展性 vs 規模擴展性稽核與多-qubit roadmap",
     "SUPPORT_MATRIX.md": "明確的 Python、OS、GUI、persistence 與 deployment 支援範圍",
+    "SYSTEM_USAGE_AND_REQUIREMENTS.md": "系統使用、實際硬體狀態、功能需求與非功能需求入口",
     "TEAM_BUILDING_PLAYBOOK.md": "模組所有權、DoD、貢獻流程",
 }
 
@@ -205,6 +207,8 @@ def render_readme(caps: dict, qas: dict, demos: dict, nums: dict) -> str:
         "",
         "完整架構、clean-room ARTIQ-like compatibility、device-db schema、擴充指南、安全邊界與已知限制：",
         "**[Control Stack Guide](docs/CONTROL_STACK.html)**。",
+        "系統使用方式、實際硬體狀態與功能／非功能需求：",
+        "**[System Usage & Requirements](docs/SYSTEM_USAGE_AND_REQUIREMENTS.md)**。",
         "新增 simulator、客製 Python 或遠端 ARTIQ/vendor runtime：",
         "**[Plugin Platform](docs/PLUGIN_PLATFORM.html)**（[Markdown](docs/PLUGIN_PLATFORM.md)）。",
         "實體接線前的軟體／部署邊界與維運演練：",

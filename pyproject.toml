@@ -48,6 +48,8 @@ gui = ["PyQt6>=6.7,<7"]
 
 [project.scripts]
 tisl = "tisl.cli:main"
+tisl-qasm = "tisl.control.qasm_cli:main"
+tisl-scan = "tisl.control.scan_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -21,6 +21,12 @@ from .evidence import sha256_of
 
 SCHEMA = "tisl.device-capabilities/v1"
 ADAPTER_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\Z")
+CONTROL_PROGRAM_KINDS = frozenset({
+    "none",
+    "qasm",
+    "backend_ref",
+    "installed_script",
+})
 
 
 def valid_adapter_id(value: object) -> bool:
@@ -51,6 +57,14 @@ class AdapterCapability:
     #: 讓 lane 在**能力宣告**裡帶著自己的限制，新增一條 lane 仍然是零修改，
     #: 而且限制會自動跟著證據包走，不必靠呼叫端記得填。
     extra_limits: tuple[str, ...] = ()
+    #: Program inputs this adapter demonstrably consumes.  A runner rejects
+    #: every undeclared kind before execution so program content cannot be
+    #: silently ignored by a parameter-only adapter.
+    accepted_program_kinds: tuple[str, ...] = ("none",)
+    #: Scan-shape contract used before any adapter work begins.
+    min_dimensions: int = 0
+    max_dimensions: int | None = None
+    supports_explicit_axes: bool = True
 
     def __post_init__(self) -> None:
         if not valid_adapter_id(self.adapter):
@@ -75,6 +89,30 @@ class AdapterCapability:
             raise AdmissionError(
                 "extra_limits must contain non-empty strings of at most 2048 characters"
             )
+        if (
+            type(self.accepted_program_kinds) is not tuple
+            or not self.accepted_program_kinds
+            or len(set(self.accepted_program_kinds)) != len(self.accepted_program_kinds)
+            or any(
+                type(kind) is not str or kind not in CONTROL_PROGRAM_KINDS
+                for kind in self.accepted_program_kinds
+            )
+        ):
+            raise AdmissionError(
+                "accepted_program_kinds must be a non-empty unique tuple drawn from "
+                f"{sorted(CONTROL_PROGRAM_KINDS)}"
+            )
+        if type(self.min_dimensions) is not int or self.min_dimensions < 0:
+            raise AdmissionError("min_dimensions must be a non-negative integer")
+        if self.max_dimensions is not None and (
+            type(self.max_dimensions) is not int
+            or self.max_dimensions < self.min_dimensions
+        ):
+            raise AdmissionError(
+                "max_dimensions must be null or an integer >= min_dimensions"
+            )
+        if type(self.supports_explicit_axes) is not bool:
+            raise AdmissionError("supports_explicit_axes must be bool")
 
 
 @dataclass(frozen=True, slots=True)

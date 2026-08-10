@@ -30,7 +30,15 @@ compatibility.
 
 from __future__ import annotations
 
-from ..contracts import AdapterCapability, ClaimLevel, LivePoint, RunConfig, RunId
+from .. import __version__
+from ..contracts import (
+    AdapterCapability,
+    ClaimLevel,
+    LivePoint,
+    PluginDescriptor,
+    RunConfig,
+    RunId,
+)
 from ..core.faults import Fault, FaultKind
 from ..core.ports import PointSink
 from ..kernels.contract import (
@@ -47,7 +55,6 @@ from ..kernels.contract import (
     READOUT_SOURCES,
     US,
 )
-from ..registry import AdapterDescriptor
 
 #: Clean-room compatibility timeline 可容忍的誤差（machine unit）。
 #: 不是 0：``seconds_to_mu`` 會取整，而 0 會讓合法的四捨五入變成失敗。
@@ -125,6 +132,9 @@ class ArtiqSimAdapter:
             requires_human_approval=False,
             synthetic=True,
             extra_limits=limits_for_readout(self._readout),
+            min_dimensions=1,
+            max_dimensions=1,
+            supports_explicit_axes=False,
         )
 
     def execute(self, cfg: RunConfig, run_id: RunId, sink: PointSink) -> None:
@@ -144,6 +154,14 @@ class ArtiqSimAdapter:
                 kind=FaultKind.UNSUPPORTED_CAPABILITY,
                 user_message=f"The artiq_sim lane scans one axis; this run asks for {cfg.dimensionality}.",
                 suggested_action="Submit a 1-D time scan, or use a lane that declares n-D support.",
+            )
+        if cfg.axes[0].explicit_values is not None:
+            raise Fault(
+                kind=FaultKind.UNSUPPORTED_CAPABILITY,
+                user_message="The artiq_sim lane supports only a linear 1-D scan axis.",
+                suggested_action=(
+                    "Use a linear axis, or select an adapter that declares explicit-axis support."
+                ),
             )
 
         # Legacy harness symbols remain for migration compatibility; their implementation
@@ -189,6 +207,8 @@ class ArtiqSimAdapter:
                     counts=(cfg.shots - bright, bright),
                     readout_qubits=(cfg.qubits[0],),
                     per_qubit_counts=((cfg.shots - bright, bright),),
+                    coordinates=(float(x_us),),
+                    axis_addresses=(axis.address,),
                 )
                 if not sink(point):
                     return
@@ -229,15 +249,20 @@ class ArtiqSimAdapter:
             )
 
 
-DESCRIPTOR = AdapterDescriptor(
-    backend_id="artiq_sim",
+DESCRIPTOR = PluginDescriptor(
+    plugin_id="artiq_sim",
     capability=AdapterCapability(
         adapter="artiq_sim",
         max_claim_level=ClaimLevel.SOFTWARE_SIMULATED,
         requires_human_approval=False,
         synthetic=True,
         extra_limits=limits_for_readout(READOUT_HOST_MODEL),
+        min_dimensions=1,
+        max_dimensions=1,
+        supports_explicit_axes=False,
     ),
     make=ArtiqSimAdapter,
+    implementation_version=__version__,
     summary="Clean-room ARTIQ-like Rabi lane; deterministic, vendor-neutral, and software-only.",
+    limits={"max_concurrent_runs": 1},
 )

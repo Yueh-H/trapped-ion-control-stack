@@ -256,7 +256,7 @@ def _validate_run_config(
         if type(axes_payload) is not list:
             raise TypeError("axes must be a list")
         axes = tuple(
-            ScanAxis(**axis)
+            ScanAxis.from_dict(axis)
             if type(axis) is dict
             else (_ for _ in ()).throw(TypeError("axis must be an object"))
             for axis in axes_payload

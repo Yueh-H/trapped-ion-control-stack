@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Any
+from typing import Any, Protocol, cast
 
 from ..contracts import RunId
 from ..core import StreamCapacityError
@@ -12,6 +12,14 @@ from .http_runtime import _ClientError
 
 
 SSE_MAX_SECONDS = 300.0
+
+
+class _HTTPResponseTransport(Protocol):
+    def send_response(self, code: int, message: str | None = None) -> None: ...
+
+    def send_header(self, keyword: str, value: str) -> None: ...
+
+    def end_headers(self) -> None: ...
 
 
 class StreamingRoutes:
@@ -25,7 +33,7 @@ class StreamingRoutes:
     sse_lock: Any
     sse_active: dict[str, int]
 
-    def _h_stream_run(self, params, _payload) -> None:
+    def _h_stream_run(self, params: dict[str, str], _payload: dict[str, Any]) -> None:
         try:
             target = RunId(params["run_id"])
         except ValueError as exc:
@@ -48,7 +56,7 @@ class StreamingRoutes:
             return
         self._sse(target)
 
-    def _h_stream_follow(self, _params, _payload) -> None:
+    def _h_stream_follow(self, _params: dict[str, str], _payload: dict[str, Any]) -> None:
         self._sse(None)
 
     # ------------------------------------------------------------------ 工具
@@ -68,6 +76,7 @@ class StreamingRoutes:
             )
             raise _ClientError(str(exc), 429) from exc
         stream_outcome = "timeout"
+        transport = cast(_HTTPResponseTransport, self)
         with self.sse_lock:
             self.sse_active[mode] += 1
             active = self.sse_active[mode]
@@ -75,11 +84,11 @@ class StreamingRoutes:
             "tisl_sse_connections_active", float(active), labels={"mode": mode},
         )
         try:
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-            self.send_header("Cache-Control", "no-cache")
-            self.send_header("Connection", "close")
-            self.end_headers()
+            transport.send_response(200)
+            transport.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            transport.send_header("Cache-Control", "no-cache")
+            transport.send_header("Connection", "close")
+            transport.end_headers()
             deadline = time.monotonic() + SSE_MAX_SECONDS
             while time.monotonic() < deadline:
                 self.manager.tick()

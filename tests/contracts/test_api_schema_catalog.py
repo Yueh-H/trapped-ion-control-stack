@@ -119,6 +119,27 @@ def test_request_contract_covers_path_query_body_and_typed_run_fields():
         },
     }
     _assert_json_schema_subset(valid, request_schema)
+    zero_axis = deepcopy_json(valid)
+    zero_axis["body"]["axes"] = []
+    _assert_json_schema_subset(zero_axis, request_schema)
+    compact_explicit = deepcopy_json(valid)
+    compact_explicit["body"]["axes"] = [{
+        "block": "raman",
+        "param": "amplitude",
+        "explicit_values": [0.1, 0.4, 0.9],
+    }]
+    _assert_json_schema_subset(compact_explicit, request_schema)
+    canonical_explicit = deepcopy_json(compact_explicit)
+    canonical_explicit["body"]["axes"][0].update({
+        "start": 0.1,
+        "stop": 0.9,
+        "points": 3,
+    })
+    _assert_json_schema_subset(canonical_explicit, request_schema)
+    partial_explicit = deepcopy_json(compact_explicit)
+    partial_explicit["body"]["axes"][0]["start"] = 0.1
+    with pytest.raises(AssertionError, match="not valid under any"):
+        _assert_json_schema_subset(partial_explicit, request_schema)
     invalid = deepcopy_json(valid)
     invalid["body"]["shots"] = "50"
     with pytest.raises(AssertionError, match="not of type 'integer'"):

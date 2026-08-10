@@ -48,6 +48,14 @@ def test_a1_contracts_import_nothing_from_this_repo():
         assert not internal, f"{path.name} imports {internal}; contracts must stay dependency-free"
 
 
+def test_public_error_projection_is_a_leaf_and_service_does_not_import_control_runtime():
+    leaf = SRC / "public_errors.py"
+    assert imports_of(leaf) == set()
+    for name in ("app.py", "http_run_routes.py", "run_execution.py"):
+        imported = imports_of(SRC / "service" / name)
+        assert "control.runtime" not in imported, name
+
+
 # --- A2 --------------------------------------------------------------------
 
 def test_a2_core_does_not_import_any_concrete_adapter():

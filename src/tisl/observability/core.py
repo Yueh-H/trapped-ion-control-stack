@@ -130,7 +130,10 @@ def _normalize_value(
 
 
 def _normalize_attributes(attributes: Mapping[str, Any] | None) -> dict[str, Any]:
-    return _normalize_value(dict(attributes or {}))
+    normalized = _normalize_value(dict(attributes or {}))
+    if not isinstance(normalized, dict):
+        raise RuntimeError("normalized observation attributes must remain an object")
+    return normalized
 
 
 def _freeze_normalized(value: Any) -> Any:
@@ -420,7 +423,10 @@ class MetricsRegistry:
             if spec.kind is not MetricKind.COUNTER:
                 raise TypeError(f"metric {name!r} is not a counter")
             self._admit(key)
-            self._series[key] = float(self._series.get(key, 0.0)) + amount
+            current = self._series.get(key, 0.0)
+            if isinstance(current, _Histogram):
+                raise TypeError(f"metric {name!r} has incompatible histogram state")
+            self._series[key] = float(current) + amount
 
     def set_gauge(
         self, name: str, value: float, *, labels: Mapping[str, str] | None = None,

@@ -31,6 +31,8 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
+from .run import MAX_RUN_QUBITS
+
 #: 原生原語。**這份清單就是編譯目標**——任何 modality 都必須實作它們，
 #: 而任何電路都必須被降階成它們。加一個原語是跨越所有 modality 的決定，
 #: 所以它刻意很短。
@@ -225,18 +227,63 @@ SUPPORTED_GATES: tuple[str, ...] = tuple(sorted(_LOWERING))
 
 # --- QASM 子集 ---------------------------------------------------------------
 
-_RE_QREG = re.compile(r"(?:qreg\s+\w+\[(\d+)\]|qubit\s*\[(\d+)\]\s+\w+)\s*;", re.I)
-_RE_CREG = re.compile(r"(?:creg\s+\w+\[(\d+)\]|bit\s*\[(\d+)\]\s+\w+)\s*;", re.I)
-_RE_ROT = re.compile(r"(rx|ry|rz)\s*\(\s*([^)]+?)\s*\)\s*\w+\[(\d+)\]\s*;", re.I)
-_RE_ONEQ = re.compile(r"(x|y|z|h)\s+\w+\[(\d+)\]\s*;", re.I)
-_RE_CX = re.compile(r"(cx|cnot)\s+\w+\[(\d+)\]\s*,\s*\w+\[(\d+)\]\s*;", re.I)
-_RE_XX = re.compile(r"xxphase\s*\(\s*([^)]+?)\s*\)\s*\w+\[(\d+)\]\s*,\s*\w+\[(\d+)\]\s*;", re.I)
-_RE_MEASURE = re.compile(r"measure\s+\w+\[(\d+)\]\s*(?:->\s*\w+\[\d+\]\s*)?;", re.I)
-_RE_MEASURE_ALL = re.compile(r"measure\s+(\w+)\s*->\s*\w+\s*;", re.I)
-_RE_DELAY = re.compile(r"delay\s*\[\s*([0-9.eE+-]+)\s*(ns|us|ms|s)\s*\]\s*\w*\[?(\d*)\]?\s*;", re.I)
+_IDENTIFIER = r"[A-Za-z_][A-Za-z0-9_]*"
+_OPERAND_TEXT = rf"{_IDENTIFIER}(?:\[\d+\])?"
+_RE_QREG = re.compile(
+    rf"(?:qreg\s+(?P<v2_name>{_IDENTIFIER})\[(?P<v2_size>\d+)\]|"
+    rf"qubit\s*\[(?P<v3_size>\d+)\]\s+(?P<v3_name>{_IDENTIFIER}))\s*;",
+    re.I,
+)
+_RE_CREG = re.compile(
+    rf"(?:creg\s+(?P<v2_name>{_IDENTIFIER})\[(?P<v2_size>\d+)\]|"
+    rf"bit\s*\[(?P<v3_size>\d+)\]\s+(?P<v3_name>{_IDENTIFIER}))\s*;",
+    re.I,
+)
+_RE_ROT = re.compile(
+    rf"(?P<gate>rx|ry|rz)\s*\(\s*(?P<angle>[^)]+?)\s*\)\s*"
+    rf"(?P<q_name>{_IDENTIFIER})\[(?P<q_index>\d+)\]\s*;",
+    re.I,
+)
+_RE_ONEQ = re.compile(
+    rf"(?P<gate>x|y|z|h)\s+(?P<q_name>{_IDENTIFIER})\[(?P<q_index>\d+)\]\s*;",
+    re.I,
+)
+_RE_CX = re.compile(
+    rf"(?P<gate>cx|cnot)\s+"
+    rf"(?P<q1_name>{_IDENTIFIER})\[(?P<q1_index>\d+)\]\s*,\s*"
+    rf"(?P<q2_name>{_IDENTIFIER})\[(?P<q2_index>\d+)\]\s*;",
+    re.I,
+)
+_RE_XX = re.compile(
+    rf"xxphase\s*\(\s*(?P<angle>[^)]+?)\s*\)\s*"
+    rf"(?P<q1_name>{_IDENTIFIER})\[(?P<q1_index>\d+)\]\s*,\s*"
+    rf"(?P<q2_name>{_IDENTIFIER})\[(?P<q2_index>\d+)\]\s*;",
+    re.I,
+)
+_RE_MEASURE = re.compile(
+    rf"measure\s+(?P<q_name>{_IDENTIFIER})\[(?P<q_index>\d+)\]\s*"
+    rf"(?:->\s*(?P<c_name>{_IDENTIFIER})\[(?P<c_index>\d+)\]\s*)?;",
+    re.I,
+)
+_RE_MEASURE_ALL = re.compile(
+    rf"measure\s+(?P<q_name>{_IDENTIFIER})\s*->\s*(?P<c_name>{_IDENTIFIER})\s*;",
+    re.I,
+)
+_RE_DELAY = re.compile(
+    rf"delay\s*\[\s*(?P<duration>[0-9.eE+-]+)\s*(?P<unit>ns|us|ms|s)\s*\]\s*"
+    rf"(?P<q_name>{_IDENTIFIER})\[(?P<q_index>\d+)\]\s*;",
+    re.I,
+)
 _RE_IGNORABLE = re.compile(
-    r'(?:OPENQASM\s+\d+(?:\.\d+)?|include\s+"[^"\r\n]+"|'
-    r'barrier\s+\w+(?:\[\d+\])?(?:\s*,\s*\w+(?:\[\d+\])?)*)\s*;',
+    r'(?:OPENQASM\s+(?:2\.0|3\.0)|include\s+"(?:qelib1|stdgates)\.inc")\s*;',
+    re.I,
+)
+_RE_BARRIER = re.compile(
+    rf"barrier\s+(?P<targets>{_OPERAND_TEXT}(?:\s*,\s*{_OPERAND_TEXT})*)\s*;",
+    re.I,
+)
+_RE_OPERAND = re.compile(
+    rf"(?P<name>{_IDENTIFIER})(?:\[(?P<index>\d+)\])?",
     re.I,
 )
 
@@ -244,10 +291,31 @@ _UNIT_SECONDS = {"ns": 1e-9, "us": 1e-6, "ms": 1e-3, "s": 1.0}
 _ANGLE_NAMES = {"pi": math.pi, "-pi": -math.pi}
 
 
+@dataclass(frozen=True, slots=True)
+class _QasmRegister:
+    kind: str
+    name: str
+    size: int
+    declared_at: int
+
+
+@dataclass(frozen=True, slots=True)
+class _QasmOperand:
+    register: str
+    index: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"register": self.register, "index": self.index}
+
+
 def parse_qasm(text: str) -> Circuit:
     """把 QASM 子集轉成 :class:`Circuit`。**不認得的敘述會 raise。**"""
-    n_qubits = 0
+    quantum_register: _QasmRegister | None = None
+    classical_register: _QasmRegister | None = None
     gates: list[tuple[str, tuple[int, ...], float]] = []
+    bindings: list[dict[str, Any]] = []
+    measurement_started = False
+    measured_qubits: set[int] = set()
 
     for statement, lineno in _iter_qasm_statements(text):
         if _RE_IGNORABLE.fullmatch(statement):
@@ -255,50 +323,156 @@ def parse_qasm(text: str) -> Circuit:
 
         match = _RE_QREG.fullmatch(statement)
         if match:
-            n_qubits = max(n_qubits, int(match.group(1) or match.group(2)))
+            if quantum_register is not None:
+                raise CircuitParseError(
+                    f"line {lineno}: this QASM subset accepts exactly one quantum "
+                    f"register; {quantum_register.name!r} was already declared on line "
+                    f"{quantum_register.declared_at}"
+                )
+            quantum_register = _register_from_declaration(match, "quantum", lineno)
+            _require_distinct_register_names(
+                quantum_register, classical_register, lineno
+            )
             continue
-        if _RE_CREG.fullmatch(statement):
+
+        match = _RE_CREG.fullmatch(statement)
+        if match:
+            if classical_register is not None:
+                raise CircuitParseError(
+                    f"line {lineno}: this QASM subset accepts at most one classical "
+                    f"register; {classical_register.name!r} was already declared on line "
+                    f"{classical_register.declared_at}"
+                )
+            classical_register = _register_from_declaration(match, "classical", lineno)
+            _require_distinct_register_names(
+                quantum_register, classical_register, lineno
+            )
             continue
 
         match = _RE_ROT.fullmatch(statement)
         if match:
-            gates.append((match.group(1).lower(), (int(match.group(3)),),
-                          _parse_angle(match.group(2), lineno)))
+            if measurement_started:
+                raise CircuitParseError(
+                    f"line {lineno}: coherent operations after measurement are unsupported; "
+                    "all measurements must form a terminal suffix"
+                )
+            operand = _quantum_operand(match, "q", quantum_register, lineno)
+            gate = match.group("gate").lower()
+            gates.append((gate, (operand.index,), _parse_angle(match.group("angle"), lineno)))
+            bindings.append(_binding(gate, (operand,)))
             continue
 
         match = _RE_ONEQ.fullmatch(statement)
         if match:
-            gates.append((match.group(1).lower(), (int(match.group(2)),), 0.0))
+            if measurement_started:
+                raise CircuitParseError(
+                    f"line {lineno}: coherent operations after measurement are unsupported; "
+                    "all measurements must form a terminal suffix"
+                )
+            operand = _quantum_operand(match, "q", quantum_register, lineno)
+            gate = match.group("gate").lower()
+            gates.append((gate, (operand.index,), 0.0))
+            bindings.append(_binding(gate, (operand,)))
             continue
 
         match = _RE_CX.fullmatch(statement)
         if match:
-            gates.append(("cx", (int(match.group(2)), int(match.group(3))), 0.0))
+            if measurement_started:
+                raise CircuitParseError(
+                    f"line {lineno}: coherent operations after measurement are unsupported; "
+                    "all measurements must form a terminal suffix"
+                )
+            operands = (
+                _quantum_operand(match, "q1", quantum_register, lineno),
+                _quantum_operand(match, "q2", quantum_register, lineno),
+            )
+            gates.append(("cx", tuple(item.index for item in operands), 0.0))
+            bindings.append(_binding("cx", operands))
             continue
 
         match = _RE_XX.fullmatch(statement)
         if match:
-            gates.append((XXPHASE, (int(match.group(2)), int(match.group(3))),
-                          _parse_angle(match.group(1), lineno)))
+            if measurement_started:
+                raise CircuitParseError(
+                    f"line {lineno}: coherent operations after measurement are unsupported; "
+                    "all measurements must form a terminal suffix"
+                )
+            operands = (
+                _quantum_operand(match, "q1", quantum_register, lineno),
+                _quantum_operand(match, "q2", quantum_register, lineno),
+            )
+            gates.append((XXPHASE, tuple(item.index for item in operands),
+                          _parse_angle(match.group("angle"), lineno)))
+            bindings.append(_binding(XXPHASE, operands))
             continue
 
         match = _RE_DELAY.fullmatch(statement)
         if match:
-            seconds = float(match.group(1)) * _UNIT_SECONDS[match.group(2).lower()]
-            target = int(match.group(3)) if match.group(3) else 0
-            gates.append((IDLE, (target,), seconds))
+            if measurement_started:
+                raise CircuitParseError(
+                    f"line {lineno}: delay after measurement is unsupported; "
+                    "all measurements must form a terminal suffix"
+                )
+            operand = _quantum_operand(match, "q", quantum_register, lineno)
+            seconds = (
+                float(match.group("duration"))
+                * _UNIT_SECONDS[match.group("unit").lower()]
+            )
+            gates.append((IDLE, (operand.index,), seconds))
+            bindings.append(_binding(IDLE, (operand,)))
             continue
 
         match = _RE_MEASURE.fullmatch(statement)
         if match:
-            gates.append((MEASURE, (int(match.group(1)),), 0.0))
+            quantum = _quantum_operand(match, "q", quantum_register, lineno)
+            if quantum.index in measured_qubits:
+                raise CircuitParseError(
+                    f"line {lineno}: qubit {quantum.register}[{quantum.index}] is measured "
+                    "more than once; repeated measurement is unsupported"
+                )
+            classical = _optional_classical_operand(
+                match, classical_register, quantum, lineno
+            )
+            measurement_started = True
+            measured_qubits.add(quantum.index)
+            gates.append((MEASURE, (quantum.index,), 0.0))
+            bindings.append(_binding(MEASURE, (quantum,), classical))
             continue
 
-        if _RE_MEASURE_ALL.fullmatch(statement):
+        match = _RE_MEASURE_ALL.fullmatch(statement)
+        if match:
             # `measure q -> c` 是整個暫存器。展開成逐位元的 measure，
             # 因為下游（讀出通道、門檻）是逐 qubit 的。
-            for qubit in range(max(n_qubits, 1)):
+            quantum_group, classical_group = _whole_measure_registers(
+                match, quantum_register, classical_register, lineno
+            )
+            if measured_qubits:
+                raise CircuitParseError(
+                    f"line {lineno}: whole-register measurement repeats previously "
+                    "measured qubits"
+                )
+            measurement_started = True
+            measured_qubits.update(range(quantum_group.size))
+            for qubit in range(quantum_group.size):
                 gates.append((MEASURE, (qubit,), 0.0))
+                bindings.append(_binding(
+                    MEASURE,
+                    (_QasmOperand(quantum_group.name, qubit),),
+                    _QasmOperand(classical_group.name, qubit),
+                ))
+            continue
+
+        match = _RE_BARRIER.fullmatch(statement)
+        if match:
+            if measurement_started:
+                raise CircuitParseError(
+                    f"line {lineno}: barrier after measurement is unsupported; "
+                    "all measurements must form a terminal suffix"
+                )
+            for target in match.group("targets").split(","):
+                operand_match = _RE_OPERAND.fullmatch(target.strip())
+                assert operand_match is not None
+                _validate_barrier_operand(operand_match, quantum_register, lineno)
             continue
 
         raise CircuitParseError(
@@ -307,9 +481,179 @@ def parse_qasm(text: str) -> Circuit:
             "This parser refuses rather than silently dropping the line."
         )
 
-    if n_qubits == 0:
+    if quantum_register is None:
         raise CircuitParseError("no qubit register was declared")
-    return Circuit(n_qubits=n_qubits, gates=tuple(gates), name="qasm")
+    register_metadata: dict[str, Any] = {
+        "quantum": {"name": quantum_register.name, "size": quantum_register.size},
+        "classical": (
+            None
+            if classical_register is None
+            else {"name": classical_register.name, "size": classical_register.size}
+        ),
+    }
+    return Circuit(
+        n_qubits=quantum_register.size,
+        gates=tuple(gates),
+        name="qasm",
+        metadata={"qasm_registers": register_metadata, "qasm_bindings": bindings},
+    )
+
+
+def _register_from_declaration(
+    match: re.Match[str], kind: str, lineno: int
+) -> _QasmRegister:
+    name = match.group("v2_name") or match.group("v3_name")
+    raw_size = match.group("v2_size") or match.group("v3_size")
+    try:
+        size = int(raw_size)
+    except (ValueError, OverflowError) as exc:
+        raise CircuitParseError(
+            f"line {lineno}: {kind} register size is not a bounded integer"
+        ) from exc
+    if size < 1:
+        raise CircuitParseError(
+            f"line {lineno}: {kind} register {name!r} must contain at least one bit"
+        )
+    if size > MAX_RUN_QUBITS:
+        raise CircuitParseError(
+            f"line {lineno}: {kind} register {name!r} exceeds this QASM subset's "
+            f"{MAX_RUN_QUBITS}-bit limit"
+        )
+    return _QasmRegister(kind=kind, name=name, size=size, declared_at=lineno)
+
+
+def _require_distinct_register_names(
+    quantum: _QasmRegister | None,
+    classical: _QasmRegister | None,
+    lineno: int,
+) -> None:
+    if quantum is not None and classical is not None and quantum.name == classical.name:
+        raise CircuitParseError(
+            f"line {lineno}: quantum and classical registers cannot share the name "
+            f"{quantum.name!r}"
+        )
+
+
+def _quantum_operand(
+    match: re.Match[str],
+    prefix: str,
+    register: _QasmRegister | None,
+    lineno: int,
+) -> _QasmOperand:
+    name = match.group(f"{prefix}_name")
+    index = int(match.group(f"{prefix}_index"))
+    return _validated_operand(register, name, index, "quantum", lineno)
+
+
+def _validated_operand(
+    register: _QasmRegister | None,
+    name: str,
+    index: int,
+    kind: str,
+    lineno: int,
+) -> _QasmOperand:
+    rendered = f"{name}[{index}]"
+    if register is None:
+        raise CircuitParseError(
+            f"line {lineno}: {kind} operand {rendered} appears before its register declaration"
+        )
+    if name != register.name:
+        raise CircuitParseError(
+            f"line {lineno}: {kind} operand {rendered} names an undeclared register; "
+            f"the declared {kind} register is {register.name!r}"
+        )
+    if index >= register.size:
+        raise CircuitParseError(
+            f"line {lineno}: {kind} operand {rendered} is outside declared register "
+            f"{register.name}[{register.size}]"
+        )
+    return _QasmOperand(register=name, index=index)
+
+
+def _optional_classical_operand(
+    match: re.Match[str],
+    register: _QasmRegister | None,
+    quantum: _QasmOperand,
+    lineno: int,
+) -> _QasmOperand | None:
+    name = match.group("c_name")
+    if name is None:
+        return None
+    index = int(match.group("c_index"))
+    classical = _validated_operand(register, name, index, "classical", lineno)
+    if classical.index != quantum.index:
+        raise CircuitParseError(
+            f"line {lineno}: non-identity measurement mapping "
+            f"{quantum.register}[{quantum.index}] -> "
+            f"{classical.register}[{classical.index}] is not supported by this IR"
+        )
+    return classical
+
+
+def _whole_measure_registers(
+    match: re.Match[str],
+    quantum: _QasmRegister | None,
+    classical: _QasmRegister | None,
+    lineno: int,
+) -> tuple[_QasmRegister, _QasmRegister]:
+    q_name = match.group("q_name")
+    c_name = match.group("c_name")
+    if quantum is None:
+        raise CircuitParseError(
+            f"line {lineno}: quantum register {q_name!r} was used before declaration"
+        )
+    if classical is None:
+        raise CircuitParseError(
+            f"line {lineno}: classical register {c_name!r} was used before declaration"
+        )
+    if q_name != quantum.name:
+        raise CircuitParseError(
+            f"line {lineno}: whole-register measurement names undeclared quantum "
+            f"register {q_name!r}; declared: {quantum.name!r}"
+        )
+    if c_name != classical.name:
+        raise CircuitParseError(
+            f"line {lineno}: whole-register measurement names undeclared classical "
+            f"register {c_name!r}; declared: {classical.name!r}"
+        )
+    if quantum.size != classical.size:
+        raise CircuitParseError(
+            f"line {lineno}: whole-register measurement requires equal sizes, got "
+            f"{quantum.name}[{quantum.size}] -> {classical.name}[{classical.size}]"
+        )
+    return quantum, classical
+
+
+def _validate_barrier_operand(
+    match: re.Match[str],
+    register: _QasmRegister | None,
+    lineno: int,
+) -> None:
+    name = match.group("name")
+    index_text = match.group("index")
+    if register is None:
+        raise CircuitParseError(
+            f"line {lineno}: barrier target {name!r} appears before the quantum register declaration"
+        )
+    if name != register.name:
+        raise CircuitParseError(
+            f"line {lineno}: barrier names undeclared quantum register {name!r}; "
+            f"declared: {register.name!r}"
+        )
+    if index_text is not None:
+        _validated_operand(register, name, int(index_text), "quantum", lineno)
+
+
+def _binding(
+    operation: str,
+    quantum: tuple[_QasmOperand, ...],
+    classical: _QasmOperand | None = None,
+) -> dict[str, Any]:
+    return {
+        "operation": operation,
+        "quantum": [item.to_dict() for item in quantum],
+        "classical": None if classical is None else classical.to_dict(),
+    }
 
 
 def _iter_qasm_statements(text: str) -> Iterator[tuple[str, int]]:

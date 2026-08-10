@@ -5,7 +5,7 @@ import json
 
 from tisl import records, registry
 from tisl.analysis import get as get_fitter
-from tisl.contracts import RunConfig, ScanAxis, TerminalState
+from tisl.contracts import RunConfig, ScanAxis, TerminalState, sha256_of
 from tisl.core import Pipeline
 
 NOW = "20260806-142211"
@@ -28,6 +28,7 @@ def pipeline(config: RunConfig, **kw) -> Pipeline:
         analyzer=get_fitter(config.analysis),
         analysis_version="1.0.0",
         source_commit="0" * 40,
+        profile_sha256=sha256_of({"test_profile_id": config.profile_id}),
         **kw,
     )
 
@@ -134,6 +135,7 @@ def test_recorded_run_is_fully_traceable(tmp_path):
     p = Pipeline(
         registry.get("sim"), now=lambda: NOW, analyzer=get_fitter("rabi"),
         analysis_version="1.0.0", source_commit="0" * 40,
+        profile_sha256=sha256_of({"test_profile_id": c.profile_id}),
         raw_writer=records.raw_writer(tmp_path),
     )
     result = p.run(c)
@@ -156,6 +158,7 @@ def test_raw_data_artifact_uses_a_relative_path(tmp_path):
     p = Pipeline(
         registry.get("sim"), now=lambda: NOW, analyzer=get_fitter("rabi"),
         analysis_version="1.0.0", source_commit="0" * 40,
+        profile_sha256=sha256_of({"test_profile_id": c.profile_id}),
         raw_writer=records.raw_writer(tmp_path),
     )
     artifact = p.run(c).evidence.raw_data

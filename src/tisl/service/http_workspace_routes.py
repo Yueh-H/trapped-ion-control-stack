@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 
-from ..contracts import PARAMETER_WORKSPACE_REFERENCE_FIELD
+from ..contracts import PARAMETER_WORKSPACE_REFERENCE_FIELD, ParameterWorkspace
+from ..core import ParameterWorkspaceStore
 from ..contracts.workspace_keys import WorkspaceSelection, WorkspaceValue
 from .http_runtime import _ClientError
 
@@ -13,7 +15,7 @@ from .http_runtime import _ClientError
 class WorkspaceRoutes:
     """Workspace behavior mixed into the concrete HTTP transport."""
 
-    parameter_workspace: Any
+    parameter_workspace: ParameterWorkspaceStore
 
     def _json(
         self,
@@ -24,10 +26,14 @@ class WorkspaceRoutes:
     ) -> None:
         raise NotImplementedError
 
-    def _h_parameter_workspace(self, _params, _payload) -> None:
+    def _h_parameter_workspace(
+        self, _params: dict[str, str], _payload: dict[str, Any],
+    ) -> None:
         self._json(200, self.parameter_workspace.snapshot().to_dict())
 
-    def _validate_parameter_workspace_reference(self, payload: dict[str, Any]):
+    def _validate_parameter_workspace_reference(
+        self, payload: dict[str, Any],
+    ) -> ParameterWorkspace:
         """Require and resolve the one active snapshot once it contains managed inputs."""
 
         reference = payload.get(PARAMETER_WORKSPACE_REFERENCE_FIELD)
@@ -64,13 +70,17 @@ class WorkspaceRoutes:
         )
 
     @staticmethod
+    def _identity(value: Any) -> Any:
+        return value
+
+    @staticmethod
     def _bind_workspace_value(
-        workspace,
+        workspace: ParameterWorkspace,
         payload: dict[str, Any],
         *,
         workspace_key: str,
         payload_field: str,
-        normalize=lambda value: value,
+        normalize: Callable[[Any], Any] = _identity,
     ) -> None:
         if workspace_key not in workspace.values:
             return
@@ -88,7 +98,7 @@ class WorkspaceRoutes:
 
     @staticmethod
     def _bind_workspace_selection(
-        workspace,
+        workspace: ParameterWorkspace,
         payload: dict[str, Any],
         *,
         workspace_key: str,
@@ -109,7 +119,9 @@ class WorkspaceRoutes:
             )
 
     @staticmethod
-    def _bind_workspace_run_extras(workspace, payload: dict[str, Any]) -> None:
+    def _bind_workspace_run_extras(
+        workspace: ParameterWorkspace, payload: dict[str, Any],
+    ) -> None:
         extras = payload.get("extras")
         if not isinstance(extras, dict):
             extras = {}
@@ -145,7 +157,7 @@ class WorkspaceRoutes:
             return {key: item for key, item in value.items() if key != "qasm"}
 
         for workspace_key, extra_field, normalize in (
-            (WorkspaceValue.DEVICE_PROFILE, "profile", lambda value: value),
+            (WorkspaceValue.DEVICE_PROFILE, "profile", WorkspaceRoutes._identity),
             (WorkspaceValue.SEQUENCE_DOCUMENT, "sequence", sequence_without_qasm),
         ):
             if workspace_key not in workspace.values:
@@ -189,7 +201,7 @@ class WorkspaceRoutes:
         )
         self._bind_workspace_run_extras(workspace, payload)
 
-    def _update_parameter_workspace(self, payload, *, partial: bool) -> None:
+    def _update_parameter_workspace(self, payload: dict[str, Any], *, partial: bool) -> None:
         from ..contracts import ParameterWorkspaceContractError, ParameterWorkspaceUpdate
         from ..core import ParameterWorkspaceConflict
 
@@ -202,10 +214,14 @@ class WorkspaceRoutes:
             raise _ClientError(str(exc), 409) from exc
         self._json(200, workspace.to_dict())
 
-    def _h_replace_parameter_workspace(self, _params, payload) -> None:
+    def _h_replace_parameter_workspace(
+        self, _params: dict[str, str], payload: dict[str, Any],
+    ) -> None:
         self._update_parameter_workspace(payload, partial=False)
 
-    def _h_patch_parameter_workspace(self, _params, payload) -> None:
+    def _h_patch_parameter_workspace(
+        self, _params: dict[str, str], payload: dict[str, Any],
+    ) -> None:
         self._update_parameter_workspace(payload, partial=True)
 
 

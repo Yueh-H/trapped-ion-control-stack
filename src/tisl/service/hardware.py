@@ -27,6 +27,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import TracebackType
 from typing import Any
 
 from ..contracts import (
@@ -292,7 +293,12 @@ class HardwareControlPlane:
         self._assert_open()
         return self
 
-    def __exit__(self, _exc_type, _exc, _traceback) -> None:
+    def __exit__(
+        self,
+        _exc_type: type[BaseException] | None,
+        _exc: BaseException | None,
+        _traceback: TracebackType | None,
+    ) -> None:
         self.close()
 
     def _assert_open(self) -> None:
@@ -428,10 +434,10 @@ class HardwareControlPlane:
             self._durable_inhibit_failed.set()
             self._set_volatile_inhibit(
                 principal="system:control-store",
-                reason=f"cannot verify durable inhibit state: {type(exc).__name__}: {exc}",
+                reason="cannot verify durable inhibit state",
             )
             raise HardwareControlError(
-                f"cannot verify persistent inhibit; physical {action} is disabled: {exc}"
+                f"cannot verify persistent inhibit; physical {action} is disabled"
             ) from exc
         if durable["latched"]:
             self._set_volatile_inhibit(
@@ -1131,9 +1137,9 @@ class HardwareControlPlane:
                 principal=principal.identity,
                 reason=reason,
             )
-        except Exception as exc:  # noqa: BLE001 - continue best-effort stopping
+        except Exception:  # noqa: BLE001 - continue best-effort stopping
             self._durable_inhibit_failed.set()
-            persistence_error = f"{type(exc).__name__}: {exc}"
+            persistence_error = "control-store inhibit persistence failed"
         reports: list[dict[str, Any]] = []
         seen: set[int] = set()
         for run_id, admission in self.manager.active_hardware():
@@ -1164,10 +1170,10 @@ class HardwareControlPlane:
                         "stop report identity or safe-state assertions were not confirmed"
                     ),
                 })
-            except Exception as exc:  # noqa: BLE001 - all stop failures must be visible
+            except Exception:  # noqa: BLE001 - all stop failures must be visible
                 reports.append({
                     "run_id": run_id,
-                    "error": f"{type(exc).__name__}: {exc}",
+                    "error": "adapter emergency stop failed",
                 })
         response = {
             "software_inhibit": latch or volatile,
@@ -1185,8 +1191,8 @@ class HardwareControlPlane:
                 target="controller",
                 payload=response,
             )
-        except Exception as exc:  # noqa: BLE001 - response must expose audit loss
-            audit_error = f"{type(exc).__name__}: {exc}"
+        except Exception:  # noqa: BLE001 - response must expose audit loss
+            audit_error = "control-store inhibit audit append failed"
             response["audit_error"] = audit_error
             if persistence_error is None:
                 response["persistence_error"] = audit_error
@@ -1227,9 +1233,9 @@ class HardwareControlPlane:
         try:
             durable = self.store.inhibit_status()
             persistence_error = None
-        except Exception as exc:  # noqa: BLE001 - status must disclose uncertainty
+        except Exception:  # noqa: BLE001 - status must disclose uncertainty
             durable = {"latched": False, "unavailable": True}
-            persistence_error = f"{type(exc).__name__}: {exc}"
+            persistence_error = "control-store inhibit status unavailable"
         return {
             "software_inhibit": durable,
             "volatile_inhibit": volatile,

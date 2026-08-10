@@ -84,6 +84,82 @@ capabilities:
     implementation_status: shipped
     known_limitations: ["graceful stop 與 finalize 在 synthetic adapters 驗證，非真 RTIO 或 physical interlock"]
 
+  - id: control.qasm_run_contract
+    name: Typed QASM one-shot input to canonical control result
+    source_system: tisl
+    source_paths: ["src/tisl/control/qasm_cli.py", "src/tisl/control/runtime.py", "src/tisl/contracts/control_input.py", "src/tisl/adapters/artiq_program.py"]
+    functional_category: orchestration
+    quality_attributes: [correctness, fail_closed, traceability, operability]
+    interfaces: [python, jsonl]
+    tests: ["tests/control_scripts/test_control_scripts.py", "tests/contracts/test_control_input.py", "tests/daxsim/test_program_lane.py", "tests/integration/test_control_runtime.py"]
+    evidence: []
+    claim_level: integration_tested
+    claim_caveat: QASM subset、program binding、readout/result coherence 與 terminal output 已以 clean-room synthetic lane 驗證；不代表真 ARTIQ compiler、RTIO、gateware 或 physical execution
+    demo_ids: [D13, D14]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "只接受文件列出的 fail-closed OpenQASM 2.0/3.0 子集，最多 12 qubits，measurement 必須是 terminal suffix"
+      - "generic vendor adapter 若無 program/config hash receipt，只能宣稱 declared support，不能證明 backend 實際消費 QASM bytes"
+
+  - id: control.scan_run_contract
+    name: Typed scan-parameter input to canonical control result
+    source_system: tisl
+    source_paths: ["src/tisl/control/scan_cli.py", "src/tisl/control/runtime.py", "src/tisl/contracts/control_input.py", "src/tisl/contracts/run.py"]
+    functional_category: scan_framework
+    quality_attributes: [correctness, fail_closed, scalability, configuration_management]
+    interfaces: [python, jsonl]
+    tests: ["tests/control_scripts/test_control_scripts.py", "tests/contracts/test_control_input.py", "tests/integration/test_control_runtime.py", "tests/unit/test_pipeline_work_guard.py"]
+    evidence: []
+    claim_level: integration_tested
+    claim_caveat: zero-axis、linear、explicit 與 multi-dimensional contract 以 synthetic adapters 驗證；不構成 vendor parameter binding 或 physical sweep evidence
+    demo_ids: [D1, D5]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "artiq_sim 是 linear 1-D only；artiq_program 的 0/1/2-D 有直接測試，>2-D 只具 structural admission warning"
+      - "standalone control CLI 不提供 multi-user RunManager concurrency quota"
+
+  - id: control.event_transport_contract
+    name: Canonical before/during/after control events and bounded transports
+    source_system: tisl
+    source_paths: ["src/tisl/contracts/control_event.py", "src/tisl/control/transports.py", "src/tisl/control/runtime.py", "src/tisl/records.py"]
+    functional_category: observability
+    quality_attributes: [observability, reliability, operability, traceability]
+    interfaces: [python, jsonl]
+    tests: ["tests/contracts/test_control_events.py", "tests/integration/test_control_runtime.py", "tests/unit/test_atomic_persistence.py"]
+    evidence: []
+    claim_level: integration_tested
+    claim_caveat: JSONL、memory 與 ARTIQ dataset-compatible writer 的 event identity、capacity 與 partial-delivery behavior 已驗證；沒有真 ARTIQ master/database evidence
+    demo_ids: [D1, D10]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations:
+      - "ARTIQ dataset multi-key writes 不是 transaction；events.N 是 canonical recovery blob，aliases/manifest 仍需 deployment reconciliation"
+      - "in-process timeout 是 cooperative；hard timeout 需要 subprocess 或 gateway isolation"
+
+  - id: control.backend_onboarding_contract
+    name: Data-only backend onboarding manifests for ARTIQ, QM, Qblox, AWG, and custom systems
+    source_system: tisl
+    source_paths: ["examples/backend_manifests", "docs/CONTROL_SCRIPTS_AND_BACKENDS.md"]
+    functional_category: extensibility
+    quality_attributes: [extensibility, documentation_quality, security, safety]
+    interfaces: [json]
+    tests: ["tests/contracts/test_backend_manifests.py"]
+    evidence: []
+    claim_level: unit_tested
+    claim_caveat: manifest schema 與 publication boundary 有測試；沒有安裝 vendor SDK、提交真 job 或驗收 physical device
+    demo_ids: [D5]
+    public_strategy: sanitized_recreation
+    redaction_requirements: [credentials, instrument_addresses, hardware_channel_map, calibration_values]
+    implementation_status: shipped
+    known_limitations:
+      - "manifests 是 onboarding inventory，不是 executable connection、device map 或 commissioned backend"
+      - "每個 vendor/runtime/hardware claim 必須由獨立 deployment 與 onsite acceptance 提升"
+
   - id: registry.execution_plugin_platform
     name: Versioned execution plugin platform
     source_system: tisl

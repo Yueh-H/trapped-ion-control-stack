@@ -77,7 +77,8 @@ class SoftwareSimulationAdapter:
         for index, coords in enumerate(itertools.product(*grids)):
             if delay > 0:
                 time.sleep(delay)
-            x = coords[0]
+            self._prepare_point(cfg, tuple(float(value) for value in coords))
+            x = coords[0] if coords else 0.0
             if model is None:
                 p_bright = self._probability(x)
                 correlated = False
@@ -116,9 +117,18 @@ class SoftwareSimulationAdapter:
                     point_index=index,
                 ),
                 photon_count_threshold=PHOTON_COUNT_THRESHOLD,
+                coordinates=tuple(float(value) for value in coords),
+                axis_addresses=tuple(axis.address for axis in cfg.axes),
             )
             if not sink(point):
                 return
+
+    def _prepare_point(
+        self,
+        cfg: RunConfig,
+        coordinates: tuple[float, ...],
+    ) -> None:
+        """Optional synthetic-lane hook immediately before point generation."""
 
     def _probability(self, t: float) -> float:
         ideal = math.sin(math.pi * t / (2.0 * self._t_pi)) ** 2

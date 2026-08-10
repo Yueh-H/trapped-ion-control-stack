@@ -3,6 +3,26 @@
 All notable public changes follow semantic versioning. Package versions for core and bundled
 external-plugin examples move together for this reference release.
 
+## [Unreleased]
+
+### Added
+
+- Versioned QASM and scan control-script entry points with bounded JSONL/result transports,
+  canonical evidence records, deterministic replay admission, and server-owned backend manifests.
+- Typed control input/event contracts and backend-onboarding examples for ARTIQ, QM, Qblox, AWG,
+  and custom gateways without embedding deployment endpoints or credentials.
+
+### Changed
+
+- Stateful bundled adapters now declare single-run concurrency, while stateless simulation keeps
+  parallel execution.
+- Public HTTP, asynchronous run, hardware safe-state, lifecycle, and durable error projections no
+  longer expose unexpected exception messages.
+- Source provenance is accepted only from the Git checkout that actually contains the executing
+  tracked module; non-editable wheels without build provenance remain explicitly untraceable.
+- Control-event streams require a finite reservation before publication, including memory sinks
+  and pre-execution rejection paths.
+
 ## [0.3.0] — 2026-08-09
 
 Release title: **v0.3.0 — Synthetic Reference Release**

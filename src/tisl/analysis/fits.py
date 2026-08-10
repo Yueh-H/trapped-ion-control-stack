@@ -101,6 +101,18 @@ def fit_linear(xs: list[float], ys: list[float]) -> dict[str, float]:
     return {"slope": slope, "intercept": intercept, "r_squared": _r_squared(ys, model)}
 
 
+def summarize_snapshot(_xs: list[float], ys: list[float]) -> dict[str, float]:
+    """Coordinate-invariant summary for one-shot or N-D result collections."""
+
+    if not ys:
+        raise ValueError("snapshot analysis needs at least one point")
+    return {
+        "mean_probability": sum(ys) / len(ys),
+        "min_probability": min(ys),
+        "max_probability": max(ys),
+    }
+
+
 def fit_ramsey(xs: list[float], ys: list[float]) -> dict[str, float]:
     """Fit ``offset + a·cos(2πfx) + b·sin(2πfx)`` by frequency grid search."""
     if len(xs) < 5:
@@ -219,3 +231,4 @@ register("exponential_decay", fit_exponential_decay)
 register("lorentzian", fit_lorentzian)
 register("ramsey", fit_ramsey)
 register("linear", fit_linear)
+register("snapshot", summarize_snapshot)

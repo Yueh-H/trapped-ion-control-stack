@@ -111,9 +111,36 @@ _AXIS: dict[str, Any] = {
         "start": {"type": "number"},
         "stop": {"type": "number"},
         "points": {"type": "integer", "minimum": 1},
+        "explicit_values": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": True,
+            "items": {"type": "number"},
+        },
     },
-    "required": ["block", "param", "start", "stop", "points"],
+    "required": ["block", "param"],
     "additionalProperties": False,
+    "oneOf": [
+        {
+            "required": ["start", "stop", "points"],
+            "not": {"required": ["explicit_values"]},
+        },
+        {
+            "required": ["explicit_values"],
+            "anyOf": [
+                {
+                    "not": {
+                        "anyOf": [
+                            {"required": ["start"]},
+                            {"required": ["stop"]},
+                            {"required": ["points"]},
+                        ]
+                    }
+                },
+                {"required": ["start", "stop", "points"]},
+            ],
+        },
+    ],
 }
 
 
@@ -163,7 +190,7 @@ _BODY_FIELDS: dict[str, dict[str, Any]] = {
     "run_id": _NON_EMPTY_STRING,
     "candidate_id": _NON_EMPTY_STRING,
     "adapter": _NON_EMPTY_STRING,
-    "axes": {"type": "array", "minItems": 1, "items": _AXIS},
+    "axes": {"type": "array", "items": _AXIS},
     "shots": {"type": "integer", "minimum": 1},
     "analysis": _NON_EMPTY_STRING,
     "label": _NON_EMPTY_STRING,
@@ -423,6 +450,12 @@ _LANE_ITEM = _strict_object({
     "submission_path": {"type": "string", "pattern": "^/api/v[0-9]+/"},
     "summary": deepcopy(_NON_EMPTY_STRING),
     "extra_limits": _STRING_ARRAY,
+    "accepted_program_kinds": _STRING_ARRAY,
+    "min_dimensions": deepcopy(_NON_NEGATIVE_INTEGER),
+    "max_dimensions": {
+        "oneOf": [deepcopy(_NON_NEGATIVE_INTEGER), {"type": "null"}],
+    },
+    "supports_explicit_axes": {"type": "boolean"},
 })
 
 _TIMING_ROW = _strict_object({
@@ -641,7 +674,7 @@ _SCAN_DOCUMENT = _strict_object(
         "extras": {"type": "object"},
         "qasm": deepcopy(_NON_EMPTY_STRING),
         "sequence": {"type": "object"},
-        "axes": {"type": "array", "minItems": 1, "items": _AXIS},
+        "axes": {"type": "array", "items": _AXIS},
         "origin": deepcopy(_NON_EMPTY_STRING),
     },
     required=(

@@ -8,7 +8,7 @@ import pytest
 
 from tisl import atomic_io, records
 from tisl.calibration import CalibrationStore
-from tisl.contracts import CalibrationEntry, DataSource, sha256_of
+from tisl.contracts import CalibrationEntry, DataSource, LivePoint, RunId, sha256_of
 
 
 def _temporary_files(path) -> list:
@@ -69,9 +69,7 @@ def test_atomic_text_write_flushes_file_and_directory(tmp_path, monkeypatch) -> 
     assert _temporary_files(path) == []
 
 
-def test_new_parent_is_synced_leaf_to_filesystem_root_in_order(
-    tmp_path, monkeypatch
-) -> None:
+def test_new_parent_is_synced_leaf_to_filesystem_root_in_order(tmp_path, monkeypatch) -> None:
     first = tmp_path / "first"
     second = first / "second"
     path = second / "state.json"
@@ -164,9 +162,7 @@ def test_new_destination_uses_private_permissions(tmp_path) -> None:
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
-def test_directory_sync_failure_reports_unconfirmed_complete_commit(
-    tmp_path, monkeypatch
-) -> None:
+def test_directory_sync_failure_reports_unconfirmed_complete_commit(tmp_path, monkeypatch) -> None:
     path = tmp_path / "state.json"
     path.write_text("old", encoding="utf-8")
     monkeypatch.setattr(atomic_io, "_fsync_ancestor_chain", lambda _directory: None)
@@ -194,9 +190,7 @@ def test_json_serialization_failure_does_not_touch_destination(tmp_path) -> None
     assert _temporary_files(path) == []
 
 
-def test_record_save_keeps_format_and_old_file_on_replace_failure(
-    tmp_path, monkeypatch
-) -> None:
+def test_record_save_keeps_format_and_old_file_on_replace_failure(tmp_path, monkeypatch) -> None:
     path = tmp_path / "run-1.json"
     old = '{"complete":"old"}'
     path.write_text(old, encoding="utf-8")
@@ -218,9 +212,7 @@ def test_record_save_keeps_format_and_old_file_on_replace_failure(
     )
 
 
-def test_raw_artifact_keeps_hash_and_old_file_on_replace_failure(
-    tmp_path, monkeypatch
-) -> None:
+def test_raw_artifact_keeps_hash_and_old_file_on_replace_failure(tmp_path, monkeypatch) -> None:
     path = tmp_path / "run-2.points.json"
     old = "[]"
     path.write_text(old, encoding="utf-8")
@@ -235,14 +227,82 @@ def test_raw_artifact_keeps_hash_and_old_file_on_replace_failure(
 
     monkeypatch.undo()
     artifact = records.raw_writer(tmp_path)("run-2", [point])
-    expected = [
-        {"index": 0, "x": 1.0, "y": 0.25, "shots": 4, "counts": [3, 1]}
-    ]
-    assert path.read_text(encoding="utf-8") == json.dumps(
-        expected, indent=2, sort_keys=True
-    )
+    expected = {
+        "schema": records.RAW_POINTS_SCHEMA,
+        "run_id": "run-2",
+        "points": [
+            {
+                "index": 0,
+                "x": 1.0,
+                "y": 0.25,
+                "coordinates": {},
+                "acquired_at_s": None,
+                "backend_sequence": None,
+                "shots": 4,
+                "counts": [3, 1],
+            }
+        ],
+    }
+    assert path.read_text(encoding="utf-8") == json.dumps(expected, indent=2, sort_keys=True)
     assert artifact.sha256 == sha256_of(expected)
     assert artifact.path == path.name
+
+
+def test_raw_writer_v2_round_trips_full_live_point_telemetry(tmp_path) -> None:
+    run_id = RunId("20260810-000000-raw-000000000000000000000001")
+    point = LivePoint(
+        run_id=run_id,
+        index=0,
+        x=1.25,
+        y=0.5,
+        shots=4,
+        counts=(0, 1, 2, 1),
+        readout_qubits=(3, 7),
+        per_qubit_counts=((2, 2), (1, 3)),
+        per_qubit_photon_histograms=((1, 1, 2), (0, 1, 2, 1)),
+        photon_count_threshold=2,
+        coordinates=(1.25, 0.75),
+        axis_addresses=("raman.time", "raman.amplitude"),
+        acquired_at_s=123.5,
+        backend_sequence=9,
+    )
+
+    artifact = records.raw_writer(tmp_path)(run_id, [point])
+    payload = json.loads((tmp_path / artifact.path).read_text(encoding="utf-8"))
+
+    assert payload == {
+        "schema": records.RAW_POINTS_SCHEMA,
+        "run_id": str(run_id),
+        "points": [point.to_event()],
+    }
+    assert records.raw_point_rows(payload) == [point.to_event()]
+    assert artifact.sha256 == sha256_of(payload)
+
+
+def test_raw_point_rows_reads_v2_envelope_and_legacy_list() -> None:
+    row = {"index": 0, "x": 1.0, "y": 0.25, "shots": 4, "counts": [3, 1]}
+    envelope = {
+        "schema": records.RAW_POINTS_SCHEMA,
+        "run_id": "20260810-000000-run-000000000000000000000000",
+        "points": [row],
+    }
+
+    assert records.raw_point_rows(envelope) == [row]
+    assert records.raw_point_rows([row]) == [row]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"schema": "tisl.raw-points/v1", "points": []},
+        {"schema": records.RAW_POINTS_SCHEMA, "points": {}},
+        {"schema": records.RAW_POINTS_SCHEMA, "points": [1]},
+    ],
+)
+def test_raw_point_rows_rejects_malformed_artifacts(payload) -> None:
+    with pytest.raises(ValueError, match="raw point"):
+        records.raw_point_rows(payload)
 
 
 def test_calibration_replace_failure_preserves_old_baseline_and_cleans_temp(

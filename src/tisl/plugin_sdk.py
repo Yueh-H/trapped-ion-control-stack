@@ -6,8 +6,12 @@ Python code; this SDK is an API boundary, not an operating-system sandbox.
 """
 
 from .contracts import (
+    CONTROL_PROGRAM_KINDS,
     AdapterCapability,
     ClaimLevel,
+    ControlEvent,
+    ControlProgramBindingError,
+    ControlStage,
     JsonValue,
     LivePoint,
     PLUGIN_CONTRACT_VERSION,
@@ -17,6 +21,9 @@ from .contracts import (
     RunConfig,
     RunId,
     ScanAxis,
+    QasmRunRequest,
+    ScanRunRequest,
+    resolve_control_program_binding,
     ScriptLimits,
     ScriptSpec,
 )
@@ -29,11 +36,15 @@ from .core.ports import (
 )
 
 __all__ = [
+    "CONTROL_PROGRAM_KINDS",
     "AdapterCapability",
     "BridgeLimits",
     "BridgeTransport",
     "CancellationAwarePointSink",
     "ClaimLevel",
+    "ControlEvent",
+    "ControlProgramBindingError",
+    "ControlStage",
     "ExecutionAdapter",
     "JsonValue",
     "LivePoint",
@@ -42,10 +53,13 @@ __all__ = [
     "PluginContractError",
     "PluginDescriptor",
     "PointSink",
+    "QasmRunRequest",
     "RetryControlledExecutionAdapter",
     "RunConfig",
     "RunId",
     "ScanAxis",
+    "ScanRunRequest",
+    "resolve_control_program_binding",
     "ScriptLimits",
     "ScriptSpec",
 ]

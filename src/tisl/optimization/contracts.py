@@ -25,7 +25,8 @@ class PassContext:
 class OptimizationPass(Protocol):
     """一個 deterministic、host-side 的 NativeProgram transformation。"""
 
-    pass_id: str
+    @property
+    def pass_id(self) -> str: ...
 
     def apply(self, program: NativeProgram, context: PassContext) -> NativeProgram:
         ...

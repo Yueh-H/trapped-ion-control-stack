@@ -53,7 +53,7 @@ if False:  # pragma: no cover - imports for static type checkers without a cycle
     from .persistence import SqliteControlStore
 
 
-AdapterResolver = Callable[[str], object]
+AdapterResolver = Callable[[str], ExecutionAdapter]
 ConfigCanonicalizer = Callable[[RunConfig], RunConfig]
 PluginDescriptorResolver = Callable[[str], PluginDescriptor | None]
 # Private migration alias retained for extensions/tests that imported the old
@@ -63,6 +63,10 @@ _AdmissionReservation = AdmissionReservation
 
 class RunCapacityError(RuntimeError):
     """The bounded in-memory run manager cannot admit another active run."""
+
+
+class PublicRunSubmissionError(RuntimeError):
+    """A public synthetic submission selected a control-plane-only lane."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,14 +159,15 @@ class RunWorkLimits:
 @dataclass(slots=True)
 class _AdapterResolution:
     completed: threading.Event = field(default_factory=threading.Event)
-    adapter: object | None = None
+    adapter: ExecutionAdapter | None = None
     error: BaseException | None = None
 
 
 def _config_from_dict(payload: dict[str, Any]) -> RunConfig:
     """Reconstruct a durable config without importing the HTTP payload parser."""
 
-    axes = tuple(ScanAxis(**axis) for axis in payload["axes"])
+    axes = tuple(ScanAxis.from_dict(axis) for axis in payload["axes"])
+    default_analysis = "snapshot" if not axes else "rabi"
     return RunConfig(
         profile_id=payload["profile_id"],
         adapter=payload["adapter"],
@@ -170,7 +175,7 @@ def _config_from_dict(payload: dict[str, Any]) -> RunConfig:
         shots=payload.get("shots", 100),
         qubits=tuple(payload.get("qubits", (0,))),
         seed=payload.get("seed"),
-        analysis=payload.get("analysis", "rabi"),
+        analysis=payload.get("analysis", default_analysis),
         label=payload.get("label", "run"),
         extras=payload.get("extras", {}),
     )
@@ -184,7 +189,7 @@ class RunManager:
     def __init__(
         self,
         *,
-        clock=time.monotonic,
+        clock: Callable[[], float] = time.monotonic,
         source_commit: str = "unknown",
         commit_timeout_s: float = 120.0,
         adapter_resolver: AdapterResolver = registry.get,
@@ -229,7 +234,7 @@ class RunManager:
         self._retention = retention
         self._work_limits = work_limits
         self._observability = observability
-        self._resolved_adapters: dict[str, object] = {}
+        self._resolved_adapters: dict[str, ExecutionAdapter] = {}
         self._adapter_resolutions: dict[str, _AdapterResolution] = {}
         self._wall_clock = wall_clock
         self._active_hardware: dict[str, HardwareAdmission] = {}
@@ -462,7 +467,7 @@ class RunManager:
                 },
             )
 
-    def validate_run_config(self, cfg: RunConfig):
+    def validate_run_config(self, cfg: RunConfig) -> Analyzer:
         """Validate bounded work and resolve the named analyzer without effects."""
 
         self.validate_work_limits(cfg)
@@ -496,7 +501,7 @@ class RunManager:
             return cfg
         return registry.canonicalize_run_config(cfg)
 
-    def prepare_run_config(self, cfg: RunConfig):
+    def prepare_run_config(self, cfg: RunConfig) -> tuple[RunConfig, Analyzer]:
         """Canonicalize plugin inputs and validate all work before side effects."""
 
         canonical = self.canonicalize_run_config(cfg)
@@ -609,7 +614,7 @@ class RunManager:
             ),
         }
 
-    def resolve_adapter(self, adapter_id: str):
+    def resolve_adapter(self, adapter_id: str) -> ExecutionAdapter:
         """Resolve through the injected registry seam without starting a run."""
         if not valid_adapter_id(adapter_id):
             raise ValueError(
@@ -642,6 +647,8 @@ class RunManager:
             resolution.completed.wait()
             if resolution.error is not None:
                 raise resolution.error
+            if resolution.adapter is None:
+                raise RuntimeError("adapter resolution completed without a result")
             return resolution.adapter
         try:
             adapter = self._adapter_resolver(adapter_id)
@@ -697,7 +704,7 @@ class RunManager:
                 adapter = self.resolve_adapter(cfg.adapter)
                 capability = adapter.capability
             if not capability.synthetic or capability.requires_human_approval:
-                raise RuntimeError(
+                raise PublicRunSubmissionError(
                     "public RunManager.submit: approval-gated or non-synthetic "
                     "adapters cannot use POST /runs; use /hardware/runs/prepare "
                     "then /hardware/runs/start"
@@ -709,7 +716,7 @@ class RunManager:
                 not adapter.capability.synthetic
                 or adapter.capability.requires_human_approval
             ):
-                raise RuntimeError(
+                raise PublicRunSubmissionError(
                     "public RunManager.submit: approval-gated or non-synthetic "
                     "adapters cannot use POST /runs; use /hardware/runs/prepare "
                     "then /hardware/runs/start"
@@ -964,3 +971,15 @@ class RunManager:
 
     def tick(self) -> list[str]:
         return self.broker.tick()
+
+
+__all__ = [
+    "PhysicalRunStartupError",
+    "PublicRunSubmissionError",
+    "RunCapacityError",
+    "RunHandle",
+    "RunManager",
+    "RunRetentionPolicy",
+    "RunWorkLimits",
+    "_config_from_dict",
+]

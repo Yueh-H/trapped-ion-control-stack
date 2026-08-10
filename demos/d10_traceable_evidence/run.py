@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from tisl import records, registry  # noqa: E402
 from tisl.analysis import get as get_fitter  # noqa: E402
-from tisl.contracts import RunConfig, ScanAxis, TerminalState  # noqa: E402
+from tisl.contracts import RunConfig, ScanAxis, TerminalState, sha256_of  # noqa: E402
 from tisl.core import Pipeline  # noqa: E402
 
 
@@ -54,6 +54,9 @@ def main() -> int:
         analyzer=get_fitter("rabi"),
         analysis_version="1.0.0",
         source_commit="demo-d10",
+        profile_sha256=sha256_of(
+            {"profile_id": CFG.profile_id, "fixture": "D10 synthetic reference"}
+        ),
         raw_writer=records.raw_writer(out),
     ).run(CFG)
     if result.terminal_state is not TerminalState.COMPLETED:
@@ -80,7 +83,10 @@ def main() -> int:
     raw_path = out / raw_ref["path"]
     raw_payload = json.loads(raw_path.read_text(encoding="utf-8"))
     tampered_payload = copy.deepcopy(raw_payload)
-    tampered_payload[0]["y"] = float(tampered_payload[0]["y"]) + 0.125
+    tampered_rows = records.raw_point_rows(tampered_payload)
+    if not tampered_rows:
+        raise AssertionError("traceable reference run produced no raw points")
+    tampered_rows[0]["y"] = float(tampered_rows[0]["y"]) + 0.125
     tampered_path = out / "demo10.tampered.points.json"
     write_json(tampered_path, tampered_payload)
     tampered_record = copy.deepcopy(payload)

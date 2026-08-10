@@ -11,7 +11,15 @@ from pathlib import Path
 import pytest
 
 from tisl.adapters.subprocess_script import SubprocessScriptAdapter
-from tisl.contracts import RunConfig, RunId, ScanAxis, ScriptLimits, ScriptSpec
+from tisl.contracts import (
+    AdapterCapability,
+    ClaimLevel,
+    RunConfig,
+    RunId,
+    ScanAxis,
+    ScriptLimits,
+    ScriptSpec,
+)
 from tisl.core.faults import Fault, FaultKind
 
 
@@ -55,11 +63,16 @@ def cleanup_pid(pid: int) -> None:
         time.sleep(0.01)
 
 
-def make_config(mode: str = "happy", **extras: object) -> RunConfig:
+def make_config(
+    mode: str = "happy",
+    *,
+    axes: tuple[ScanAxis, ...] | None = None,
+    **extras: object,
+) -> RunConfig:
     return RunConfig(
         profile_id="reference",
         adapter="trusted_worker",
-        axes=(ScanAxis("rabi", "duration", 0.0, 0.0, 1),),
+        axes=axes or (ScanAxis("rabi", "duration", 0.0, 0.0, 1),),
         shots=4,
         qubits=(3,),
         extras={"worker_mode": mode, **extras},
@@ -94,6 +107,32 @@ def test_script_spec_is_immutable_and_environment_is_detached() -> None:
     assert spec.environment() == {"PYTHONIOENCODING": "utf-8"}
 
 
+def test_adapter_uses_the_exact_server_owned_capability() -> None:
+    capability = AdapterCapability(
+        adapter="trusted_worker",
+        max_claim_level=ClaimLevel.SOFTWARE_SIMULATED,
+        synthetic=True,
+        accepted_program_kinds=("none", "installed_script"),
+        min_dimensions=1,
+        max_dimensions=1,
+        supports_explicit_axes=False,
+    )
+    base = make_adapter().spec
+    adapter = SubprocessScriptAdapter(base, capability=capability)
+
+    assert adapter.capability is capability
+
+
+def test_adapter_rejects_a_capability_for_another_script() -> None:
+    capability = AdapterCapability(
+        adapter="other_worker",
+        max_claim_level=ClaimLevel.SOFTWARE_SIMULATED,
+    )
+
+    with pytest.raises(ValueError, match="must match the trusted script id"):
+        SubprocessScriptAdapter(make_adapter().spec, capability=capability)
+
+
 def test_happy_path_reconstructs_exact_livepoint_and_parent_injects_run_id() -> None:
     points = []
     make_adapter().execute(make_config(), RUN_ID, lambda point: points.append(point) or True)
@@ -110,6 +149,22 @@ def test_happy_path_reconstructs_exact_livepoint_and_parent_injects_run_id() -> 
     assert point.per_qubit_counts == ((3, 1),)
     assert point.per_qubit_photon_histograms == ((3, 1),)
     assert point.photon_count_threshold == 1
+
+
+def test_subprocess_protocol_requires_coordinates_for_multi_axis_points() -> None:
+    axes = (
+        ScanAxis("rabi", "duration", 0.0, 1.0, 2),
+        ScanAxis("rabi", "phase", -1.0, 1.0, 2),
+    )
+    with pytest.raises(Fault) as caught:
+        make_adapter().execute(
+            make_config(axes=axes),
+            RUN_ID,
+            lambda _point: True,
+        )
+
+    assert caught.value.kind is FaultKind.INCOMPLETE_DATA
+    assert "coordinates is required" in caught.value.detail
 
 
 def test_child_cannot_supply_or_spoof_run_id() -> None:

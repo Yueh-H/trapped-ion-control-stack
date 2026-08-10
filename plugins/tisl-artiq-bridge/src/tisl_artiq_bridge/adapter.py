@@ -1,8 +1,8 @@
-"""TISL client descriptor for a remote ARTIQ gateway.
+"""TISL client descriptor for a synthetic-only remote ARTIQ-shaped gateway.
 
 There are intentionally no imports of ARTIQ, DAX, SiPyCo, or vendor drivers in
-this package.  Those dependencies and all physical safety responsibilities
-belong to the separately deployed gateway.
+this package.  It can connect only to a separately deployed gateway that
+attests ``synthetic`` mode; physical execution must use HardwareControlPlane.
 """
 
 from __future__ import annotations
@@ -19,21 +19,22 @@ ARTIQ_BRIDGE_CAPABILITY = AdapterCapability(
     max_claim_level=ClaimLevel.INTEGRATION_TESTED,
     requires_human_approval=False,
     synthetic=True,
+    accepted_program_kinds=("none", "qasm", "backend_ref"),
     extra_limits=(
         (
             "this client proves only the versioned bridge integration; it does not prove "
             "that ARTIQ, RTIO, Kasli, instruments, or ions executed the request"
         ),
         (
-            "the separately deployed ARTIQ gateway owns experiment allowlisting, device "
-            "admission, safety interlocks, and hardware acceptance"
+            "the gateway must attest execution_mode=synthetic; this descriptor must never "
+            "be connected to physical outputs"
         ),
     ),
 )
 
 
 class ArtiqBridgeAdapter(RemoteBridgeAdapter):
-    """Named client lane; real ARTIQ execution remains outside this package."""
+    """Named synthetic client lane; physical ARTIQ needs a hardware adapter."""
 
     name = "artiq_bridge"
 
@@ -57,7 +58,7 @@ DESCRIPTOR = PluginDescriptor(
     capability=ARTIQ_BRIDGE_CAPABILITY,
     make=_make_from_environment,
     implementation_version=__version__,
-    summary="Client-only descriptor for a separately deployed ARTIQ gateway.",
+    summary="Synthetic-only client descriptor for an ARTIQ-shaped gateway.",
     limits={"max_qubits": 12, "max_concurrent_runs": 4},
 )
 

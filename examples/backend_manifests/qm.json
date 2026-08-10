@@ -1,0 +1,133 @@
+{
+  "schema": "tisl.backend-onboarding-manifest/v1",
+  "manifest_id": "synthetic-qm-reference",
+  "backend_family": "qm",
+  "example_only": true,
+  "program_binding": {
+    "accepted_control_program_kinds": [
+      "qasm",
+      "backend_ref"
+    ],
+    "frontend_program_kinds": [
+      "openqasm3_source",
+      "compiled_pulse_schedule",
+      "installed_program_reference"
+    ],
+    "selected_example_kind": "compiled_pulse_schedule",
+    "normalization": "TISL supplies a canonical program and hashes; a separately installed translator must produce an allowlisted QM runtime program.",
+    "gateway_binding": "The QM gateway owns all runtime imports, program construction, submission, job identity, and supported-feature admission.",
+    "gateway_contract": "tisl.remote-execution/v1",
+    "program_allowlist_required": true,
+    "request_supplied_executable_allowed": false,
+    "status": "vendor_neutral_shape_documented_qm_binding_unverified"
+  },
+  "sweep_binding": {
+    "minimum_dimensions": 0,
+    "maximum_dimensions": null,
+    "supports_explicit_axes": true,
+    "source_contract": "RunConfig.axes/ScanAxis",
+    "bindings": [
+      {
+        "tisl_address": "logical:drive.frequency_hz",
+        "backend_parameter_reference": "synthetic.qm.drive_frequency",
+        "unit": "Hz",
+        "minimum": 0.0,
+        "maximum": 10000000000.0
+      },
+      {
+        "tisl_address": "logical:drive.amplitude",
+        "backend_parameter_reference": "synthetic.qm.drive_amplitude",
+        "unit": "fraction",
+        "minimum": 0.0,
+        "maximum": 1.0
+      }
+    ],
+    "unknown_address_policy": "reject_before_first_point",
+    "status": "synthetic_example_only_qm_parameter_binding_unverified"
+  },
+  "server_owned_connection": {
+    "ownership": "server_or_gateway_operator",
+    "transport": "tisl.remote-execution/v1 JSON/HTTP or injected BridgeTransport",
+    "endpoint_source": "server_configuration",
+    "endpoint_example": "http://127.0.0.1:8782",
+    "credential_source": "server_secret_store",
+    "credential_reference_example": "synthetic-qm-credential-reference",
+    "credential_value": null,
+    "request_override_allowed": false
+  },
+  "device_map": {
+    "ownership": "server_or_gateway_operator",
+    "map_version": "synthetic-1",
+    "resources": [
+      {
+        "logical_id": "drive",
+        "backend_resource_reference": "synthetic.qm.control_output.0",
+        "role": "control_output",
+        "unit_contract": "frequency_hz, amplitude_fraction, duration_ns"
+      },
+      {
+        "logical_id": "acquisition",
+        "backend_resource_reference": "synthetic.qm.acquisition_input.0",
+        "role": "measurement_input",
+        "unit_contract": "sample_index, normalized_measurement"
+      }
+    ],
+    "request_override_allowed": false,
+    "as_built_mapping_status": "unverified"
+  },
+  "result_mapping": {
+    "normalized_stream_schema": "tisl.control-event/v1",
+    "remote_event_protocol": "tisl.remote-execution/v1",
+    "mappings": [
+      {
+        "backend_result": "bounded scalar or discriminator result",
+        "normalized_target": "point event payload"
+      },
+      {
+        "backend_result": "large acquisition payload",
+        "normalized_target": "content-addressed artifact manifest"
+      },
+      {
+        "backend_result": "job terminal state or typed fault",
+        "normalized_target": "result or typed fault event"
+      }
+    ],
+    "large_result_policy": "Store bounded content-addressed artifacts and emit only their byte count, media type, and SHA-256 manifest.",
+    "vendor_result_mapping_status": "unverified"
+  },
+  "execution_control": {
+    "execution_timeout_s": 300.0,
+    "timeout_owner": "server",
+    "cancel": {
+      "required": true,
+      "request": "POST /v1/runs/{remote_run_id}/cancel",
+      "acknowledgement": "cancelled=true",
+      "terminal_reconciliation_required_for_physical_use": true,
+      "vendor_job_cancel_status": "unverified"
+    },
+    "safe_state": {
+      "required_for_physical_use": true,
+      "software_contract": "HardwareExecutionAdapter.safe_state and emergency_stop",
+      "implementation_status": "unverified",
+      "independent_physical_interlock_required": true
+    }
+  },
+  "claim_ceiling": {
+    "tisl_structure": "integration_tested",
+    "synthetic_reference_lane": "planned_only",
+    "vendor_runtime": "planned_only",
+    "physical_device": "planned_only",
+    "promotion_rule": "No QM compatibility claim is allowed until a version-pinned runtime conformance suite and required acceptance artifacts pass."
+  },
+  "verification": {
+    "repository_verified": [
+      "The common plugin, trusted subprocess, remote bridge, lifecycle, point, and evidence boundaries exist independently of a vendor SDK.",
+      "This manifest uses only a loopback synthetic endpoint and contains no credential value."
+    ],
+    "requires_vendor_runtime_verification": [
+      "QM SDK package, supported versions, runtime program semantics, job submission, status, cancellation, and reconnect behavior",
+      "controller/device configuration, parameter units and bounds, acquisition schema, timestamp and channel identity",
+      "firmware compatibility, readback, interlock, safe state, and physical output"
+    ]
+  }
+}

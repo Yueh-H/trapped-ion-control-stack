@@ -1,9 +1,8 @@
-"""Bounded client for an independently deployed execution gateway.
+"""Bounded client for an independently deployed synthetic execution gateway.
 
-This adapter deliberately imports no ARTIQ, DAX, or vendor SDK.  A real vendor
-gateway belongs in its own environment and must translate this small protocol
-there.  Receipt of remote points proves only bridge integration; it is not
-hardware acceptance evidence.
+This ordinary ``ExecutionAdapter`` deliberately cannot authorize physical
+execution.  Health must attest ``execution_mode=synthetic``; a real vendor or
+hardware gateway belongs behind ``HardwareControlPlane`` instead.
 """
 
 from __future__ import annotations
@@ -48,8 +47,8 @@ REMOTE_BRIDGE_CAPABILITY = AdapterCapability(
             "vendor runtime, instruments, or trapped ions executed the request"
         ),
         (
-            "the separately deployed gateway owns vendor dependencies, device admission, "
-            "safety interlocks, and physical acceptance"
+            "this lane requires gateway execution_mode=synthetic and must never be routed "
+            "to physical outputs; physical gateways require HardwareControlPlane"
         ),
     ),
 )
@@ -288,6 +287,9 @@ class RemoteBridgeAdapter:
             ) from exc
 
     def _execute(self, cfg: RunConfig, run_id: RunId, sink: PointSink) -> None:
+        cancellation_probe = getattr(sink, "cancelled", None)
+        if callable(cancellation_probe) and cancellation_probe():
+            return
         _validate_health(self._transport.health())
         request_value = json_safe(
             {
@@ -306,8 +308,20 @@ class RemoteBridgeAdapter:
         expected_point_index = 0
         deadline = time.monotonic() + self._limits.execution_timeout_s
         while True:
+            if callable(cancellation_probe) and cancellation_probe():
+                self._cancel(remote_run_id, run_id, expected_sequence - 1)
+                return
             if time.monotonic() >= deadline:
-                raise BridgeTimeoutError("remote run exceeded execution timeout")
+                try:
+                    self._cancel(remote_run_id, run_id, expected_sequence - 1)
+                except (BridgeContractError, BridgeTransportError) as exc:
+                    raise BridgeTimeoutError(
+                        "remote run exceeded execution timeout and cancellation "
+                        "was not acknowledged"
+                    ) from exc
+                raise BridgeTimeoutError(
+                    "remote run exceeded execution timeout; cancellation was acknowledged"
+                )
             response = self._transport.poll(
                 remote_run_id,
                 after_sequence=expected_sequence - 1,
@@ -391,9 +405,21 @@ class RemoteBridgeAdapter:
                     f"event.type must be point, fault, or terminal, got {event_type!r}"
                 )
             if not events:
+                if callable(cancellation_probe) and cancellation_probe():
+                    self._cancel(remote_run_id, run_id, expected_sequence - 1)
+                    return
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    raise BridgeTimeoutError("remote run exceeded execution timeout")
+                    try:
+                        self._cancel(remote_run_id, run_id, expected_sequence - 1)
+                    except (BridgeContractError, BridgeTransportError) as exc:
+                        raise BridgeTimeoutError(
+                            "remote run exceeded execution timeout and cancellation "
+                            "was not acknowledged"
+                        ) from exc
+                    raise BridgeTimeoutError(
+                        "remote run exceeded execution timeout; cancellation was acknowledged"
+                    )
                 time.sleep(min(self._limits.poll_interval_s, remaining))
 
     def _cancel(self, remote_run_id: str, run_id: RunId, after_sequence: int) -> None:
@@ -492,9 +518,14 @@ def _strict_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def _validate_health(response: Mapping[str, object]) -> None:
-    _exact_keys(response, {"protocol", "status"}, "health response")
+    _exact_keys(
+        response,
+        {"protocol", "status", "execution_mode"},
+        "health response",
+    )
     _validate_protocol(response)
     _same(response.get("status"), "ok", "health.status")
+    _same(response.get("execution_mode"), "synthetic", "health.execution_mode")
 
 
 def _validate_submit(response: Mapping[str, object], run_id: RunId) -> str:
@@ -578,7 +609,13 @@ def _parse_point(
         "readout_qubits",
         "per_qubit_counts",
     }
-    optional = {"per_qubit_photon_histograms", "photon_count_threshold"}
+    optional = {
+        "per_qubit_photon_histograms",
+        "photon_count_threshold",
+        "coordinates",
+        "acquired_at_s",
+        "backend_sequence",
+    }
     _keys(point, required=required, optional=optional, context="point")
     index = point["index"]
     if type(index) is not int or index != expected_index or index >= cfg.total_points:
@@ -615,6 +652,40 @@ def _parse_point(
         raise BridgeContractError(
             "point.photon_count_threshold must be integer or null"
         )
+    raw_coordinates = point.get("coordinates")
+    coordinates: tuple[float, ...] = ()
+    axis_addresses: tuple[str, ...] = ()
+    if raw_coordinates is None and cfg.dimensionality > 1:
+        raise BridgeContractError(
+            "point.coordinates is required for multi-dimensional scans"
+        )
+    if raw_coordinates is not None:
+        coordinate_map = _require_object(raw_coordinates, "point.coordinates")
+        expected_addresses = tuple(axis.address for axis in cfg.axes)
+        if set(coordinate_map) != set(expected_addresses):
+            raise BridgeContractError(
+                "point.coordinates keys must exactly match the configured scan axes"
+            )
+        axis_addresses = expected_addresses
+        coordinates = tuple(
+            _finite(
+                coordinate_map[address],
+                f"point.coordinates.{address}",
+            )
+            for address in expected_addresses
+        )
+    acquired_at_s = point.get("acquired_at_s")
+    if acquired_at_s is not None:
+        acquired_at_s = _finite(acquired_at_s, "point.acquired_at_s")
+        if acquired_at_s < 0.0:
+            raise BridgeContractError("point.acquired_at_s must be non-negative")
+    backend_sequence = point.get("backend_sequence")
+    if backend_sequence is not None and (
+        type(backend_sequence) is not int or backend_sequence < 0
+    ):
+        raise BridgeContractError(
+            "point.backend_sequence must be a non-negative integer or null"
+        )
     try:
         return LivePoint(
             run_id=run_id,
@@ -627,6 +698,10 @@ def _parse_point(
             per_qubit_counts=cast(tuple[tuple[int, int], ...], marginals),
             per_qubit_photon_histograms=histograms,
             photon_count_threshold=threshold,
+            coordinates=coordinates,
+            axis_addresses=axis_addresses,
+            acquired_at_s=acquired_at_s,
+            backend_sequence=backend_sequence,
         )
     except (TypeError, ValueError) as exc:
         raise BridgeContractError(f"invalid point telemetry: {exc}") from exc
@@ -670,8 +745,10 @@ def _parse_remote_fault(raw: object) -> Fault:
     try:
         return Fault(
             kind=kind,
-            user_message=cast(str, user_message),
-            suggested_action=cast(str, action),
+            user_message=f"Remote backend reported classified fault {kind.value!r}.",
+            suggested_action=(
+                "Inspect trusted gateway diagnostics and reconcile remote state before retrying."
+            ),
             detail=cast(str, detail),
         )
     except ValueError as exc:

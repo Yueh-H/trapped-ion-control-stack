@@ -227,7 +227,7 @@ class ScanSectionBuilder:
         form = QFormLayout(run_config)
         tab.lane = QComboBox()
         tab.analysis = QComboBox()
-        tab.analysis.addItems(["rabi", "exponential_decay", "linear"])
+        tab.analysis.addItems(["rabi", "exponential_decay", "linear", "snapshot"])
         tab.shots = QSpinBox()
         tab.shots.setRange(1, 10_000_000)
         tab.shots.setValue(200)

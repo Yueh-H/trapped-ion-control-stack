@@ -5,9 +5,16 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from .. import registry
+from ..contracts.plugin import PluginContractError
+from ..core.faults import Fault
+from ..public_errors import public_exception_message
+from .hardware import HardwareControlError
 from .http_runtime import _ClientError, _config_from_payload
 from .http_workspace_routes import WorkspaceRoutes
 from .persistence import ControlStoreConflict
+from .runs import PublicRunSubmissionError, RunCapacityError
+from .security import ApprovalError
 
 
 class RunRoutes(WorkspaceRoutes):
@@ -20,7 +27,7 @@ class RunRoutes(WorkspaceRoutes):
     path: str
     now_fn: Any
 
-    def _h_list_runs(self, _params, _payload) -> None:
+    def _h_list_runs(self, _params: dict[str, str], _payload: dict[str, Any]) -> None:
         query = parse_qs(urlparse(self.path).query, keep_blank_values=True)
         legacy_unpaged_request = "offset" not in query and "limit" not in query
         try:
@@ -45,18 +52,31 @@ class RunRoutes(WorkspaceRoutes):
             "X-Next-Offset": str(offset + min(limit, len(runs))),
         })
 
-    def _h_submit_run(self, _params, payload) -> None:
+    def _h_submit_run(self, _params: dict[str, str], payload: dict[str, Any]) -> None:
         try:
             self._bind_run_workspace(payload)
             cfg = _config_from_payload(payload)
-            handle = self.manager.submit(cfg, now=self.now_fn())
         except _ClientError:
             raise
-        except RuntimeError as exc:
-            status = 409 if "cannot use POST /runs" in str(exc) else 400
-            raise _ClientError(str(exc), status) from exc
-        except Exception as exc:  # noqa: BLE001
+        except (TypeError, ValueError) as exc:
+            # These failures are produced while parsing the client-owned JSON
+            # document, before any resolver or extension code is invoked.
             raise _ClientError(str(exc)) from exc
+        try:
+            handle = self.manager.submit(cfg, now=self.now_fn())
+        except PublicRunSubmissionError as exc:
+            raise _ClientError(str(exc), 409) from exc
+        except RunCapacityError as exc:
+            raise _ClientError(str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001
+            message = public_exception_message(
+                exc,
+                safe_types=(PluginContractError, registry.UnknownPluginError),
+                fallback="",
+            )
+            if not message:
+                raise
+            raise _ClientError(message) from exc
         response = {"run_id": str(handle.run_id)}
         if handle.observation_context is not None:
             response.update(
@@ -65,13 +85,13 @@ class RunRoutes(WorkspaceRoutes):
             )
         self._json(202, response)
 
-    def _h_get_run(self, params, _payload) -> None:
+    def _h_get_run(self, params: dict[str, str], _payload: dict[str, Any]) -> None:
         handle = self.manager.get(params["run_id"])
         if handle is None:
             raise _ClientError("unknown run", 404)
         self._json(200, handle.to_dict())
 
-    def _h_run_events(self, params, _payload) -> None:
+    def _h_run_events(self, params: dict[str, str], _payload: dict[str, Any]) -> None:
         query = parse_qs(urlparse(self.path).query, keep_blank_values=True)
         legacy_unpaged_request = "after_sequence" not in query and "limit" not in query
         try:
@@ -107,7 +127,7 @@ class RunRoutes(WorkspaceRoutes):
             "X-Next-Sequence": str(next_sequence),
         })
 
-    def _h_terminate_run(self, params, _payload) -> None:
+    def _h_terminate_run(self, params: dict[str, str], _payload: dict[str, Any]) -> None:
         if self.manager.get(params["run_id"]) is None:
             raise _ClientError("unknown run", 404)
         ok = self.manager.cancel(params["run_id"])
@@ -115,7 +135,9 @@ class RunRoutes(WorkspaceRoutes):
             raise _ClientError("run is already settled and cannot be cancelled", 409)
         self._json(200, {"cancelled": True, "run_id": params["run_id"]})
 
-    def _h_maintenance_control_store_status(self, _params, _payload) -> None:
+    def _h_maintenance_control_store_status(
+        self, _params: dict[str, str], _payload: dict[str, Any],
+    ) -> None:
         assert self.hardware_control is not None and self.request_principal is not None
         try:
             from .control_store_ops import verify_control_store
@@ -126,7 +148,7 @@ class RunRoutes(WorkspaceRoutes):
             raise _ClientError("control store inspection is unavailable", 503) from exc
         self._json(200, response)
 
-    def _h_hardware_status(self, _params, _payload) -> None:
+    def _h_hardware_status(self, _params: dict[str, str], _payload: dict[str, Any]) -> None:
         assert self.hardware_control is not None and self.request_principal is not None
         status = self.hardware_control.status()
         inhibited = bool(status.get("software_inhibit", {}).get("latched"))
@@ -151,20 +173,30 @@ class RunRoutes(WorkspaceRoutes):
         )
         self._json(200, status)
 
-    def _h_prepare_hardware_run(self, _params, payload) -> None:
+    def _h_prepare_hardware_run(self, _params: dict[str, str], payload: dict[str, Any]) -> None:
         assert self.hardware_control is not None and self.request_principal is not None
         try:
             self._bind_run_workspace(payload)
-            plan = self.hardware_control.prepare(
-                _config_from_payload(payload), principal=self.request_principal,
-            )
+            cfg = _config_from_payload(payload)
         except _ClientError:
             raise
-        except Exception as exc:  # contract/admission error is a rejected request
+        except (TypeError, ValueError) as exc:
+            raise _ClientError(str(exc)) from exc
+        try:
+            plan = self.hardware_control.prepare(
+                cfg, principal=self.request_principal,
+            )
+        except (
+            Fault,
+            HardwareControlError,
+            PluginContractError,
+            RunCapacityError,
+            registry.UnknownPluginError,
+        ) as exc:
             raise _ClientError(str(exc), 409) from exc
         self._json(200, plan)
 
-    def _h_start_hardware_run(self, _params, payload) -> None:
+    def _h_start_hardware_run(self, _params: dict[str, str], payload: dict[str, Any]) -> None:
         assert self.hardware_control is not None and self.request_principal is not None
         for field in ("plan_sha256", "approval_id", "idempotency_key"):
             value = payload.get(field)
@@ -178,13 +210,19 @@ class RunRoutes(WorkspaceRoutes):
                 principal=self.request_principal,
                 now=self.now_fn(),
             )
-        except ControlStoreConflict as exc:
-            raise _ClientError(str(exc), 409) from exc
-        except Exception as exc:
+        except (
+            ApprovalError,
+            ControlStoreConflict,
+            Fault,
+            HardwareControlError,
+            PluginContractError,
+            RunCapacityError,
+            registry.UnknownPluginError,
+        ) as exc:
             raise _ClientError(str(exc), 409) from exc
         self._json(202, response)
 
-    def _h_software_inhibit(self, _params, payload) -> None:
+    def _h_software_inhibit(self, _params: dict[str, str], payload: dict[str, Any]) -> None:
         assert self.hardware_control is not None and self.request_principal is not None
         reason = payload.get("reason")
         if type(reason) is not str or not reason.strip():
@@ -193,7 +231,7 @@ class RunRoutes(WorkspaceRoutes):
             response = self.hardware_control.software_inhibit(
                 principal=self.request_principal, reason=reason,
             )
-        except Exception as exc:
+        except HardwareControlError as exc:
             raise _ClientError(str(exc), 409) from exc
         if response.get("durable_latched") is not True:
             self._json(503, {

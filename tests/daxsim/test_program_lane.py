@@ -36,7 +36,7 @@ def make_config(axes=None, profile="magic", shots=60, **overrides) -> RunConfig:
     base = dict(
         profile_id="bell", adapter="artiq_program",
         axes=axes or (ScanAxis("op:0", "duration_us", 0.0, 12.0, 9),),
-        shots=shots, seed=20260806, analysis="rabi", label="prog",
+        shots=shots, qubits=(0, 1), seed=20260806, analysis="rabi", label="prog",
         extras={"qasm": CIRCUIT_QASM, "profile": profile},
     )
     base.update(overrides)
@@ -107,8 +107,10 @@ def test_an_n_dimensional_scan_runs_through_the_unchanged_pipeline():
             ScanAxis("gate:xxphase", "pm_depth", 0.5, 1.0, 3))
     result = Pipeline(
         registry.get("artiq_program"), now=lambda: "20260806-120000",
-        analyzer=get_fitter("linear"), analysis_version="1.0.0", source_commit="test",
-    ).run(make_config(axes=axes, shots=40))
+        analyzer=lambda _xs, ys: {"mean_probability": sum(ys) / len(ys)},
+        analysis_version="1.0.0", source_commit="test",
+        analyzer_supports_nd=True,
+    ).run(make_config(axes=axes, shots=40, analysis="snapshot"))
     assert result.terminal_state is TerminalState.COMPLETED
     assert result.completed_points == 12
 
@@ -169,6 +171,106 @@ def test_a_run_without_a_circuit_is_refused():
     assert excinfo.value.kind is FaultKind.CONFIG
 
 
+def test_nested_sequence_cannot_smuggle_an_undeclared_program():
+    hidden = {
+        "qasm": CIRCUIT_QASM,
+        "qubits": [0, 1],
+        "blocks": [],
+    }
+    with pytest.raises(Fault, match="formally bound QASM") as excinfo:
+        collect(make_config(extras={"profile": "magic", "sequence": hidden}))
+    assert excinfo.value.kind is FaultKind.CONFIG
+
+
+def test_sequence_qasm_cannot_override_the_formally_bound_program():
+    conflicting = {
+        "qasm": "qubit[1] q; measure q[0];",
+        "qubits": [0, 1],
+        "blocks": [],
+    }
+    with pytest.raises(Fault, match="second program source") as excinfo:
+        collect(make_config(extras={
+            "qasm": CIRCUIT_QASM,
+            "profile": "magic",
+            "sequence": conflicting,
+        }))
+    assert excinfo.value.kind is FaultKind.CONFIG
+
+
+def test_sequence_cannot_omit_the_formally_bound_qasm_gate_block():
+    sequence = {
+        "qubits": [0, 1],
+        "blocks": [{"block_id": "detection", "instance_id": "detection"}],
+    }
+    with pytest.raises(Fault, match="exactly one enabled gate_operation") as excinfo:
+        collect(
+            make_config(
+                extras={
+                    "qasm": CIRCUIT_QASM,
+                    "profile": "magic",
+                    "sequence": sequence,
+                }
+            )
+        )
+    assert excinfo.value.kind is FaultKind.CONFIG
+
+
+def test_sequence_cannot_redirect_qasm_measurement_to_another_qubit():
+    qasm = "qubit[2] q; x q[0]; measure q[0];"
+    cfg = RunConfig(
+        profile_id="measurement-identity",
+        adapter="artiq_program",
+        axes=(),
+        shots=20,
+        qubits=(0, 1),
+        seed=9,
+        analysis="snapshot",
+        label="measurement-identity",
+        extras={
+            "qasm": qasm,
+            "profile": "magic",
+            "control_program_kind": "qasm",
+            "sequence": {
+                "blocks": (
+                    [
+                        {"block_id": "gate_operation", "instance_id": "gate"},
+                        {"block_id": "detection", "instance_id": "detection"},
+                    ]
+                ),
+                "qubits": [1],
+            },
+        },
+    )
+    with pytest.raises(Fault, match="exactly equal.*measured qubits") as excinfo:
+        collect(cfg)
+    assert excinfo.value.kind is FaultKind.CONFIG
+
+
+def test_qasm_x_gate_changes_the_one_shot_result() -> None:
+    def one_shot(qasm: str) -> tuple[int, ...]:
+        cfg = RunConfig(
+            profile_id="single-qasm-sensitivity",
+            adapter="artiq_program",
+            axes=(),
+            shots=20,
+            qubits=(0,),
+            seed=9,
+            analysis="snapshot",
+            label="qasm-sensitivity",
+            extras={
+                "qasm": qasm,
+                "profile": "magic",
+                "control_program_kind": "qasm",
+            },
+        )
+        return collect(cfg)[0].counts
+
+    identity = one_shot("qubit[1] q; measure q[0];")
+    flipped = one_shot("qubit[1] q; x q[0]; measure q[0];")
+    assert identity == (20, 0)
+    assert flipped == (0, 20)
+
+
 def test_a_circuit_that_measures_nothing_is_refused():
     with pytest.raises(Fault) as excinfo:
         collect(make_config(extras={"qasm": "qubit[1] q;\nx q[0];\n", "profile": "magic"}))
@@ -212,8 +314,20 @@ def test_the_full_profile_can_travel_in_the_config_so_the_hash_covers_it():
 # --- 誠實的陰性結果 -----------------------------------------------------------
 
 def test_the_simulated_counter_readout_is_state_independent():
-    points = collect(make_config(), readout_source=READOUT_EDGE_COUNTER)
+    single_qasm = "qubit[1] q;\nrx(pi) q[0];\nmeasure q[0];\n"
+    points = collect(
+        make_config(
+            qubits=(0,),
+            extras={"qasm": single_qasm, "profile": "magic"},
+        ),
+        readout_source=READOUT_EDGE_COUNTER,
+    )
     assert len({p.y for p in points}) == 1, "a constant-rate source cannot produce a curve"
+
+
+def test_edge_counter_rejects_multi_qubit_qasm_instead_of_dropping_measurements():
+    with pytest.raises(Fault, match="exactly one QASM-measured qubit"):
+        collect(make_config(), readout_source=READOUT_EDGE_COUNTER)
 
 
 def test_the_evidence_names_the_source_of_the_numbers():

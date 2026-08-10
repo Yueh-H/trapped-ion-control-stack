@@ -16,7 +16,7 @@ from typing import Any
 
 from ..contracts.circuit import GATE_CODE, MEASURE, NATIVE_OPS, Circuit, NativeProgram, parse_qasm
 from ..contracts.device import DeviceProfile
-from ..contracts.schedule import SWEEPABLE_PULSE_FIELDS, addresses, apply
+from ..contracts.schedule import PulseSchedule, SWEEPABLE_PULSE_FIELDS, addresses, apply
 from .core import compile_program
 
 
@@ -38,11 +38,12 @@ def describe_program(qasm: str, profile: DeviceProfile, *,
     circuit = parse_qasm(qasm)
     program = circuit.lower()
     schedule = compile_program(program, profile)
-    for address in sorted(overrides or {}):
+    override_values = overrides or {}
+    for address in sorted(override_values):
         block, _, param = str(address).rpartition(".")
         if not block or not param:
             raise ValueError(f"override key {address!r} is not an address like 'op:3.duration_us'")
-        schedule = apply(schedule, block, param, float(overrides[address]))
+        schedule = apply(schedule, block, param, float(override_values[address]))
     return describe_schedule(
         schedule,
         n_qubits=program.n_qubits,
@@ -111,8 +112,9 @@ def _describe_primitive_circuit(program: NativeProgram) -> dict[str, Any]:
 
 
 def describe_schedule(
-    schedule, *, n_qubits: int, native_ops: int,
-    op_counts: dict[str, int], two_qubit_pairs=(), max_addresses: int = 400,
+    schedule: PulseSchedule, *, n_qubits: int, native_ops: int,
+    op_counts: dict[str, int], two_qubit_pairs: tuple[tuple[int, int], ...] = (),
+    max_addresses: int = 400,
     abstract_circuit: dict[str, Any] | None = None,
     primitive_circuit: dict[str, Any] | None = None,
 ) -> dict[str, Any]:

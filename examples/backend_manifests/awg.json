@@ -1,0 +1,141 @@
+{
+  "schema": "tisl.backend-onboarding-manifest/v1",
+  "manifest_id": "synthetic-awg-reference",
+  "backend_family": "awg",
+  "example_only": true,
+  "program_binding": {
+    "accepted_control_program_kinds": [
+      "none"
+    ],
+    "frontend_program_kinds": [
+      "parameter_scan"
+    ],
+    "selected_example_kind": "parameter_scan",
+    "normalization": "The synthetic reference lane accepts only typed scan axes; waveform or executable program binding is not implemented.",
+    "gateway_binding": "A future physical AWG adapter or gateway must own driver imports, waveform format validation, upload acknowledgement, trigger setup, output enable, and readback.",
+    "gateway_contract": "ExecutionAdapter, HardwareExecutionAdapter for physical use, or tisl.remote-execution/v1",
+    "program_allowlist_required": true,
+    "request_supplied_executable_allowed": false,
+    "status": "synthetic_reference_accepts_no_program_physical_awg_program_binding_unverified"
+  },
+  "sweep_binding": {
+    "minimum_dimensions": 0,
+    "maximum_dimensions": 2,
+    "supports_explicit_axes": true,
+    "source_contract": "RunConfig.axes/ScanAxis",
+    "bindings": [
+      {
+        "tisl_address": "logical:awg.frequency_hz",
+        "backend_parameter_reference": "synthetic.awg.frequency",
+        "unit": "Hz",
+        "minimum": 0.0,
+        "maximum": 10000000000.0
+      },
+      {
+        "tisl_address": "logical:awg.amplitude",
+        "backend_parameter_reference": "synthetic.awg.amplitude",
+        "unit": "fraction",
+        "minimum": 0.0,
+        "maximum": 1.0
+      }
+    ],
+    "unknown_address_policy": "reject_before_first_point",
+    "status": "synthetic_parameter_shape_verified_physical_parameter_binding_unverified"
+  },
+  "server_owned_connection": {
+    "ownership": "server_or_gateway_operator",
+    "transport": "in-process reviewed driver, injected transport, or tisl.remote-execution/v1 JSON/HTTP",
+    "endpoint_source": "server_configuration",
+    "endpoint_example": "http://127.0.0.1:8784",
+    "credential_source": "server_secret_store",
+    "credential_reference_example": "synthetic-awg-credential-reference",
+    "credential_value": null,
+    "request_override_allowed": false
+  },
+  "device_map": {
+    "ownership": "server_or_gateway_operator",
+    "map_version": "synthetic-1",
+    "resources": [
+      {
+        "logical_id": "waveform_output",
+        "backend_resource_reference": "synthetic.awg.output.0",
+        "role": "analog_output",
+        "unit_contract": "sample_rate_hz, amplitude_fraction, offset_fraction"
+      },
+      {
+        "logical_id": "trigger",
+        "backend_resource_reference": "synthetic.awg.trigger.0",
+        "role": "trigger_io",
+        "unit_contract": "edge, delay_ns"
+      },
+      {
+        "logical_id": "readback",
+        "backend_resource_reference": "synthetic.awg.readback.0",
+        "role": "state_readback",
+        "unit_contract": "output_enabled, error_state"
+      }
+    ],
+    "request_override_allowed": false,
+    "as_built_mapping_status": "unverified"
+  },
+  "result_mapping": {
+    "normalized_stream_schema": "tisl.control-event/v1",
+    "remote_event_protocol": "tisl.remote-execution/v1 when remote",
+    "mappings": [
+      {
+        "backend_result": "bounded sweep scalar",
+        "normalized_target": "point event payload"
+      },
+      {
+        "backend_result": "waveform, capture, or large trace",
+        "normalized_target": "content-addressed artifact manifest"
+      },
+      {
+        "backend_result": "upload, trigger, output-enable, or readback acknowledgement",
+        "normalized_target": "control event"
+      },
+      {
+        "backend_result": "device terminal state or typed fault",
+        "normalized_target": "result or typed fault event"
+      }
+    ],
+    "large_result_policy": "Store bounded content-addressed artifacts and emit only their byte count, media type, and SHA-256 manifest.",
+    "physical_result_mapping_status": "unverified"
+  },
+  "execution_control": {
+    "execution_timeout_s": 120.0,
+    "timeout_owner": "server",
+    "cancel": {
+      "required": true,
+      "acknowledgement": "stop request acknowledged and terminal state reconciled",
+      "output_disable_required_for_physical_use": true,
+      "physical_device_cancel_status": "unverified"
+    },
+    "safe_state": {
+      "required_for_physical_use": true,
+      "software_contract": "HardwareExecutionAdapter.safe_state and emergency_stop",
+      "required_observation": "outputs inhibited and independently accepted safe state observed",
+      "implementation_status": "unverified",
+      "independent_physical_interlock_required": true
+    }
+  },
+  "claim_ceiling": {
+    "tisl_structure": "integration_tested",
+    "synthetic_reference_lane": "software_simulated",
+    "vendor_runtime": "planned_only",
+    "physical_device": "planned_only",
+    "promotion_rule": "A physical AWG requires version-pinned driver conformance and independent electrical artifacts before electrically_verified."
+  },
+  "verification": {
+    "repository_verified": [
+      "The reference_awg lane accepts only logical:awg.frequency_hz and logical:awg.amplitude, validates the complete scan before the first point, dispatches each coordinate to its typed setter, and remains software simulated.",
+      "The DeviceRegistry exposes only declared typed methods through explicitly registered factories.",
+      "This manifest uses only a loopback synthetic endpoint and contains no credential value."
+    ],
+    "requires_vendor_runtime_verification": [
+      "Driver/public protocol, waveform format, sample-rate and memory bounds, upload/start/trigger acknowledgements, timeout, cancellation, and reconnect behavior",
+      "Device/channel map, firmware, readback freshness and identity, output-enable and safe-state behavior",
+      "Independent electrical timing, amplitude, offset, spectral, trigger, and interlock measurements"
+    ]
+  }
+}

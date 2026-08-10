@@ -55,6 +55,7 @@ class LivePointSnapshot:
     """Normalized data shared by every registered LivePoint view."""
 
     per_qubit: tuple[QubitSeriesSnapshot, ...]
+    coordinates: tuple[tuple[tuple[str, float], ...], ...]
     joint_populations: tuple[CurveSeriesSnapshot, ...]
     parities: tuple[CurveSeriesSnapshot, ...]
     photon_count_threshold: int | None
@@ -65,12 +66,23 @@ class _LivePointState:
 
     def __init__(self) -> None:
         self._per_qubit: dict[int, _QubitSeries] = {}
+        self._coordinates: list[tuple[tuple[str, float], ...]] = []
         self._joint_populations: dict[str, list[tuple[float, float]]] = {}
         self._parities: dict[str, list[tuple[float, float]]] = {}
         self._photon_count_thresholds: set[int | None] = set()
 
     def add_point(self, payload: dict[str, Any]) -> LivePointSnapshot:
         x = float(payload["x"])
+        raw_coordinates = payload.get("coordinates", {})
+        if not isinstance(raw_coordinates, dict):
+            raise ValueError("LivePoint coordinates must be an object")
+        coordinates = tuple(
+            sorted(
+                (str(address), float(value))
+                for address, value in raw_coordinates.items()
+            )
+        )
+        self._coordinates.append(coordinates)
         raw_threshold = payload.get("photon_count_threshold")
         has_photon_histogram = False
         for item in payload.get("per_qubit") or []:
@@ -152,6 +164,7 @@ class _LivePointState:
 
     def reset(self) -> LivePointSnapshot:
         self._per_qubit.clear()
+        self._coordinates.clear()
         self._joint_populations.clear()
         self._parities.clear()
         self._photon_count_thresholds.clear()
@@ -170,6 +183,7 @@ class _LivePointState:
                 )
                 for qubit, series in sorted(self._per_qubit.items())
             ),
+            coordinates=tuple(self._coordinates),
             joint_populations=self._curve_snapshots(self._joint_populations),
             parities=self._curve_snapshots(self._parities),
             photon_count_threshold=(
@@ -277,7 +291,8 @@ class _ProbabilityView(LivePointView):
         layout = QVBoxLayout(self)
         explanation = _description(
             "Per-qubit bright probability versus the declared scan axis. "
-            "This is the primary scan view."
+            "For N-D runs the chart is a first-axis projection; the immutable "
+            "snapshot retains every complete coordinate tuple."
         )
         layout.addWidget(explanation)
         self.chart = CurveChart(
@@ -556,6 +571,11 @@ class LivePointPanel(QWidget):
 
     def statistics(self) -> dict[int, dict[str, float | int | None]]:
         return self._state.statistics()
+
+    def snapshot(self) -> LivePointSnapshot:
+        """Return the immutable point state, including every N-D coordinate map."""
+
+        return self._state.snapshot()
 
     # Compatibility accessors for existing controllers and tests.  New views
     # use view(view_id), so extending the registry never modifies this class.

@@ -44,6 +44,7 @@ def _elapsed_ms(start_ns: int) -> float:
 def _validated_passes(passes: Iterable[OptimizationPass] | None) -> tuple[OptimizationPass, ...]:
     selected = DEFAULT_PASSES if passes is None else tuple(passes)
     seen: set[str] = set()
+    validated: list[OptimizationPass] = []
     for index, candidate in enumerate(selected):
         if not isinstance(candidate, OptimizationPass):
             raise InvalidPassError(f"pass {index} does not implement OptimizationPass")
@@ -52,7 +53,8 @@ def _validated_passes(passes: Iterable[OptimizationPass] | None) -> tuple[Optimi
         if candidate.pass_id in seen:
             raise InvalidPassError(f"duplicate pass_id {candidate.pass_id!r}")
         seen.add(candidate.pass_id)
-    return selected
+        validated.append(candidate)
+    return tuple(validated)
 
 
 def _measurement_targets(program: NativeProgram) -> tuple[int, ...]:

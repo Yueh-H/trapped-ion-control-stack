@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from ..contracts.circuit import IDLE, MEASURE, XXPHASE, NativeOp, NativeProgram, parse_qasm
 from ..contracts.device import DeviceProfile
-from ..contracts.schedule import PulseSchedule, resequence
+from ..contracts.schedule import PulseOp, PulseSchedule, resequence
 from .modalities import get_modality
 
 
@@ -35,7 +35,7 @@ def compile_program(program: NativeProgram, profile: DeviceProfile) -> PulseSche
     # 降階只負責「一個原語長什麼樣」；時間軸交給 schedule.resequence——
     # 掃描改過參數之後走的是同一個函式，所以編譯出來的排程與掃描到一半的
     # 排程不可能有兩套時間模型。
-    ops = []
+    ops: list[PulseOp] = []
     for index, native in enumerate(program.ops):
         try:
             ops.extend(modality.lower(native, index, profile))

@@ -51,10 +51,21 @@ from __future__ import annotations
 
 import random
 
+from .. import __version__
 from ..compiler import compile_program
 from ..compiler.core import reconstruct_program
 from ..compiler.scan import validate_axes
-from ..contracts import AdapterCapability, ClaimLevel, LivePoint, RunConfig, RunId
+from ..contracts import (
+    AdapterCapability,
+    ClaimLevel,
+    ControlProgramBindingError,
+    LivePoint,
+    PluginDescriptor,
+    RunConfig,
+    RunId,
+    resolve_control_program_binding,
+    sha256_of,
+)
 from ..contracts.circuit import parse_qasm
 from ..contracts.device import DeviceProfile
 from ..contracts.schedule import PulseSchedule, apply
@@ -75,11 +86,11 @@ from ..kernels.program_contract import (
     DS_PMT_THRESHOLD,
     DS_RAW_COUNTS,
     DS_SEQUENCE_SPAN_MU,
+    DS_SCHEDULE_SHA256,
     DS_SHOTS,
     DS_START_MU,
     DS_USE_IMPLICIT_COOLING,
 )
-from ..registry import AdapterDescriptor
 from ..simulation import sample_counts, simulate
 
 #: 序列總長的容許誤差（machine unit）。每個 op 各自四捨五入到 mu，
@@ -173,6 +184,7 @@ class ArtiqProgramAdapter:
             requires_human_approval=False,
             synthetic=True,
             extra_limits=limits_for_readout(self._readout),
+            accepted_program_kinds=("qasm",),
         )
 
     # ------------------------------------------------------------------ 執行
@@ -188,28 +200,70 @@ class ArtiqProgramAdapter:
                 ),
                 suggested_action="Choose a declared readout source before submitting the run.",
             )
-        # RunManager creates one adapter instance per run.  Storing the validated
-        # selection here keeps execution and the evidence capability in agreement.
+        # Descriptor admission serializes this stateful singleton. Storing the
+        # validated selection keeps execution and evidence capability in agreement.
         self._readout = readout_source
-        sequence_payload = cfg.extras.get("sequence")
-        qasm = cfg.extras.get("qasm")
-        if isinstance(sequence_payload, dict):
-            qasm = sequence_payload.get("qasm", qasm)
-        if not isinstance(qasm, str) or not qasm.strip():
+        try:
+            program_kind, qasm = resolve_control_program_binding(cfg)
+        except ControlProgramBindingError as exc:
             raise Fault(
                 kind=FaultKind.CONFIG,
-                user_message="the artiq_program lane needs extras['qasm'] — there is no default circuit.",
-                suggested_action="Put the circuit in the run config so the config hash covers it.",
+                user_message=f"invalid control-program binding: {exc}",
+                suggested_action="Bind exactly one QASM program and resubmit.",
+            ) from exc
+        if program_kind != "qasm" or not isinstance(qasm, str) or not qasm.strip():
+            raise Fault(
+                kind=FaultKind.CONFIG,
+                user_message="the artiq_program lane accepts exactly one formally bound QASM program.",
+                suggested_action="Use program.kind='qasm' so the request and evidence hash the executed circuit.",
             )
+        sequence_payload = cfg.extras.get("sequence")
+        if sequence_payload is not None and not isinstance(sequence_payload, dict):
+            raise Fault(
+                kind=FaultKind.CONFIG,
+                user_message="extras['sequence'] must be an object when supplied.",
+                suggested_action="Submit a typed sequence object or omit it.",
+            )
+        if isinstance(sequence_payload, dict):
+            sequence_qasm = sequence_payload.get("qasm")
+            if sequence_qasm is not None and sequence_qasm != qasm:
+                raise Fault(
+                    kind=FaultKind.CONFIG,
+                    user_message=(
+                        "extras['sequence'].qasm must exactly match the formally bound QASM; "
+                        "a second program source is forbidden."
+                    ),
+                    suggested_action="Remove sequence.qasm or make it byte-identical to program.source.",
+                )
+            sequence_payload = {**sequence_payload, "qasm": qasm}
         profile = resolve_profile(cfg.extras.get("profile", "magic"))
 
         try:
             program = parse_qasm(qasm).lower()
+            if self._readout == READOUT_EDGE_COUNTER and len(program.measured_qubits) != 1:
+                raise ValueError(
+                    "edge_counter readout supports exactly one QASM-measured qubit; "
+                    "use host_model for multi-qubit joint results"
+                )
             if isinstance(sequence_payload, dict):
                 from ..compiler.sequence import compile_sequence
                 from ..contracts import SequenceConfig
 
-                base = compile_sequence(SequenceConfig.from_dict(sequence_payload), profile)
+                sequence = SequenceConfig.from_dict(sequence_payload)
+                gate_blocks = [
+                    block for block in sequence.blocks if block.block_id == "gate_operation"
+                ]
+                if len(gate_blocks) != 1 or not gate_blocks[0].enabled:
+                    raise ValueError(
+                        "a QASM sequence must contain exactly one enabled gate_operation "
+                        "block so the formally bound program cannot be omitted"
+                    )
+                if sequence.qubits != program.measured_qubits:
+                    raise ValueError(
+                        "QASM sequence qubits must exactly equal the program's measured "
+                        f"qubits {list(program.measured_qubits)}, got {list(sequence.qubits)}"
+                    )
+                base = compile_sequence(sequence, profile)
             else:
                 base = compile_program(program, profile)
         except Exception as exc:  # noqa: BLE001
@@ -280,10 +334,13 @@ class ArtiqProgramAdapter:
                 # y 是「第一顆讀出離子量到亮」的比例；完整的軟體模型
                 # marginal 由 typed per_qubit telemetry 另外傳送。
                 point = LivePoint(
-                    run_id=run_id, index=index, x=coords[0],
+                    run_id=run_id, index=index,
+                    x=coords[0] if coords else 0.0,
                     y=bright / cfg.shots, shots=cfg.shots, counts=counts,
                     readout_qubits=readout_qubits,
                     per_qubit_counts=marginals,
+                    coordinates=tuple(float(value) for value in coords),
+                    axis_addresses=tuple(axis.address for axis in cfg.axes),
                 )
                 if not sink(point):
                     return
@@ -312,6 +369,11 @@ class ArtiqProgramAdapter:
             broadcast=True,
         )  # type: ignore[attr-defined]
         env.set_dataset(DS_PMT_THRESHOLD, self._threshold, broadcast=True)    # type: ignore[attr-defined]
+        env.set_dataset(
+            DS_SCHEDULE_SHA256,
+            sha256_of(schedule.to_dict()),
+            broadcast=True,
+        )  # type: ignore[attr-defined]
 
     def _check_timeline(self, env: object, index: int, schedule: PulseSchedule) -> None:
         """Runner 在 compatibility timeline 走完的長度，必須等於排程宣告長度。
@@ -414,15 +476,18 @@ def _marginal_counts(
     return tuple(result)
 
 
-DESCRIPTOR = AdapterDescriptor(
-    backend_id="artiq_program",
+DESCRIPTOR = PluginDescriptor(
+    plugin_id="artiq_program",
     capability=AdapterCapability(
         adapter="artiq_program",
         max_claim_level=ClaimLevel.SOFTWARE_SIMULATED,
         requires_human_approval=False,
         synthetic=True,
         extra_limits=limits_for_readout(READOUT_HOST_MODEL),
+        accepted_program_kinds=("qasm",),
     ),
     make=ArtiqProgramAdapter,
+    implementation_version=__version__,
     summary="QASM -> compiler -> arbitrary scan -> clean-room ARTIQ-like compatibility runtime.",
+    limits={"max_concurrent_runs": 1},
 )

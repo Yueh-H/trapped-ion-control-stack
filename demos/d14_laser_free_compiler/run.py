@@ -32,7 +32,7 @@ from tisl.compiler.core import reconstruct_program  # noqa: E402
 from tisl.compiler.modalities.microwave_nearfield import REF_RABI_KHZ  # noqa: E402
 from tisl.compiler.profiles import magic_reference, raman_reference  # noqa: E402
 from tisl.compiler.scan import grid  # noqa: E402
-from tisl.contracts import RunConfig, ScanAxis  # noqa: E402
+from tisl.contracts import RunConfig, ScanAxis, TerminalState  # noqa: E402
 from tisl.contracts.circuit import XXPHASE, parse_qasm  # noqa: E402
 from tisl.contracts.schedule import addresses  # noqa: E402
 from tisl.core import Pipeline  # noqa: E402
@@ -130,7 +130,7 @@ def main() -> int:
     axis = ScanAxis("op:0", "duration_us", 0.0, 12.0, 21)
     cfg = RunConfig(
         profile_id="bell_rabi", adapter="artiq_program", axes=(axis,),
-        shots=300, seed=20260806, analysis="rabi", label="demo14",
+        shots=300, qubits=(0, 1), seed=20260806, analysis="rabi", label="demo14",
         extras={"qasm": CIRCUIT, "profile": magic.to_dict()},
     )
     result = Pipeline(
@@ -141,6 +141,10 @@ def main() -> int:
     print("  runner      : tisl.kernels.schedule_runner.ScheduleRunner（不知道自己在跑什麼電路）")
     print("  boundary    : API-shape compatibility；不是 ARTIQ compiler/binary/gateware compatibility")
     print(f"  terminal    : {result.terminal_state.value}  ({result.completed_points}/{result.total_points} 點)")
+    if result.terminal_state is not TerminalState.COMPLETED:
+        reasons = result.evidence.acceptance.reasons if result.evidence.acceptance else ()
+        print(f"  failure     : {reasons[0] if reasons else 'run produced no fit'}")
+        return 1
     print(f"  fit         : t_pi={result.fit['t_pi']:.4f} us   R²={result.fit['r_squared']:.5f}")
     print(f"  profile 的 Ω₁/2π = {REF_RABI_KHZ} kHz ⇒ 半週期 {expected_us:.4f} us")
     print("  → 編譯鏈自洽（這不是物理量的真值，真值是我們從 profile 餵進去的）")
@@ -155,13 +159,23 @@ def main() -> int:
             ScanAxis("gate:xxphase", "pm_depth", 0.5, 1.0, 3))
     two_d = Pipeline(
         registry.get("artiq_program"), now=lambda: "20260806-120000",
-        analyzer=get_fitter("linear"), analysis_version="1.0.0", source_commit="demo",
+        analyzer=get_fitter("snapshot"), analysis_version="1.0.0", source_commit="demo",
+        analyzer_supports_nd=True,
     ).run(RunConfig(profile_id="2d", adapter="artiq_program", axes=axes, shots=60,
-                    seed=1, analysis="linear", label="demo14-2d",
+                    qubits=(0, 1), seed=1, analysis="snapshot", label="demo14-2d",
                     extras={"qasm": CIRCUIT, "profile": "magic"}))
+    expected_points = len(grid(axes))
     print(f"  軸 1 : {axes[0].block}.{axes[0].param}   （脈衝長度）")
     print(f"  軸 2 : {axes[1].block}.{axes[1].param}   （MAGIC 閘的調變深度 Ω₂/Ω₁）")
-    print(f"  點數 : {two_d.completed_points} = {len(grid(axes))}，順序與其他 lane 的 product 一致")
+    print(f"  terminal : {two_d.terminal_state.value}")
+    print(f"  點數 : {two_d.completed_points} = {expected_points}，順序與其他 lane 的 product 一致")
+    if (
+        two_d.terminal_state is not TerminalState.COMPLETED
+        or two_d.completed_points != expected_points
+    ):
+        reasons = two_d.evidence.acceptance.reasons if two_d.evidence.acceptance else ()
+        print(f"  failure : {reasons[0] if reasons else '2-D scan did not complete'}")
+        return 1
     return 0
 
 

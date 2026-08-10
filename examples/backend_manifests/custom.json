@@ -1,0 +1,132 @@
+{
+  "schema": "tisl.backend-onboarding-manifest/v1",
+  "manifest_id": "synthetic-custom-reference",
+  "backend_family": "custom",
+  "example_only": true,
+  "program_binding": {
+    "accepted_control_program_kinds": [
+      "none",
+      "qasm",
+      "backend_ref",
+      "installed_script"
+    ],
+    "frontend_program_kinds": [
+      "openqasm3_source",
+      "compiled_pulse_schedule",
+      "installed_program_reference"
+    ],
+    "selected_example_kind": "installed_program_reference",
+    "normalization": "TISL supplies canonical JSON and hashes; only a server-installed, reviewed program identifier may select executable behavior.",
+    "gateway_binding": "Use an execution plugin in-process, a server-owned trusted JSONL ScriptSpec, or a separately deployed remote gateway.",
+    "gateway_contract": "ExecutionAdapter, SubprocessScriptAdapter, or tisl.remote-execution/v1",
+    "program_allowlist_required": true,
+    "request_supplied_executable_allowed": false,
+    "status": "common_extension_seams_verified_specific_custom_runtime_unverified"
+  },
+  "sweep_binding": {
+    "minimum_dimensions": 0,
+    "maximum_dimensions": null,
+    "supports_explicit_axes": true,
+    "source_contract": "RunConfig.axes/ScanAxis",
+    "bindings": [
+      {
+        "tisl_address": "logical:custom.setpoint",
+        "backend_parameter_reference": "synthetic.custom.setpoint",
+        "unit": "arbitrary_unit_declared_by_adapter",
+        "minimum": 0.0,
+        "maximum": 1.0
+      }
+    ],
+    "unknown_address_policy": "reject_before_first_point",
+    "status": "common_scan_contract_verified_specific_parameter_binding_unverified"
+  },
+  "server_owned_connection": {
+    "ownership": "server_or_gateway_operator",
+    "transport": "in-process reviewed plugin, server-owned JSONL subprocess, injected transport, or tisl.remote-execution/v1 JSON/HTTP",
+    "endpoint_source": "server_configuration",
+    "endpoint_example": "http://127.0.0.1:8785",
+    "credential_source": "server_secret_store",
+    "credential_reference_example": "synthetic-custom-credential-reference",
+    "credential_value": null,
+    "request_override_allowed": false
+  },
+  "device_map": {
+    "ownership": "server_or_gateway_operator",
+    "map_version": "synthetic-1",
+    "resources": [
+      {
+        "logical_id": "actuator",
+        "backend_resource_reference": "synthetic.custom.actuator.0",
+        "role": "control_output",
+        "unit_contract": "adapter_declared_unit_and_bounds"
+      },
+      {
+        "logical_id": "readback",
+        "backend_resource_reference": "synthetic.custom.readback.0",
+        "role": "measurement_input",
+        "unit_contract": "adapter_declared_unit_timestamp_and_quality"
+      }
+    ],
+    "request_override_allowed": false,
+    "as_built_mapping_status": "unverified"
+  },
+  "result_mapping": {
+    "normalized_stream_schema": "tisl.control-event/v1",
+    "remote_event_protocol": "tisl.remote-execution/v1 when remote",
+    "mappings": [
+      {
+        "backend_result": "bounded scan scalar or typed count",
+        "normalized_target": "point event payload"
+      },
+      {
+        "backend_result": "large or non-point result",
+        "normalized_target": "content-addressed artifact manifest"
+      },
+      {
+        "backend_result": "command acknowledgement or readback",
+        "normalized_target": "control event"
+      },
+      {
+        "backend_result": "terminal state or typed fault",
+        "normalized_target": "result or typed fault event"
+      }
+    ],
+    "large_result_policy": "Store bounded content-addressed artifacts and emit only their byte count, media type, and SHA-256 manifest.",
+    "specific_result_mapping_status": "unverified"
+  },
+  "execution_control": {
+    "execution_timeout_s": 120.0,
+    "timeout_owner": "server",
+    "cancel": {
+      "required": true,
+      "acknowledgement": "backend-specific stop acknowledged and terminal state reconciled",
+      "descendant_cleanup_required_for_subprocess": true,
+      "specific_runtime_cancel_status": "unverified"
+    },
+    "safe_state": {
+      "required_for_physical_use": true,
+      "software_contract": "HardwareExecutionAdapter.safe_state and emergency_stop",
+      "implementation_status": "unverified",
+      "independent_physical_interlock_required": true
+    }
+  },
+  "claim_ceiling": {
+    "tisl_structure": "integration_tested",
+    "synthetic_reference_lane": "software_simulated",
+    "vendor_runtime": "planned_only",
+    "physical_device": "planned_only",
+    "promotion_rule": "Each concrete custom runtime and device needs its own versioned conformance and acceptance artifacts; custom does not waive any gate."
+  },
+  "verification": {
+    "repository_verified": [
+      "Execution plugins can provide typed configuration and work limits.",
+      "Trusted ScriptSpec subprocesses use server-owned argv, working directory, environment allowlist, bounded JSONL, timeout, cancellation, and process-group cleanup.",
+      "The remote bridge validates bounded JSON, identity, sequence, typed data/fault/terminal events, timeout, and cancel acknowledgement."
+    ],
+    "requires_vendor_runtime_verification": [
+      "Concrete protocol/SDK, program allowlist, method semantics, units, bounds, acknowledgement, timeout, cancellation, reconnect, and idempotency",
+      "Device/resource map, firmware, readback freshness and identity, interlock, safe state, and physical output",
+      "Non-point result schema and artifact persistence when LivePoint is insufficient"
+    ]
+  }
+}

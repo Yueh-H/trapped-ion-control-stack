@@ -477,7 +477,8 @@ def test_unconfirmed_or_wrong_identity_safe_state_makes_run_fail(stop_report: Ha
 
 
 def test_safe_state_exception_is_observable_and_makes_run_fail():
-    adapter = PhysicalAdapter(stop_error=RuntimeError("stop transport unavailable"))
+    private_detail = "stop transport unavailable token=synthetic-redaction-probe"
+    adapter = PhysicalAdapter(stop_error=RuntimeError(private_detail))
     controls: list[tuple[str, dict[str, object]]] = []
     unsafe: list[str] = []
     cfg = config()
@@ -490,7 +491,9 @@ def test_safe_state_exception_is_observable_and_makes_run_fail():
     assert adapter.safe_state_calls == 1
     assert unsafe
     assert controls[-1][0] == "hardware_safe_state"
-    assert "stop transport unavailable" in str(controls[-1][1]["error"])
+    public_error = str(controls[-1][1]["error"])
+    assert public_error == "safe-state request failed (RuntimeError)"
+    assert private_detail not in public_error
 
 
 def test_synthetic_approval_lane_consumes_token_without_requiring_hardware_protocol():

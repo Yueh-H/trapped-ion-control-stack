@@ -38,6 +38,7 @@ from tisl.contracts import (
 )
 from tisl.core import HardwareExecutionAdapter
 from tisl.gui.api_client import ApiClient
+from tisl.public_errors import GENERIC_INTERNAL_ERROR_MESSAGE
 from tisl.service import API_PREFIX, ROUTES, RunCapacityError, RunManager, make_server
 from tisl.service.app import Handler
 from tisl.service.control_store_ops import verify_control_store
@@ -385,6 +386,56 @@ def grant(harness: SocketHarness, plan_sha256: str, *, ttl_s: float = 10.0) -> s
         principal=OPERATOR,
         expires_at=harness.clock() + ttl_s,
     )
+
+
+@pytest.mark.parametrize(
+    ("method_name", "http_method", "path", "payload"),
+    [
+        ("status", "GET", f"{API_PREFIX}/hardware/status", None),
+        (
+            "prepare",
+            "POST",
+            f"{API_PREFIX}/hardware/runs/prepare",
+            PHYSICAL_BODY,
+        ),
+        (
+            "start",
+            "POST",
+            f"{API_PREFIX}/hardware/runs/start",
+            {
+                "plan_sha256": "a" * 64,
+                "approval_id": "unexpected-route-probe",
+                "idempotency_key": "unexpected-route-probe",
+            },
+        ),
+        (
+            "software_inhibit",
+            "POST",
+            f"{API_PREFIX}/hardware/software-inhibit",
+            {"reason": "unexpected route probe"},
+        ),
+    ],
+)
+def test_unexpected_hardware_route_exceptions_are_redacted_http_500(
+    server_factory,
+    monkeypatch,
+    method_name: str,
+    http_method: str,
+    path: str,
+    payload: dict[str, Any] | None,
+) -> None:
+    harness = server_factory()
+    private_detail = "token=synthetic-route-probe host=private.invalid /srv/control.sock"
+
+    def fail(*_args, **_kwargs):
+        raise RuntimeError(private_detail)
+
+    monkeypatch.setattr(harness.control, method_name, fail)
+    code, response = rejected(harness, http_method, path, payload)
+
+    assert code == 500
+    assert response == {"error": GENERIC_INTERNAL_ERROR_MESSAGE}
+    assert private_detail not in json.dumps(response)
 
 
 def weaken_idempotency_schema(path: Path) -> None:
@@ -1934,6 +1985,140 @@ def test_unconfirmed_safe_state_latches_before_next_start(server_factory) -> Non
     )[0] == 409
 
 
+def test_safe_state_exception_is_redacted_from_every_public_and_durable_sink(
+    server_factory, monkeypatch,
+) -> None:
+    harness = server_factory()
+    probe_value = "synthetic-" + "redaction-probe"
+    probe_host = "private" + ".invalid"
+    probe_path = "/" + "private/interlock.sock"
+    diagnostic = (
+        "to" + "ken=" + probe_value
+        + " endpoint=https://" + probe_host
+        + " path=" + probe_path
+    )
+
+    def fail_safe_state(_reason):
+        raise RuntimeError(diagnostic)
+
+    monkeypatch.setattr(harness.adapter, "safe_state", fail_safe_state)
+    plan = prepare(harness)
+    _status, started = request(
+        harness,
+        "POST",
+        f"{API_PREFIX}/hardware/runs/start",
+        start_body(
+            plan,
+            grant(harness, plan["plan_sha256"]),
+            "safe-state-exception-redaction",
+        ),
+    )
+    run = wait_done(harness, started["run_id"])
+    _status, events = request(
+        harness,
+        "GET",
+        f"{API_PREFIX}/runs/{started['run_id']}/events",
+        token=None,
+    )
+    durable = harness.store.load_run_row(started["run_id"])
+    assert durable is not None
+    with closing(sqlite3.connect(harness.store.path)) as connection, connection:
+        terminal_audit = json.loads(connection.execute(
+            "SELECT payload_json FROM audit_log WHERE action = ?",
+            ("hardware.run.settled",),
+        ).fetchone()[0])
+    _status, hardware_status = request(
+        harness, "GET", f"{API_PREFIX}/hardware/status",
+    )
+
+    assert run["terminal_state"] == "failed"
+    assert run["unsafe_reason"] == "safe-state request failed (RuntimeError)"
+    assert run["evidence"]["acceptance"]["reasons"] == [
+        "Hardware safe-state request failed."
+    ]
+    safe_state_events = [
+        event["payload"] for event in events
+        if event["event_type"] == "hardware_safe_state"
+    ]
+    assert safe_state_events == [{
+        "adapter": "physical-test",
+        "device_id": "trap-controller",
+        "error": "safe-state request failed (RuntimeError)",
+        "persistent_inhibit_latched": True,
+        "inhibit_error": None,
+    }]
+    assert terminal_audit["unsafe_reason"] == run["unsafe_reason"]
+    all_sinks = json.dumps({
+        "status": run,
+        "hardware_status": hardware_status,
+        "durable": durable,
+        "events": events,
+        "terminal_audit": terminal_audit,
+    })
+    assert probe_value not in all_sinks
+    assert probe_host not in all_sinks
+    assert probe_path not in all_sinks
+
+
+@pytest.mark.parametrize(
+    ("adapter_method", "public_message"),
+    [
+        ("hardware_safety_documents", "Hardware safety-document lookup failed."),
+        ("hardware_preflight", "Hardware preflight failed."),
+    ],
+)
+def test_adapter_boundary_exceptions_are_redacted_from_prepare_response(
+    server_factory,
+    monkeypatch,
+    adapter_method: str,
+    public_message: str,
+) -> None:
+    harness = server_factory()
+    private_detail = "token=synthetic-adapter-probe host=private.invalid /srv/device.sock"
+
+    def fail(_cfg):
+        raise RuntimeError(private_detail)
+
+    monkeypatch.setattr(harness.adapter, adapter_method, fail)
+    code, response = rejected(
+        harness,
+        "POST",
+        f"{API_PREFIX}/hardware/runs/prepare",
+        PHYSICAL_BODY,
+    )
+
+    assert code == 409
+    assert public_message in response["error"]
+    assert private_detail not in json.dumps(response)
+
+
+def test_adapter_readiness_issues_are_redacted_from_prepare_response(
+    server_factory, monkeypatch,
+) -> None:
+    harness = server_factory()
+    original_preflight = harness.adapter.hardware_preflight
+    private_detail = "token=synthetic-readiness-probe host=private.invalid /srv/interlock.sock"
+
+    def private_readiness(cfg):
+        readiness = original_preflight(cfg)
+        payload = readiness.to_dict()
+        payload.pop("ready")
+        payload["issues"] = (private_detail,)
+        return HardwareReadiness(**payload)
+
+    monkeypatch.setattr(harness.adapter, "hardware_preflight", private_readiness)
+    code, response = rejected(
+        harness,
+        "POST",
+        f"{API_PREFIX}/hardware/runs/prepare",
+        PHYSICAL_BODY,
+    )
+
+    assert code == 409
+    assert "Hardware readiness blocked execution." in response["error"]
+    assert private_detail not in json.dumps(response)
+
+
 def test_safe_state_journal_failure_is_unsafe_and_retains_lease(
     server_factory, monkeypatch,
 ) -> None:
@@ -2148,6 +2333,85 @@ def test_untrusted_emergency_stop_report_remains_persistently_inhibited(
     )[0] == 409
 
 
+def test_unexpected_adapter_and_audit_stop_errors_are_redacted(
+    server_factory, monkeypatch,
+) -> None:
+    harness = server_factory()
+    plan = prepare(harness)
+    harness.adapter.execute_release.clear()
+    _status, started = request(
+        harness,
+        "POST",
+        f"{API_PREFIX}/hardware/runs/start",
+        start_body(
+            plan,
+            grant(harness, plan["plan_sha256"]),
+            "redacted-stop-errors",
+        ),
+    )
+    assert harness.adapter.execute_started.wait(timeout=5)
+    private_detail = "token=synthetic-stop-probe host=private.invalid /srv/stop.sock"
+
+    def fail_stop(_reason):
+        harness.adapter.emergency_stop_calls += 1
+        harness.adapter.execute_release.set()
+        raise RuntimeError(private_detail)
+
+    def fail_audit(**_kwargs):
+        raise RuntimeError(private_detail)
+
+    monkeypatch.setattr(harness.adapter, "emergency_stop", fail_stop)
+    monkeypatch.setattr(harness.store, "append_audit", fail_audit)
+    status, response = request(
+        harness,
+        "POST",
+        f"{API_PREFIX}/hardware/software-inhibit",
+        {"reason": "redaction probe"},
+    )
+
+    assert status == 200
+    assert response["adapter_reports"] == [{
+        "run_id": started["run_id"],
+        "error": "adapter emergency stop failed",
+    }]
+    assert response["audit_error"] == "control-store inhibit audit append failed"
+    assert response["persistence_error"] == "control-store inhibit audit append failed"
+    assert private_detail not in json.dumps(response)
+    wait_done(harness, started["run_id"])
+
+
+def test_inhibit_status_failure_is_fail_closed_and_redacted(
+    server_factory, monkeypatch,
+) -> None:
+    harness = server_factory()
+    private_detail = "token=synthetic-store-probe host=private.invalid /srv/store.sock"
+
+    def fail_status():
+        raise RuntimeError(private_detail)
+
+    monkeypatch.setattr(harness.store, "inhibit_status", fail_status)
+    code, response = rejected(
+        harness,
+        "POST",
+        f"{API_PREFIX}/hardware/runs/prepare",
+        PHYSICAL_BODY,
+    )
+    status_code, status = request(
+        harness,
+        "GET",
+        f"{API_PREFIX}/hardware/status",
+    )
+
+    assert code == 409
+    assert response["error"] == (
+        "cannot verify persistent inhibit; physical PREPARE is disabled"
+    )
+    assert status_code == 200
+    assert status["persistence_error"] == "control-store inhibit status unavailable"
+    assert status["volatile_inhibit"]["reason"] == "cannot verify durable inhibit state"
+    assert private_detail not in json.dumps({"response": response, "status": status})
+
+
 def test_durable_latch_failure_still_stops_and_retains_lease(
     server_factory, monkeypatch,
 ) -> None:
@@ -2182,7 +2446,8 @@ def test_durable_latch_failure_still_stops_and_retains_lease(
         "software stop was dispatched, but the inhibit was not durably persisted"
     )
     assert response["durable_latched"] is False
-    assert "injected durable latch failure" in response["persistence_error"]
+    assert response["persistence_error"] == "control-store inhibit persistence failed"
+    assert "injected durable latch failure" not in json.dumps(response)
     assert response["volatile_inhibit"]["latched"] is True
     assert response["adapter_reports"][0]["run_id"] == started["run_id"]
     assert harness.adapter.emergency_stop_calls == 1
@@ -2348,7 +2613,7 @@ def test_physical_thread_start_failure_terminalizes_and_inhibits(
         raise RuntimeError("injected thread.start failure")
 
     monkeypatch.setattr(threading.Thread, "start", fail_start)
-    with pytest.raises(HardwareControlError, match="thread.start failure"):
+    with pytest.raises(HardwareControlError, match="physical worker startup failed"):
         harness.control.start(
             plan_sha256=plan["plan_sha256"],
             approval_id=grant(harness, plan["plan_sha256"]),

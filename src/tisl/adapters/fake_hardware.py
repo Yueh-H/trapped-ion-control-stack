@@ -108,7 +108,8 @@ class FakeHardwareAdapter:
                     # 兩者的處理方式不同，所以先送出點再判定。
                     marginal = ((cfg.shots, 0),)
                     sink(LivePoint(
-                        run_id=run_id, index=index, x=coords[0], y=0.0,
+                        run_id=run_id, index=index,
+                        x=coords[0] if coords else 0.0, y=0.0,
                         shots=cfg.shots, counts=(cfg.shots, 0),
                         readout_qubits=(cfg.qubits[0],),
                         per_qubit_counts=marginal,
@@ -116,6 +117,8 @@ class FakeHardwareAdapter:
                             marginal, seed=cfg.seed or 0, point_index=index,
                         ),
                         photon_count_threshold=PHOTON_COUNT_THRESHOLD,
+                        coordinates=tuple(float(value) for value in coords),
+                        axis_addresses=tuple(axis.address for axis in cfg.axes),
                     ))
                 raise _FAULTS[self._inject]
             if self._inject == "stale_dataset" and index > 0:
@@ -124,7 +127,8 @@ class FakeHardwareAdapter:
             bright = cfg.shots // 2
             marginal = ((cfg.shots - bright, bright),)
             if not sink(LivePoint(
-                run_id=run_id, index=index, x=coords[0], y=0.5,
+                run_id=run_id, index=index,
+                x=coords[0] if coords else 0.0, y=0.5,
                 shots=cfg.shots, counts=(cfg.shots - bright, bright),
                 readout_qubits=(cfg.qubits[0],),
                 per_qubit_counts=marginal,
@@ -132,6 +136,8 @@ class FakeHardwareAdapter:
                     marginal, seed=cfg.seed or 0, point_index=index,
                 ),
                 photon_count_threshold=PHOTON_COUNT_THRESHOLD,
+                coordinates=tuple(float(value) for value in coords),
+                axis_addresses=tuple(axis.address for axis in cfg.axes),
             )):
                 return
 

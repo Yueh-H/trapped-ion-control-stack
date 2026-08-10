@@ -19,6 +19,7 @@ from tisl.contracts import (
     TerminalState,
 )
 from tisl.core import StreamCapacityError, StreamCapacityLimits
+from tisl.public_errors import GENERIC_INTERNAL_ERROR_MESSAGE
 from tisl.service import RunCapacityError, RunManager, RunRetentionPolicy
 from tisl.service.persistence import (
     ControlStoreConflict,
@@ -538,8 +539,7 @@ def test_event_store_failure_before_output_is_observable_and_fail_closed(tmp_pat
     )
 
     assert handle.result is None
-    assert handle.error is not None
-    assert "injected event-store failure" in handle.error
+    assert handle.error == GENERIC_INTERNAL_ERROR_MESSAGE
     assert manager.broker.view(handle.run_id).points == []
     durable_events = backing.run_events(str(handle.run_id))
     assert len(durable_events) == 1
@@ -549,7 +549,7 @@ def test_event_store_failure_before_output_is_observable_and_fail_closed(tmp_pat
     row = backing.load_run_rows()[0]
     assert row["status"] == "error"
     assert row["snapshot"]["done"] is True
-    assert "injected event-store failure" in row["snapshot"]["error"]
+    assert row["snapshot"]["error"] == GENERIC_INTERNAL_ERROR_MESSAGE
 
 
 def test_event_store_failure_mid_output_publishes_only_the_durable_prefix(tmp_path) -> None:
@@ -581,7 +581,9 @@ def test_event_store_failure_mid_output_publishes_only_the_durable_prefix(tmp_pa
     ]
     assert lifecycle[-1]["phase"] == "finalized"
     assert lifecycle[-1]["outcome"] == "failed"
-    assert "injected event-store failure" in str(lifecycle[-1]["detail"])
+    public_detail = str(lifecycle[-1]["detail"])
+    assert "injected event-store failure" not in public_detail
+    assert "Unexpected adapter or pipeline failure" in public_detail
     assert backing.load_run_rows()[0]["status"] == "failed"
 
 

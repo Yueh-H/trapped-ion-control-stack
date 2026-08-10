@@ -25,6 +25,10 @@ def test_the_descriptor_cannot_claim_more_than_software_simulated():
     descriptor = registry.all_descriptors()["artiq_sim"]
     assert descriptor.capability.max_claim_level is ClaimLevel.SOFTWARE_SIMULATED
     assert descriptor.capability.synthetic is True
+    assert descriptor.capability.accepted_program_kinds == ("none",)
+    assert descriptor.capability.min_dimensions == 1
+    assert descriptor.capability.max_dimensions == 1
+    assert descriptor.capability.supports_explicit_axes is False
 
 
 @pytest.mark.parametrize("readout", READOUT_SOURCES)
@@ -62,6 +66,23 @@ def test_a_multi_axis_run_is_refused_before_anything_is_imported():
     with pytest.raises(Fault) as excinfo:
         ArtiqSimAdapter().execute(cfg, RunId.mint("x", now="20260806-000000"), lambda _p: True)
     assert excinfo.value.kind is FaultKind.UNSUPPORTED_CAPABILITY
+
+
+def test_an_explicit_axis_is_refused_before_kernel_execution() -> None:
+    cfg = RunConfig(
+        profile_id="p",
+        adapter="artiq_sim",
+        axes=(ScanAxis.from_values("raman", "time", (0.0, 1.0, 3.0)),),
+        shots=10,
+    )
+    with pytest.raises(Fault) as excinfo:
+        ArtiqSimAdapter().execute(
+            cfg,
+            RunId.mint("x", now="20260806-000000"),
+            lambda _point: True,
+        )
+    assert excinfo.value.kind is FaultKind.UNSUPPORTED_CAPABILITY
+    assert "linear 1-D" in excinfo.value.user_message
 
 
 def test_the_shipped_device_db_satisfies_the_kernel():

@@ -97,7 +97,21 @@ class ScanRunMixin:
             return
         self.events.append_event(event, payload)
         if event == "point":
-            self.points.append({"x": float(payload["x"]), "y": float(payload["y"])})
+            raw_coordinates = payload.get("coordinates", {})
+            coordinates = (
+                {
+                    str(address): float(value)
+                    for address, value in raw_coordinates.items()
+                }
+                if isinstance(raw_coordinates, dict)
+                else {}
+            )
+            self.points.append({
+                "index": int(payload.get("index", len(self.points))),
+                "x": float(payload["x"]),
+                "y": float(payload["y"]),
+                "coordinates": coordinates,
+            })
             self.progress.setValue(len(self.points))
             self.livepoint.add_point(payload)
         elif event == "terminal":

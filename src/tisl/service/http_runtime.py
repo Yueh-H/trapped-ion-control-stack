@@ -204,16 +204,8 @@ def _reject_json_constant(value: str) -> None:
 
 
 def _config_from_payload(payload: dict[str, Any]) -> RunConfig:
-    axes = tuple(
-        ScanAxis(
-            block=axis["block"],
-            param=axis["param"],
-            start=axis["start"],
-            stop=axis["stop"],
-            points=axis["points"],
-        )
-        for axis in payload.get("axes", [])
-    )
+    axes = tuple(ScanAxis.from_dict(axis) for axis in payload.get("axes", []))
+    default_analysis = "snapshot" if not axes else "rabi"
     return RunConfig(
         profile_id=payload.get("profile_id", "adhoc"),
         adapter=payload.get("adapter", "sim"),
@@ -221,7 +213,7 @@ def _config_from_payload(payload: dict[str, Any]) -> RunConfig:
         shots=payload.get("shots", 100),
         qubits=tuple(payload.get("qubits", [0])),
         seed=payload.get("seed"),
-        analysis=payload.get("analysis", "rabi"),
+        analysis=payload.get("analysis", default_analysis),
         label=payload.get("label", "run"),
         extras=payload.get("extras", {}),
     )

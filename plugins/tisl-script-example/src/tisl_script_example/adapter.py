@@ -23,25 +23,33 @@ CAPABILITY = AdapterCapability(
     adapter=PLUGIN_ID,
     max_claim_level=ClaimLevel.SOFTWARE_SIMULATED,
     synthetic=True,
+    accepted_program_kinds=("none", "installed_script"),
+    min_dimensions=1,
+    max_dimensions=1,
+    supports_explicit_axes=False,
     extra_limits=(
+        "The packaged reference worker supports one linear scan axis only.",
         "Subprocess execution is not an OS sandbox and only trusted installed scripts are allowed.",
     ),
 )
 
 
 def _make() -> SubprocessScriptAdapter:
-    return SubprocessScriptAdapter(ScriptSpec(
-        script_id=PLUGIN_ID,
-        argv=(sys.executable, str(PACKAGE_DIR / "worker.py")),
-        cwd=str(PACKAGE_DIR),
-        env=(("PYTHONIOENCODING", "utf-8"),),
-        limits=ScriptLimits(
-            timeout_s=30.0,
-            terminate_grace_s=0.5,
-            max_events=1_001,
-            max_stdout_bytes=8_388_608,
+    return SubprocessScriptAdapter(
+        ScriptSpec(
+            script_id=PLUGIN_ID,
+            argv=(sys.executable, str(PACKAGE_DIR / "worker.py")),
+            cwd=str(PACKAGE_DIR),
+            env=(("PYTHONIOENCODING", "utf-8"),),
+            limits=ScriptLimits(
+                timeout_s=30.0,
+                terminate_grace_s=0.5,
+                max_events=1_001,
+                max_stdout_bytes=8_388_608,
+            ),
         ),
-    ))
+        capability=CAPABILITY,
+    )
 
 
 DESCRIPTOR = PluginDescriptor(

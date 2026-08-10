@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from ..contracts import (
     API_PREFIX,
@@ -36,7 +36,7 @@ from ..contracts import (
     PARAMETER_WORKSPACE_SCHEMA,
 )
 from ..contracts.plugin import PLUGIN_CATALOG_PATH, PLUGIN_CATALOG_SCHEMA
-from .api_schemas import route_schema_refs, schema_catalog
+from .api_schemas import RouteLike, route_schema_refs, schema_catalog
 from .security import CONTROL_AUDITOR_ROLE
 
 
@@ -396,7 +396,7 @@ def descriptor() -> dict[str, Any]:
         "api_route_count": API_ROUTE_COUNT,
         "limits": {"request_body_bytes": MAX_REQUEST_BODY_BYTES},
         "routes": [route.to_dict() for route in ROUTES],
-        "schema_catalog": schema_catalog(ROUTES),
+        "schema_catalog": schema_catalog(cast(tuple[RouteLike, ...], ROUTES)),
         "schemas": {
             "plugin_catalog": {
                 "schema_version": PLUGIN_CATALOG_SCHEMA,
@@ -491,3 +491,17 @@ def descriptor() -> dict[str, Any]:
             "electrical output, a physical interlock, readback accuracy, or ion behavior.",
         ],
     }
+
+
+__all__ = [
+    "API_PREFIX",
+    "API_ROUTE_COUNT",
+    "MAX_REQUEST_BODY_BYTES",
+    "PARAMETER_WORKSPACE_PATH",
+    "ROUTE_COUNT",
+    "ROUTES",
+    "Route",
+    "allowed_methods",
+    "descriptor",
+    "match",
+]

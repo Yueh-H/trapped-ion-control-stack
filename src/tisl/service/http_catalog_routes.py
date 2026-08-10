@@ -22,13 +22,13 @@ class CatalogRoutes(WorkspaceRoutes):
     server: Any
     path: str
 
-    def _h_api_descriptor(self, _params, _payload) -> None:
+    def _h_api_descriptor(self, _params: dict[str, str], _payload: dict[str, Any]) -> None:
         self._json(200, descriptor())
 
-    def _h_health(self, _params, _payload) -> None:
+    def _h_health(self, _params: dict[str, str], _payload: dict[str, Any]) -> None:
         self._json(200, {"status": "ok", "routes": ROUTE_COUNT, **self.manager.broker.stats()})
 
-    def _h_observability(self, _params, _payload) -> None:
+    def _h_observability(self, _params: dict[str, str], _payload: dict[str, Any]) -> None:
         query = parse_qs(urlparse(self.path).query, keep_blank_values=True)
         try:
             recent_limit = int(query.get("recent_limit", ["256"])[0])
@@ -49,7 +49,7 @@ class CatalogRoutes(WorkspaceRoutes):
         )
 
 
-    def _h_lanes(self, _params, _payload) -> None:
+    def _h_lanes(self, _params: dict[str, str], _payload: dict[str, Any]) -> None:
         self._json(200, [
             {"backend_id": bid, "max_claim_level": d.capability.max_claim_level.value,
              "synthetic": d.capability.synthetic,
@@ -60,14 +60,18 @@ class CatalogRoutes(WorkspaceRoutes):
                  else f"{API_PREFIX}/hardware/runs/prepare"
              ),
              "summary": d.summary,
-             "extra_limits": list(d.capability.extra_limits)}
+             "extra_limits": list(d.capability.extra_limits),
+             "accepted_program_kinds": list(d.capability.accepted_program_kinds),
+             "min_dimensions": d.capability.min_dimensions,
+             "max_dimensions": d.capability.max_dimensions,
+             "supports_explicit_axes": d.capability.supports_explicit_axes}
             for bid, d in sorted(registry.all_descriptors().items())
         ])
 
-    def _h_plugins(self, _params, _payload) -> None:
+    def _h_plugins(self, _params: dict[str, str], _payload: dict[str, Any]) -> None:
         self._json(200, registry.plugin_catalog())
 
-    def _h_profiles(self, _params, _payload) -> None:
+    def _h_profiles(self, _params: dict[str, str], _payload: dict[str, Any]) -> None:
         from ..compiler import profile_store
 
         self._json(200, [
@@ -75,7 +79,7 @@ class CatalogRoutes(WorkspaceRoutes):
             for _, profile in sorted(profile_store.available().items())
         ])
 
-    def _h_profile(self, params, _payload) -> None:
+    def _h_profile(self, params: dict[str, str], _payload: dict[str, Any]) -> None:
         from ..compiler import profile_store
 
         try:
@@ -84,10 +88,10 @@ class CatalogRoutes(WorkspaceRoutes):
             raise _ClientError(str(exc), 404) from exc
         self._json(200, {**profile_store.describe(profile), "profile": profile.to_dict()})
 
-    def _h_devices(self, _params, _payload) -> None:
+    def _h_devices(self, _params: dict[str, str], _payload: dict[str, Any]) -> None:
         self._json(200, {**REFERENCE_NOTICE, **self.devices.describe_all()})
 
-    def _h_device(self, params, _payload) -> None:
+    def _h_device(self, params: dict[str, str], _payload: dict[str, Any]) -> None:
         from ..core import DeviceRegistryError
 
         try:
@@ -96,7 +100,7 @@ class CatalogRoutes(WorkspaceRoutes):
             raise _ClientError(str(exc), 404) from exc
         self._json(200, {**REFERENCE_NOTICE, **resolved})
 
-    def _h_call_device(self, params, payload) -> None:
+    def _h_call_device(self, params: dict[str, str], payload: dict[str, Any]) -> None:
         from ..core import DeviceRegistryError
 
         if not isinstance(payload, dict):

@@ -42,6 +42,20 @@ class DeviceDatabaseError(ValueError):
     """The database is ambiguous, executable, or outside the supported schema."""
 
 
+def _stored_object(value: JsonValue, *, path: str) -> dict[str, JsonValue]:
+    """Narrow an object read back from the already-validated canonical document."""
+    if not isinstance(value, dict):
+        raise DeviceDatabaseError(f"stored {path} is not an object")
+    return value
+
+
+def _stored_list(value: JsonValue, *, path: str) -> list[JsonValue]:
+    """Narrow an array read back from the already-validated canonical document."""
+    if not isinstance(value, list):
+        raise DeviceDatabaseError(f"stored {path} is not an array")
+    return value
+
+
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in pairs:
@@ -242,20 +256,31 @@ class DeviceDatabase:
 
     @property
     def profile(self) -> dict[str, JsonValue]:
-        return dict(self.to_dict()["profile"])  # type: ignore[arg-type]
+        return dict(_stored_object(self.to_dict()["profile"], path="profile"))
 
     @property
     def aliases(self) -> dict[str, str]:
-        return dict(self.to_dict()["aliases"])  # type: ignore[arg-type]
+        payload = _stored_object(self.to_dict()["aliases"], path="aliases")
+        aliases: dict[str, str] = {}
+        for alias, target in payload.items():
+            if not isinstance(target, str):
+                raise DeviceDatabaseError(f"stored alias {alias!r} has a non-string target")
+            aliases[alias] = target
+        return aliases
 
     def to_dict(self) -> dict[str, JsonValue]:
-        return json.loads(self._canonical_json)
+        decoded: object = json.loads(self._canonical_json)
+        safe = json_safe(decoded)
+        if not isinstance(safe, dict):
+            raise DeviceDatabaseError("stored device database root is not an object")
+        return safe
 
     def device_specs(self) -> tuple[DeviceSpec, ...]:
         payload = self.to_dict()
+        devices = _stored_list(payload["devices"], path="devices")
         return tuple(
             _parse_device(device, path=f"devices[{index}]")
-            for index, device in enumerate(payload["devices"])  # type: ignore[arg-type]
+            for index, device in enumerate(devices)
         )
 
     def register_into(self, registry: DeviceRegistry) -> DeviceRegistry:
@@ -272,14 +297,19 @@ class DeviceDatabase:
 
     def describe(self, name: str) -> dict[str, JsonValue]:
         payload = self.to_dict()
-        devices = {
-            device["name"]: device for device in payload["devices"]  # type: ignore[index,union-attr]
-        }
+        devices: dict[str, dict[str, JsonValue]] = {}
+        for index, value in enumerate(_stored_list(payload["devices"], path="devices")):
+            device = _stored_object(value, path=f"devices[{index}]")
+            device_name = device.get("name")
+            if not isinstance(device_name, str):
+                raise DeviceDatabaseError(f"stored devices[{index}].name is not a string")
+            devices[device_name] = device
         canonical, chain = _resolve_alias(name, set(devices), self.aliases)
+        alias_chain: list[JsonValue] = list(chain)
         return {
             "requested_name": name,
             "canonical_name": canonical,
-            "alias_chain": chain,
+            "alias_chain": alias_chain,
             "spec": devices[canonical],
         }
 

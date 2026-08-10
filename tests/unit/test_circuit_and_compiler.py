@@ -86,6 +86,30 @@ measure q[0];
     assert [gate[0] for gate in circuit.gates] == ["rz", MEASURE]
 
 
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        "OPENQASM 999.0;",
+        'OPENQASM 3.0; include "vendor-private.inc";',
+    ],
+)
+def test_qasm_rejects_unsupported_version_and_include(declaration):
+    with pytest.raises(CircuitParseError, match="does not map to any native primitive"):
+        parse_qasm(f"{declaration} qubit[1] q; measure q[0];")
+
+
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        "qubit[100000000] q;",
+        "qubit[1] q; bit[100000000] c;",
+    ],
+)
+def test_qasm_rejects_oversized_registers_before_allocation(declaration):
+    with pytest.raises(CircuitParseError, match="12-bit limit"):
+        parse_qasm(f"{declaration} measure q[0];")
+
+
 @pytest.mark.parametrize("malformed, message", [
     ("qubit[1] q; x q[0] trailing;", "does not map to any native primitive"),
     ("qubit[1] q; x q[0]", "missing terminating"),
@@ -126,6 +150,156 @@ def test_an_angle_cannot_smuggle_code(payload):
 def test_measure_of_a_whole_register_expands_per_qubit():
     circuit = parse_qasm("qubit[3] q;\nbit[3] c;\nmeasure q -> c;\n")
     assert [g[0] for g in circuit.gates] == [MEASURE] * 3
+
+
+@pytest.mark.parametrize(
+    "qasm",
+    [
+        (
+            "qubit[1] q; bit[1] c; h q[0]; measure q[0] -> c[0]; "
+            "h q[0]; measure q[0] -> c[0];"
+        ),
+        "qubit[1] q; measure q[0]; measure q[0];",
+    ],
+)
+def test_mid_circuit_and_repeated_measurement_fail_closed(qasm: str) -> None:
+    with pytest.raises(CircuitParseError, match="after measurement|more than once"):
+        parse_qasm(qasm)
+
+
+@pytest.mark.parametrize(
+    "qasm, quantum_name, classical_name",
+    [
+        (
+            "OPENQASM 2.0; include \"qelib1.inc\"; qreg qa[2]; creg ca[2]; "
+            "h qa[0]; cx qa[0], qa[1]; measure qa[0] -> ca[0];",
+            "qa",
+            "ca",
+        ),
+        (
+            "OPENQASM 3.0; qubit[2] ions; bit[2] readout; "
+            "h ions[0]; cx ions[0], ions[1]; measure ions -> readout;",
+            "ions",
+            "readout",
+        ),
+    ],
+)
+def test_openqasm_2_and_3_preserve_validated_register_bindings(
+    qasm, quantum_name, classical_name
+):
+    circuit = parse_qasm(qasm)
+
+    assert circuit.metadata["qasm_registers"] == {
+        "quantum": {"name": quantum_name, "size": 2},
+        "classical": {"name": classical_name, "size": 2},
+    }
+    bindings = circuit.metadata["qasm_bindings"]
+    assert bindings[0] == {
+        "operation": "h",
+        "quantum": [{"register": quantum_name, "index": 0}],
+        "classical": None,
+    }
+    assert bindings[-1]["operation"] == MEASURE
+    assert bindings[-1]["quantum"][0]["register"] == quantum_name
+    assert bindings[-1]["classical"]["register"] == classical_name
+
+
+@pytest.mark.parametrize(
+    "declarations",
+    [
+        "qubit[1] q; qubit[1] ancilla;",
+        "qreg q[1]; qreg ancilla[1];",
+        "qubit[1] q; qreg ancilla[1];",
+    ],
+)
+def test_the_subset_refuses_more_than_one_quantum_register(declarations):
+    with pytest.raises(CircuitParseError, match="exactly one quantum register"):
+        parse_qasm(declarations)
+
+
+@pytest.mark.parametrize(
+    "declarations",
+    [
+        "qubit[1] q; bit[1] c; bit[1] aux;",
+        "qreg q[1]; creg c[1]; creg aux[1];",
+    ],
+)
+def test_the_subset_refuses_more_than_one_classical_register(declarations):
+    with pytest.raises(CircuitParseError, match="at most one classical register"):
+        parse_qasm(declarations)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "x ghost[0];",
+        "rx(pi/2) ghost[0];",
+        "cx q[0], ghost[1];",
+        "xxphase(pi/4) ghost[0], q[1];",
+        "delay[1us] ghost[0];",
+        "measure ghost[0] -> c[0];",
+        "barrier q[0], ghost[1];",
+    ],
+)
+def test_every_quantum_operand_must_name_the_declared_register(statement):
+    with pytest.raises(CircuitParseError, match="undeclared"):
+        parse_qasm(f"qubit[2] q; bit[2] c; {statement}")
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "x q[2];",
+        "rx(pi/2) q[2];",
+        "cx q[0], q[2];",
+        "xxphase(pi/4) q[2], q[1];",
+        "delay[1us] q[2];",
+        "measure q[2] -> c[0];",
+        "barrier q[2];",
+    ],
+)
+def test_every_quantum_operand_index_must_fit_the_declared_register(statement):
+    with pytest.raises(CircuitParseError, match="outside declared register"):
+        parse_qasm(f"qubit[2] q; bit[2] c; {statement}")
+
+
+@pytest.mark.parametrize(
+    "qasm, message",
+    [
+        (
+            "qubit[2] q; measure q[0] -> ghost[0];",
+            "classical operand ghost\\[0\\].*register declaration",
+        ),
+        (
+            "qubit[2] q; bit[2] c; measure q[0] -> ghost[0];",
+            "classical operand ghost\\[0\\].*undeclared",
+        ),
+        (
+            "qubit[2] q; bit[1] c; measure q[1] -> c[1];",
+            "classical operand c\\[1\\].*outside declared register",
+        ),
+        (
+            "qubit[2] q; bit[2] c; measure q[0] -> c[1];",
+            "non-identity measurement mapping",
+        ),
+        (
+            "qubit[2] q; bit[1] c; measure q -> c;",
+            "whole-register measurement requires equal sizes",
+        ),
+        (
+            "qubit[1] q; bit[1] q;",
+            "cannot share the name",
+        ),
+    ],
+)
+def test_invalid_classical_destinations_are_refused_explicitly(qasm, message):
+    with pytest.raises(CircuitParseError, match=message):
+        parse_qasm(qasm)
+
+
+def test_an_operation_cannot_precede_its_register_declaration():
+    with pytest.raises(CircuitParseError, match="before its register declaration"):
+        parse_qasm("x q[0]; qubit[1] q;")
 
 
 # --- lowering ----------------------------------------------------------------
@@ -387,7 +561,7 @@ def test_sampling_is_deterministic_for_a_given_seed():
 
 
 def test_the_state_vector_refuses_to_grow_without_bound():
-    with pytest.raises(Exception, match="exceeds the cap|must be in 1"):
+    with pytest.raises(Exception, match="exceeds the cap|must be in 1|12-bit limit"):
         simulate(parse_qasm("qubit[20] q;\nx q[0];\n").lower())
 
 

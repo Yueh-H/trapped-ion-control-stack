@@ -57,10 +57,10 @@ def test_d5_auto_discovers_adapter_and_rejects_incomplete_contracts(
     assert extension["core_registration_edit_required"] is False
     assert extension["zero_edit_ci_contract"].endswith(
         "test_adding_a_lane_modifies_zero_existing_files"
-    )
+        )
     assert extension["dispatched_parameter_state"] == {
-        "frequency_hz": 12_600_000_000.0,
-        "amplitude": 0.42,
+        "logical:awg.frequency_hz": 8_600_000_000.0,
+        "logical:awg.amplitude": 0.42,
     }
     assert payload["shared_pipeline"]["terminal_state"] == "completed"
     assert set(payload["failure_injections"]) == {
@@ -86,16 +86,11 @@ def test_d6_emits_typed_readout_and_blocks_invalid_data_without_fidelity(
     assert len(readout["event"]["counts"]) == 4
     assert len(readout["event"]["per_qubit"]) == 2
     assert all(
-        "histogram" in item and "photon_histogram" in item
-        for item in readout["event"]["per_qubit"]
+        "histogram" in item and "photon_histogram" in item for item in readout["event"]["per_qubit"]
     )
+    assert all(total == readout["event"]["shots"] for total in readout["marginal_sums"].values())
     assert all(
-        total == readout["event"]["shots"]
-        for total in readout["marginal_sums"].values()
-    )
-    assert all(
-        total == readout["event"]["shots"]
-        for total in readout["photon_histogram_sums"].values()
+        total == readout["event"]["shots"] for total in readout["photon_histogram_sums"].values()
     )
     assert -1.0 <= readout["computational_basis_parity"] <= 1.0
     assert set(payload["failure_injections"]) == {
@@ -107,11 +102,13 @@ def test_d6_emits_typed_readout_and_blocks_invalid_data_without_fidelity(
     assert all(row["detected"] for row in payload["failure_injections"].values())
     assert all(not row["fidelity_present"] for row in payload["failure_injections"].values())
     assert "not independent hardware validators" in payload["fault_injection_boundary"]
-    assert "no independent hardware freshness validator" in (
-        payload["failure_injections"]["stale_readback"]["verification_scope"]
+    assert (
+        "no independent hardware freshness validator"
+        in (payload["failure_injections"]["stale_readback"]["verification_scope"])
     )
-    assert "no physical qubit-to-PMT mapping validator" in (
-        payload["failure_injections"]["wrong_pmt_map"]["verification_scope"]
+    assert (
+        "no physical qubit-to-PMT mapping validator"
+        in (payload["failure_injections"]["wrong_pmt_map"]["verification_scope"])
     )
     assert payload["fidelity_present"] is False
     assert payload["synthetic"] is True
@@ -125,7 +122,7 @@ def test_d10_recomputes_trace_and_detects_missing_tampered_and_stale_evidence(
     payload = demo_runs["D10"]["payload"]
     assert isinstance(payload, dict)
     normal = payload["normal_trace"]
-    assert normal["link_count"] == len(records.TRACE_LINKS) == 10
+    assert normal["link_count"] == len(records.TRACE_LINKS) == 11
     assert normal["missing_links"] == []
     assert normal["traceable"] is True
     assert normal["evidence_hash_match"] is True
@@ -142,6 +139,8 @@ def test_d10_recomputes_trace_and_detects_missing_tampered_and_stale_evidence(
     assert production_verification.admitted is True
     raw = payload["raw_tamper_injection"]
     tampered_payload = json.loads(Path(raw["tampered_path"]).read_text(encoding="utf-8"))
+    assert tampered_payload["schema"] == records.RAW_POINTS_SCHEMA
+    assert len(records.raw_point_rows(tampered_payload)) == 9
     assert sha256_of(tampered_payload) == raw["tampered_sha256"]
     assert sha256_of(tampered_payload) != raw["expected_sha256"]
     assert raw["detected"] is True
@@ -157,8 +156,9 @@ def test_d10_recomputes_trace_and_detects_missing_tampered_and_stale_evidence(
     assert stale["admitted"] is False
     assert stale["verification"]["source_commit"]["match"] is False
     assert stale["verification"]["evidence"]["match"] is True
-    assert "record source commit does not match deployed source commit" in (
-        stale["verification"]["reasons"]
+    assert (
+        "record source commit does not match deployed source commit"
+        in (stale["verification"]["reasons"])
     )
     assert payload["synthetic"] is True
     assert payload["hardware_claim_eligible"] is False

@@ -14,9 +14,9 @@ existing private wrapper methods for the hardware-control integration.
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Generic, Protocol, TypeVar
 
 from ..contracts import RunConfig, RunId
 from ..core import BrokerCapacityReservation, HardwareAdmission, StreamBroker
@@ -25,21 +25,43 @@ MAX_RUN_ID_MINT_ATTEMPTS = 8
 
 
 class _RetentionPolicy(Protocol):
-    max_run_handles: int
-    max_active_runs: int
+    @property
+    def max_run_handles(self) -> int: ...
+
+    @property
+    def max_active_runs(self) -> int: ...
 
 
 class _WorkLimits(Protocol):
-    max_points_per_run: int
-    max_total_shots_per_run: int
-    max_dense_result_cells_per_run: int
-    max_photon_histogram_bins_per_qubit: int
-    max_photon_histogram_cells_per_run: int
-    max_points_in_flight: int
-    max_total_shots_in_flight: int
-    max_dense_result_cells_in_flight: int
-    max_photon_histogram_cells_in_flight: int
-    max_adapter_ids: int
+    @property
+    def max_points_per_run(self) -> int: ...
+
+    @property
+    def max_total_shots_per_run(self) -> int: ...
+
+    @property
+    def max_dense_result_cells_per_run(self) -> int: ...
+
+    @property
+    def max_photon_histogram_bins_per_qubit(self) -> int: ...
+
+    @property
+    def max_photon_histogram_cells_per_run(self) -> int: ...
+
+    @property
+    def max_points_in_flight(self) -> int: ...
+
+    @property
+    def max_total_shots_in_flight(self) -> int: ...
+
+    @property
+    def max_dense_result_cells_in_flight(self) -> int: ...
+
+    @property
+    def max_photon_histogram_cells_in_flight(self) -> int: ...
+
+    @property
+    def max_adapter_ids(self) -> int: ...
 
 
 class _RunHandle(Protocol):
@@ -48,7 +70,8 @@ class _RunHandle(Protocol):
 
 
 class _PluginDescriptor(Protocol):
-    limits: dict[str, Any]
+    @property
+    def limits(self) -> Mapping[str, Any]: ...
 
 
 class _ControlStore(Protocol):
@@ -69,7 +92,10 @@ class AdmissionReservation:
     state: str = "pending"
 
 
-class RunAdmissionController:
+THandle = TypeVar("THandle", bound=_RunHandle)
+
+
+class RunAdmissionController(Generic[THandle]):
     """Own and atomically mutate all pre-worker admission state.
 
     ``runs`` and ``active_hardware`` are the dictionaries exposed through the
@@ -81,7 +107,7 @@ class RunAdmissionController:
         self,
         *,
         lock: threading.Lock,
-        runs: dict[str, _RunHandle],
+        runs: dict[str, THandle],
         active_hardware: dict[str, HardwareAdmission],
         broker: StreamBroker,
         store: _ControlStore | None,
@@ -89,7 +115,7 @@ class RunAdmissionController:
         work_limits: _WorkLimits,
         work: Callable[[RunConfig], tuple[int, int, int, int]],
         validate_work_limits: Callable[[RunConfig], None],
-        is_active: Callable[[_RunHandle], bool],
+        is_active: Callable[[THandle], bool],
         capacity_rejection: Callable[..., RuntimeError],
         plugin_descriptor_resolver: Callable[[str], _PluginDescriptor | None]
         | None,
@@ -382,7 +408,7 @@ class RunAdmissionController:
     def activate(
         self,
         reservation: AdmissionReservation,
-        handle: _RunHandle,
+        handle: THandle,
         *,
         hardware_admission: HardwareAdmission | None,
     ) -> None:

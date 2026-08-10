@@ -1,7 +1,9 @@
 import pytest
 
+from tisl import registry
+from tisl.analysis import get as get_fitter
 from tisl.contracts import AdmissionError, ApprovalToken, DeviceCapabilities, RunConfig, ScanAxis
-from tisl.core import Fault, FaultKind, run_all
+from tisl.core import Fault, FaultKind, Pipeline, run_all
 
 
 def cfg(**kw) -> RunConfig:
@@ -25,6 +27,33 @@ def test_point_budget_blocks_before_anything_is_submitted():
     assert "exceeds cap" in exc.value.user_message
 
 
+def test_pipeline_emits_the_failed_preflight_report_before_terminalization() -> None:
+    config = cfg(
+        axes=(ScanAxis("a", "b", 0.0, 1.0, 2_000_000),),
+        analysis="snapshot",
+    )
+    reports: list[dict[str, object]] = []
+    result = Pipeline(
+        registry.get("sim"),
+        now=lambda: "20260810-070000",
+        analyzer=get_fitter("snapshot"),
+        analysis_version="test",
+        source_commit="0" * 40,
+        on_preflight=reports.append,
+    ).run(config)
+
+    assert result.terminal_state.value == "failed"
+    assert len(reports) == 1
+    assert reports[0]["passed"] is False
+    point_budget = next(
+        check
+        for check in reports[0]["checks"]
+        if check["check"] == "point_budget"
+    )
+    assert point_budget["passed"] is False
+    assert point_budget["critical"] is True
+
+
 def test_duplicate_axes_are_blocked():
     axes = (ScanAxis("raman", "time", 0, 1, 5), ScanAxis("raman", "time", 0, 2, 5))
     with pytest.raises(Fault, match="duplicate"):
@@ -37,11 +66,23 @@ def test_high_dimensional_scan_warns_but_does_not_block():
     誠實優於方便：結構上支援 ≠ 驗證過。
     """
     axes = tuple(ScanAxis(f"b{i}", "p", 0.0, 1.0, 3) for i in range(3))
-    report = run_all(cfg(axes=axes))
+    report = run_all(cfg(axes=axes, analysis="snapshot"))
     assert report.passed is True
     warn = [r for r in report.results if r.check == "dimensionality_tested"]
     assert warn and warn[0].passed is False and warn[0].critical is False
     assert "not the same as verified" in warn[0].message
+
+
+def test_scalar_analysis_is_blocked_for_multi_axis_scan() -> None:
+    axes = (
+        ScanAxis("raman", "time", 0.0, 1.0, 2),
+        ScanAxis("raman", "phase", -1.0, 1.0, 3),
+    )
+    with pytest.raises(Fault, match="scalar-x contract"):
+        run_all(cfg(axes=axes, analysis="rabi"))
+
+    report = run_all(cfg(axes=axes, analysis="snapshot"))
+    assert report.passed is True
 
 
 def test_missing_seed_is_a_warning_about_reproducibility():

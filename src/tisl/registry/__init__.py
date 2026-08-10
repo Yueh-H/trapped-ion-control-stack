@@ -26,6 +26,7 @@ from ..contracts.plugin import (
     PluginContractError,
     PluginDescriptor,
 )
+from ..core.ports import ExecutionAdapter
 
 
 class RegistryError(RuntimeError):
@@ -317,7 +318,8 @@ def canonicalize_run_config(cfg: RunConfig) -> RunConfig:
     has_schema = bool(descriptor.config_schema.get("parameters")) or bool(
         descriptor.config_schema.get("additional_properties")
     )
-    if not has_schema:
+    supplied_present = PLUGIN_PARAMETERS_KEY in cfg.extras
+    if not has_schema and not supplied_present:
         return cfg
     supplied = cfg.extras.get(PLUGIN_PARAMETERS_KEY, {})
     validated = descriptor.validate_configuration(supplied)
@@ -334,7 +336,36 @@ def get(backend_id: str, **kwargs: Any) -> Any:
         raise RegistryError(
             f"unknown backend {backend_id!r}; available: {sorted(descriptors)}"
         ) from None
-    return descriptor.make(**kwargs)
+    adapter = descriptor.make(**kwargs)
+    plugin = plugin_descriptor(backend_id)
+    if not isinstance(adapter, ExecutionAdapter):
+        raise RegistryError(f"factory for {backend_id!r} did not return an ExecutionAdapter")
+    if adapter.name != backend_id:
+        raise RegistryError(
+            f"factory for {backend_id!r} returned adapter named {adapter.name!r}"
+        )
+    actual = adapter.capability
+    expected = plugin.capability
+    admission_fields = (
+        "adapter",
+        "max_claim_level",
+        "requires_human_approval",
+        "synthetic",
+        "accepted_program_kinds",
+        "min_dimensions",
+        "max_dimensions",
+        "supports_explicit_axes",
+    )
+    drifted = [
+        field
+        for field in admission_fields
+        if getattr(actual, field) != getattr(expected, field)
+    ]
+    if drifted:
+        raise RegistryError(
+            f"factory capability for {backend_id!r} differs from its descriptor in {drifted}"
+        )
+    return adapter
 
 
 def backend_ids() -> list[str]:

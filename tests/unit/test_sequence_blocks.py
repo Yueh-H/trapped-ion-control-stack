@@ -158,7 +158,9 @@ def test_a_block_axis_executes_through_the_reference_runtime():
 
 
 def test_run_level_readout_selection_drives_execution_and_evidence_limits():
-    sequence = default_sequence(QASM)
+    qasm = "qubit[1] q;\nrx(pi) q[0];\nmeasure q[0];\n"
+    default = default_sequence(qasm)
+    sequence = SequenceConfig(blocks=default.blocks, qasm=qasm, qubits=(0,))
     cfg = RunConfig(
         profile_id="sequence-scan",
         adapter="artiq_program",
@@ -167,7 +169,7 @@ def test_run_level_readout_selection_drives_execution_and_evidence_limits():
         seed=7,
         analysis="linear",
         extras={
-            "qasm": QASM,
+            "qasm": qasm,
             "profile": "magic-reference",
             "sequence": sequence.to_dict(),
             "readout_source": READOUT_EDGE_COUNTER,

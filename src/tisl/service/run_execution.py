@@ -29,6 +29,7 @@ from ..contracts import (
 from ..core import ExecutionAdapter, HardwareAdmission, Pipeline, StreamBroker
 from ..core.pipeline import Analyzer
 from ..observability import ObservationContext, ObservabilityHub
+from ..public_errors import GENERIC_INTERNAL_ERROR_MESSAGE, public_exception_message
 from .persistence import ControlStoreConflict
 from .run_admission import AdmissionReservation
 
@@ -376,6 +377,7 @@ def execute_run(
         max_photon_histogram_bins_per_qubit=(
             services.max_photon_histogram_bins_per_qubit
         ),
+        analyzer_supports_nd=(cfg.analysis == "snapshot"),
     )
     if is_hardware and hardware_admission is None:
         raise RuntimeError("hardware run is missing its exact admission")
@@ -485,7 +487,10 @@ def execute_run(
                 handle.result = result
         except BaseException as exc:  # noqa: BLE001
             with handle.state_lock:
-                handle.error = f"{type(exc).__name__}: {exc}"
+                handle.error = public_exception_message(
+                    exc,
+                    fallback=GENERIC_INTERNAL_ERROR_MESSAGE,
+                )
         finally:
             # A terminal result has three distinct visibility gates:
             #
@@ -512,8 +517,8 @@ def execute_run(
                 except Exception as unsafe_exc:  # noqa: BLE001
                     with handle.state_lock:
                         suffix = (
-                            "unsafe callback failed: "
-                            f"{type(unsafe_exc).__name__}: {unsafe_exc}"
+                            "unsafe callback failed "
+                            f"({type(unsafe_exc).__name__})"
                         )
                         handle.error = (
                             f"{handle.error}; {suffix}" if handle.error else suffix
@@ -562,8 +567,8 @@ def execute_run(
                         handle.durable_finalized = False
                         handle.result = None
                         handle.error = (
-                            "durable terminal staging failed: "
-                            f"{type(exc).__name__}: {exc}"
+                            "durable terminal staging failed "
+                            f"({type(exc).__name__})"
                         )
                         snapshot_error = handle.error
                     latch_unsafe_completion(snapshot_error)
@@ -575,7 +580,7 @@ def execute_run(
                     with handle.state_lock:
                         handle.result = None
                         handle.error = (
-                            f"completion callback failed: {type(exc).__name__}: {exc}"
+                            f"completion callback failed ({type(exc).__name__})"
                         )
                         handle.durable_finalized = False
                         if is_hardware:
@@ -619,8 +624,8 @@ def execute_run(
                             handle.durable_finalized = False
                             handle.result = None
                             handle.error = (
-                                "durable terminal lifecycle failed: "
-                                f"{type(exc).__name__}: {exc}"
+                                "durable terminal lifecycle failed "
+                                f"({type(exc).__name__})"
                             )
                             final_error = handle.error
                             failed = True
@@ -688,8 +693,8 @@ def execute_run(
                         except Exception as exc:  # noqa: BLE001
                             with handle.state_lock:
                                 suffix = (
-                                    "durable failure lifecycle failed: "
-                                    f"{type(exc).__name__}: {exc}"
+                                    "durable failure lifecycle failed "
+                                    f"({type(exc).__name__})"
                                 )
                                 handle.error = (
                                     f"{handle.error}; {suffix}"
@@ -960,7 +965,7 @@ def execute_run(
             handle.thread = None
             with handle.state_lock:
                 handle.error = (
-                    f"physical worker startup failed: {type(exc).__name__}: {exc}"
+                    f"physical worker startup failed ({type(exc).__name__})"
                 )
                 handle.unsafe = is_hardware
                 handle.unsafe_reason = handle.error if is_hardware else None
@@ -977,8 +982,8 @@ def execute_run(
                 except Exception as unsafe_exc:  # noqa: BLE001
                     with handle.state_lock:
                         handle.error = (handle.error or startup_error) + (
-                            "; unsafe callback failed: "
-                            f"{type(unsafe_exc).__name__}: {unsafe_exc}"
+                            "; unsafe callback failed "
+                            f"({type(unsafe_exc).__name__})"
                         )
             # Thread creation failed after durable intent admission. Stage
             # the same storage-only marker used by the normal worker before
@@ -1005,8 +1010,8 @@ def execute_run(
                 except Exception as stage_exc:  # noqa: BLE001
                     with handle.state_lock:
                         handle.error = (handle.error or startup_error) + (
-                            "; durable startup staging failed: "
-                            f"{type(stage_exc).__name__}: {stage_exc}"
+                            "; durable startup staging failed "
+                            f"({type(stage_exc).__name__})"
                         )
                 else:
                     with handle.state_lock:
@@ -1017,8 +1022,8 @@ def execute_run(
                 except Exception as complete_exc:  # noqa: BLE001
                     with handle.state_lock:
                         handle.error = (handle.error or startup_error) + (
-                            "; completion callback failed: "
-                            f"{type(complete_exc).__name__}: {complete_exc}"
+                            "; completion callback failed "
+                            f"({type(complete_exc).__name__})"
                         )
             with handle.state_lock:
                 if is_hardware:
@@ -1053,8 +1058,8 @@ def execute_run(
                     except Exception as event_exc:  # noqa: BLE001
                         with handle.state_lock:
                             handle.error = (handle.error or terminal_error) + (
-                                "; durable startup terminal event failed: "
-                                f"{type(event_exc).__name__}: {event_exc}"
+                                "; durable startup terminal event failed "
+                                f"({type(event_exc).__name__})"
                             )
                             terminal_error = handle.error
                 if durable_terminal_recorded:

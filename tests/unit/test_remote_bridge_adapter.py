@@ -27,11 +27,15 @@ from tisl.core import Fault, FaultKind
 RUN_ID = RunId("20260808-120000-bridge-cafe")
 
 
-def _config(*, extras: dict[str, object] | None = None) -> RunConfig:
+def _config(
+    *,
+    extras: dict[str, object] | None = None,
+    axes: tuple[ScanAxis, ...] | None = None,
+) -> RunConfig:
     return RunConfig(
         profile_id="remote-test",
         adapter="remote_bridge",
-        axes=(ScanAxis("raman", "time", 0.0, 1.0, 2),),
+        axes=axes or (ScanAxis("raman", "time", 0.0, 1.0, 2),),
         shots=10,
         qubits=(0,),
         seed=7,
@@ -118,7 +122,15 @@ class _Handler(BaseHTTPRequestHandler):
                 self.send_header("Location", "/redirected")
                 self.end_headers()
                 return
-            self._json({"protocol": BRIDGE_PROTOCOL, "status": "ok"})
+            self._json(
+                {
+                    "protocol": BRIDGE_PROTOCOL,
+                    "status": "ok",
+                    "execution_mode": (
+                        "physical" if state.scenario == "physical_mode" else "synthetic"
+                    ),
+                }
+            )
             return
         if parsed.path == "/v1/runs/remote-1/events":
             state.poll_count += 1
@@ -297,6 +309,20 @@ def test_loopback_e2e_happy_path_is_sequence_checked_and_bounded() -> None:
     ]
 
 
+def test_remote_protocol_requires_coordinates_for_multi_axis_points() -> None:
+    cfg = _config(axes=(
+        ScanAxis("raman", "time", 0.0, 1.0, 2),
+        ScanAxis("raman", "phase", -1.0, 1.0, 2),
+    ))
+    with (
+        _bridge_server("happy") as (endpoint, _state),
+        pytest.raises(Fault) as caught,
+    ):
+        _adapter(endpoint).execute(cfg, RUN_ID, lambda _point: True)
+
+    assert "coordinates is required" in caught.value.detail
+
+
 def test_sink_false_triggers_remote_cancel() -> None:
     with _bridge_server("cancel") as (endpoint, state):
         seen = []
@@ -307,6 +333,70 @@ def test_sink_false_triggers_remote_cancel() -> None:
     assert len(seen) == 1
     assert state.cancelled is True
     assert state.requests[-1] == ("POST", "/v1/runs/remote-1/cancel")
+
+
+def test_cancellation_probe_stops_an_empty_remote_run() -> None:
+    class EmptyTransport:
+        def __init__(self) -> None:
+            self.polls = 0
+            self.cancelled = False
+
+        def health(self):
+            return {
+                "protocol": BRIDGE_PROTOCOL,
+                "status": "ok",
+                "execution_mode": "synthetic",
+            }
+
+        def submit(self, request):
+            return {
+                "protocol": BRIDGE_PROTOCOL,
+                "run_id": request["run_id"],
+                "remote_run_id": "remote-1",
+                "next_sequence": 0,
+            }
+
+        def poll(self, remote_run_id, *, after_sequence):
+            self.polls += 1
+            return {
+                "protocol": BRIDGE_PROTOCOL,
+                "run_id": str(RUN_ID),
+                "remote_run_id": remote_run_id,
+                "events": [],
+            }
+
+        def cancel(self, remote_run_id, request):
+            self.cancelled = True
+            return {
+                "protocol": BRIDGE_PROTOCOL,
+                "run_id": request["run_id"],
+                "remote_run_id": remote_run_id,
+                "cancelled": True,
+            }
+
+    class ProbeSink:
+        def __init__(self) -> None:
+            self.probes = 0
+
+        def __call__(self, _point):
+            return True
+
+        def cancelled(self):
+            self.probes += 1
+            return self.probes >= 3
+
+    transport = EmptyTransport()
+    adapter = RemoteBridgeAdapter(
+        transport=transport,
+        limits=BridgeLimits(
+            execution_timeout_s=1.0,
+            poll_interval_s=0.001,
+        ),
+    )
+    adapter.execute(_config(), RUN_ID, ProbeSink())
+
+    assert transport.polls == 1
+    assert transport.cancelled is True
 
 
 @pytest.mark.parametrize(
@@ -392,6 +482,18 @@ def test_remote_fault_maps_to_existing_fault_without_hardware_claim() -> None:
     assert adapter.capability.max_claim_level is ClaimLevel.INTEGRATION_TESTED
     assert adapter.capability.synthetic is True
     assert not hasattr(adapter, "hardware_preflight")
+
+
+def test_ordinary_remote_bridge_refuses_a_physical_gateway_mode() -> None:
+    with (
+        _bridge_server("physical_mode") as (endpoint, state),
+        pytest.raises(Fault) as excinfo,
+    ):
+        _adapter(endpoint).execute(_config(), RUN_ID, lambda _point: True)
+
+    assert excinfo.value.kind is FaultKind.INVALID_MAPPING
+    assert "health.execution_mode" in excinfo.value.detail
+    assert not any(method == "POST" for method, _path in state.requests)
 
 
 @pytest.mark.parametrize(

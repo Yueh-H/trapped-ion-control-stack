@@ -14,11 +14,16 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import Any
 
 from . import records, registry
 from .analysis import get as get_fitter
-from .contracts import RunConfig, ScanAxis
+from .contracts import RunConfig, RunId, ScanAxis
 from .core import Pipeline
+
+_PACKAGE_MODULE_PATH = Path(__file__).resolve()
+_PACKAGE_REPOSITORY_ROOT = _PACKAGE_MODULE_PATH.parents[2]
+_LOCAL_DETERMINISTIC_REPLAY_ADAPTERS = frozenset({"sim", "artiq_sim", "artiq_program"})
 
 
 def _now() -> str:
@@ -27,17 +32,69 @@ def _now() -> str:
 
 def _source_commit() -> tuple[str, bool]:
     try:
-        sha = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True,
-                             check=True).stdout.strip()
-        dirty = bool(subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True,
-                                    check=True).stdout.strip())
+        repository_root = Path(
+            subprocess.run(
+                ["git", "-C", str(_PACKAGE_REPOSITORY_ROOT), "rev-parse", "--show-toplevel"],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
+        ).resolve()
+        if repository_root != _PACKAGE_REPOSITORY_ROOT.resolve():
+            return "", True
+        module_path = _PACKAGE_MODULE_PATH.relative_to(repository_root)
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                str(repository_root),
+                "ls-files",
+                "--error-unmatch",
+                "--",
+                str(module_path),
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        sha = subprocess.run(
+            ["git", "-C", str(repository_root), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        if not sha:
+            return "", True
+        dirty = bool(
+            subprocess.run(
+                ["git", "-C", str(repository_root), "status", "--porcelain"],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
+        )
         return sha, dirty
-    except Exception:  # noqa: BLE001 —— 不在 git repo 裡也要能跑
-        return "unknown", True
+    except Exception:  # noqa: BLE001 —— executing module 不在 git checkout 就 fail closed
+        return "", True
 
 
-def _build_pipeline(cfg: RunConfig, *, out: str | None = None, **kw):
-    sha, dirty = _source_commit()
+def _build_pipeline(
+    cfg: RunConfig,
+    *,
+    out: str | None = None,
+    source_state: tuple[str, bool] | None = None,
+    **kw: Any,
+) -> Pipeline:
+    from .compiler import profile_store
+
+    sha, dirty = source_state if source_state is not None else _source_commit()
+    try:
+        profile_sha256 = profile_store.sha256(profile_store.load(cfg.profile_id))
+    except profile_store.ProfileStoreError:
+        # Legacy callers may use a descriptive profile label rather than a
+        # versioned DeviceProfile.  Keep the run possible, but leave the hash
+        # empty so evidence is explicitly untraceable and replay rejects it.
+        profile_sha256 = ""
     return Pipeline(
         registry.get(cfg.adapter, **kw),
         now=_now,
@@ -45,7 +102,9 @@ def _build_pipeline(cfg: RunConfig, *, out: str | None = None, **kw):
         analysis_version="1.0.0",
         source_commit=sha,
         dirty=dirty,
+        profile_sha256=profile_sha256,
         raw_writer=records.raw_writer(Path(out)) if out else None,
+        analyzer_supports_nd=(cfg.analysis == "snapshot"),
     )
 
 
@@ -64,11 +123,13 @@ def _cfg(args: argparse.Namespace) -> RunConfig:
 def cmd_devices(_args: argparse.Namespace) -> int:
     for bid, d in sorted(registry.all_descriptors().items()):
         cap = d.capability
-        print(f"{bid:<16} max_claim={cap.max_claim_level.value:<20} synthetic={str(cap.synthetic):<5} {d.summary}")
+        print(
+            f"{bid:<16} max_claim={cap.max_claim_level.value:<20} synthetic={str(cap.synthetic):<5} {d.summary}"
+        )
     return 0
 
 
-def _device_database(args: argparse.Namespace):
+def _device_database(args: argparse.Namespace) -> Any | None:
     from .core import DeviceDatabaseError, load_device_database
 
     try:
@@ -179,15 +240,19 @@ def cmd_profiles(args: argparse.Namespace) -> int:
 
     for device_id, profile in sorted(profiles.items()):
         origin = "builtin" if device_id in profile_store.builtin() else "file"
-        print(f"{device_id:<20} {profile.modality:<22} {profile.addressing:<9} "
-              f"laser_free={profile.laser_free_scope:<6} [{origin}] "
-              f"sha256={profile_store.sha256(profile)[:12]}")
+        print(
+            f"{device_id:<20} {profile.modality:<22} {profile.addressing:<9} "
+            f"laser_free={profile.laser_free_scope:<6} [{origin}] "
+            f"sha256={profile_store.sha256(profile)[:12]}"
+        )
         if args.verbose:
             for note in profile.notes:
                 print(f"    · {note}")
     if not os.environ.get(profile_store.PROFILE_DIR_ENV):
-        print(f"\n（只有內建參考值。設 {profile_store.PROFILE_DIR_ENV} 指向你自己的 "
-              f"profile 目錄；profiles/*.json 是可以複製的範本。）")
+        print(
+            f"\n（只有內建參考值。設 {profile_store.PROFILE_DIR_ENV} 指向你自己的 "
+            f"profile 目錄；profiles/*.json 是可以複製的範本。）"
+        )
     return 0
 
 
@@ -196,8 +261,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     result = _build_pipeline(cfg, out=args.out).run(cfg)
     ev = result.evidence
     print(f"run_id       : {result.run_id}")
-    print(f"terminal     : {result.terminal_state.value}"
-          f"{' (partial)' if result.is_partial else ''}")
+    print(
+        f"terminal     : {result.terminal_state.value}{' (partial)' if result.is_partial else ''}"
+    )
     print(f"points       : {result.completed_points}/{result.total_points}")
     if result.fit:
         print("fit          : " + ", ".join(f"{k}={v:.5g}" for k, v in sorted(result.fit.items())))
@@ -219,15 +285,78 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 def cmd_replay(args: argparse.Namespace) -> int:
     """重跑並比對證據包 hash。**這是可重現性的可執行定義。**"""
-    payload = records.load(Path(args.record))
+    record_path = Path(args.record)
+    try:
+        payload = records.load(record_path)
+    except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
+        _print_json({"admitted": False, "error": f"record cannot be loaded: {exc}"})
+        return 2
+
+    deployed_commit, deployed_dirty = _source_commit()
+    if deployed_dirty:
+        _print_json(
+            {
+                "admitted": False,
+                "error": "replay requires a clean deployed source tree",
+            }
+        )
+        return 2
+    verification = records.verify_record(
+        payload,
+        artifact_root=record_path.resolve().parent,
+        expected_source_commit=deployed_commit,
+    )
+    if not verification.admitted:
+        _print_json({"admitted": False, "verification": verification.to_dict()})
+        return 2
+
     cfg = records.config_from_record(payload)
+    if cfg.adapter not in _LOCAL_DETERMINISTIC_REPLAY_ADAPTERS:
+        _print_json(
+            {
+                "admitted": False,
+                "error": (
+                    f"adapter {cfg.adapter!r} is not replay-safe: replay is limited to "
+                    "the explicit local deterministic adapter allowlist"
+                ),
+            }
+        )
+        return 2
+    descriptor = registry.all_descriptors().get(cfg.adapter)
+    if descriptor is None:
+        _print_json({"admitted": False, "error": f"record names unknown adapter {cfg.adapter!r}"})
+        return 2
+    capability = descriptor.capability
+    if not capability.synthetic or capability.requires_human_approval:
+        _print_json(
+            {
+                "admitted": False,
+                "error": (
+                    f"adapter {cfg.adapter!r} is not replay-safe: replay requires a "
+                    "synthetic lane with no human approval or physical side effects"
+                ),
+            }
+        )
+        return 2
+
+    recorded_run_id = RunId(payload["evidence"]["run_id"])
     expected = payload["evidence_sha256"]
     raw_was_recorded = payload.get("evidence", {}).get("raw_data") is not None
     if raw_was_recorded:
         with tempfile.TemporaryDirectory(prefix="tisl-replay-") as output:
-            result = _build_pipeline(cfg, out=output).run(cfg)
+            result = _build_pipeline(
+                cfg,
+                out=output,
+                source_state=(deployed_commit, deployed_dirty),
+            ).run(
+                cfg,
+                run_id=recorded_run_id,
+            )
     else:
-        result = _build_pipeline(cfg).run(cfg)
+        result = _build_pipeline(
+            cfg,
+            source_state=(deployed_commit, deployed_dirty),
+        ).run(cfg, run_id=recorded_run_id)
     actual = result.evidence.content_sha256()
     ok = actual == expected
     print(f"record   : {args.record}")
@@ -243,6 +372,18 @@ def cmd_trace(args: argparse.Namespace) -> int:
     payload = records.load(Path(args.record))
     links = records.trace(payload)
     missing = records.missing_links(links)
+    declared_missing = payload.get("evidence", {}).get("missing_links")
+    if isinstance(declared_missing, list):
+        missing = list(
+            dict.fromkeys(
+                (
+                    *missing,
+                    *(link for link in declared_missing if isinstance(link, str) and link),
+                )
+            )
+        )
+    else:
+        missing.append("evidence_missing_links")
     for item in links:
         value = item["value"]
         shown = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)[:60]
@@ -251,7 +392,7 @@ def cmd_trace(args: argparse.Namespace) -> int:
     if missing:
         print(f"NOT TRACEABLE — {len(missing)} link(s) missing: {missing}")
         return 1
-    na = [x['link'] for x in links if x['status'] == records.STATUS_NA]
+    na = [x["link"] for x in links if x["status"] == records.STATUS_NA]
     print("fully traceable" + (f"  (n/a for this run: {na})" if na else ""))
     return 0
 
@@ -264,8 +405,10 @@ def cmd_faultlab(args: argparse.Namespace) -> int:
     print("-" * 110)
     for name in names:
         fault = fault_for(name)
-        print(f"{name:<24}{fault.kind.value:<24}{str(fault.retryable):<7}"
-              f"{fault.kind.terminal_hint:<12}{fault.user_message}")
+        print(
+            f"{name:<24}{fault.kind.value:<24}{str(fault.retryable):<7}"
+            f"{fault.kind.terminal_hint:<12}{fault.user_message}"
+        )
     return 0
 
 
@@ -307,12 +450,16 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="tisl", description=__doc__)
     sub = p.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("devices", help="list execution lanes and their claim-level ceilings").set_defaults(fn=cmd_devices)
+    sub.add_parser(
+        "devices", help="list execution lanes and their claim-level ceilings"
+    ).set_defaults(fn=cmd_devices)
 
     from importlib.resources import files
 
     default_device_db = files("tisl.device_db").joinpath("magic-reference.json")
-    device_db = sub.add_parser("device-db", help="validate and inspect a declarative device database")
+    device_db = sub.add_parser(
+        "device-db", help="validate and inspect a declarative device database"
+    )
     device_db_sub = device_db.add_subparsers(dest="device_db_command", required=True)
     device_db_validate = device_db_sub.add_parser("validate", help="validate schema and aliases")
     device_db_validate.add_argument("--path", type=Path, default=default_device_db)
@@ -328,9 +475,7 @@ def build_parser() -> argparse.ArgumentParser:
     control_store = sub.add_parser(
         "control-store", help="verify or back up the durable controller store"
     )
-    control_store_sub = control_store.add_subparsers(
-        dest="control_store_command", required=True
-    )
+    control_store_sub = control_store.add_subparsers(dest="control_store_command", required=True)
     control_store_verify = control_store_sub.add_parser(
         "verify", help="verify a database or backup without changing it"
     )
@@ -349,7 +494,7 @@ def build_parser() -> argparse.ArgumentParser:
     pf.set_defaults(fn=cmd_profiles)
 
     run = sub.add_parser("run", help="run a scan on a lane")
-    run.add_argument("--profile", default="rabi_time_scan")
+    run.add_argument("--profile", default="raman-reference")
     run.add_argument("--backend", default="sim")
     run.add_argument("--start", type=float, default=0.0)
     run.add_argument("--stop", type=float, default=12.0)
@@ -365,7 +510,7 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("record")
     rp.set_defaults(fn=cmd_replay)
 
-    tr = sub.add_parser("trace", help="walk the ten provenance links of a recorded run")
+    tr = sub.add_parser("trace", help="walk the provenance links of a recorded run")
     tr.add_argument("record")
     tr.set_defaults(fn=cmd_trace)
 
@@ -383,14 +528,18 @@ def build_parser() -> argparse.ArgumentParser:
     sv.set_defaults(fn=cmd_serve)
 
     gui = sub.add_parser("gui", help="launch the PyQt6 desktop control studio")
-    gui.add_argument("--api-url", default=None,
-                     help="existing backend base URL (default: http://HOST:PORT)")
-    gui.add_argument("--start-server", action="store_true",
-                     help="also start an in-process local API server")
-    gui.add_argument("--host", default="127.0.0.1",
-                     help="host used by --start-server and the default API URL")
-    gui.add_argument("--port", type=int, default=8420,
-                     help="port used by --start-server and the default API URL")
+    gui.add_argument(
+        "--api-url", default=None, help="existing backend base URL (default: http://HOST:PORT)"
+    )
+    gui.add_argument(
+        "--start-server", action="store_true", help="also start an in-process local API server"
+    )
+    gui.add_argument(
+        "--host", default="127.0.0.1", help="host used by --start-server and the default API URL"
+    )
+    gui.add_argument(
+        "--port", type=int, default=8420, help="port used by --start-server and the default API URL"
+    )
     gui.set_defaults(fn=cmd_gui)
 
     return p

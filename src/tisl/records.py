@@ -12,21 +12,23 @@ from __future__ import annotations
 
 import copy
 import json
-from dataclasses import asdict, dataclass
+import math
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from .atomic_io import atomic_write_json
 from .contracts import Artifact, LivePoint, RunConfig, RunId, RunResult, ScanAxis, sha256_of
 from .core.ports import ArtifactWriter
 
 RECORD_SCHEMA = "tisl.run-record/v1"
+RAW_POINTS_SCHEMA = "tisl.raw-points/v2"
 
 
 def record_dict(cfg: RunConfig, result: RunResult) -> dict[str, Any]:
     return {
         "schema": RECORD_SCHEMA,
-        "config": asdict(cfg),
+        "config": cfg.to_dict(),
         "result": {
             "terminal_state": result.terminal_state.value,
             "completed_points": result.completed_points,
@@ -61,39 +63,111 @@ def raw_writer(out_dir: Path) -> ArtifactWriter:
 
     def write(run_id: RunId, points: list[LivePoint]) -> Artifact:
         name = f"{run_id}.points.json"
-        payload = [
-            {"index": p.index, "x": p.x, "y": p.y, "shots": p.shots, "counts": list(p.counts)}
-            for p in points
-        ]
+        rows: list[dict[str, Any]] = []
+        for point in points:
+            to_event = getattr(point, "to_event", None)
+            if callable(to_event):
+                rows.append(to_event())
+            else:  # read-only compatibility for pre-typed test/embedding points
+                rows.append(
+                    {
+                        "index": point.index,
+                        "x": point.x,
+                        "y": point.y,
+                        "coordinates": {},
+                        "acquired_at_s": None,
+                        "backend_sequence": None,
+                        "shots": point.shots,
+                        "counts": list(point.counts),
+                    }
+                )
+        payload = {
+            "schema": RAW_POINTS_SCHEMA,
+            "run_id": str(run_id),
+            "points": rows,
+        }
         atomic_write_json(out_dir / name, payload, indent=2, sort_keys=True)
         return Artifact(path=name, sha256=sha256_of(payload), kind="raw_points")
 
     return write
 
 
+def raw_point_rows(payload: Any) -> list[dict[str, Any]]:
+    """Return point rows from a v2 envelope or a legacy bare-list artifact.
+
+    New artifacts are always written as :data:`RAW_POINTS_SCHEMA`.  Accepting
+    the old list shape here is read-only compatibility for records created
+    before the envelope was introduced; it is not a second write format.
+    """
+
+    rows: Any
+    if isinstance(payload, list):
+        rows = payload
+    elif isinstance(payload, dict) and payload.get("schema") == RAW_POINTS_SCHEMA:
+        rows = payload.get("points")
+    else:
+        raise ValueError(f"raw points must be a {RAW_POINTS_SCHEMA} envelope or a legacy list")
+    if not isinstance(rows, list):
+        raise ValueError("raw points field must be a list")
+    typed_rows: list[dict[str, Any]] = []
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            raise ValueError(f"raw point at index {index} must be an object")
+        typed_rows.append(row)
+    return typed_rows
+
+
 def load(path: Path) -> dict[str, Any]:
     payload = json.loads(path.read_text(encoding="utf-8"))
-    if payload.get("schema") != RECORD_SCHEMA:
+    if not isinstance(payload, dict) or payload.get("schema") != RECORD_SCHEMA:
         raise ValueError(f"{path}: not a {RECORD_SCHEMA} record")
     return payload
 
 
 def config_from_record(payload: dict[str, Any]) -> RunConfig:
-    raw = payload["config"]
-    return RunConfig(
-        profile_id=raw["profile_id"],
-        adapter=raw["adapter"],
-        axes=tuple(ScanAxis(**a) for a in raw["axes"]),
-        shots=raw["shots"],
-        qubits=tuple(raw["qubits"]),
-        seed=raw["seed"],
-        analysis=raw["analysis"],
-        label=raw["label"],
-        extras=dict(raw.get("extras", {})),
-    )
+    if not isinstance(payload, dict):
+        raise ValueError("record must be an object")
+    raw = payload.get("config")
+    if not isinstance(raw, dict):
+        raise ValueError("record config must be an object")
+    expected_fields = {
+        "profile_id",
+        "adapter",
+        "axes",
+        "shots",
+        "qubits",
+        "seed",
+        "analysis",
+        "label",
+        "extras",
+    }
+    if set(raw) != expected_fields:
+        missing = sorted(expected_fields - set(raw))
+        unknown = sorted(set(raw) - expected_fields)
+        raise ValueError(f"record config fields differ: missing={missing}, unknown={unknown}")
+    if not isinstance(raw["axes"], (list, tuple)):
+        raise ValueError("record config axes must be an array")
+    if not isinstance(raw["qubits"], (list, tuple)):
+        raise ValueError("record config qubits must be an array")
+    if not isinstance(raw["extras"], dict):
+        raise ValueError("record config extras must be an object")
+    try:
+        return RunConfig(
+            profile_id=raw["profile_id"],
+            adapter=raw["adapter"],
+            axes=tuple(ScanAxis.from_dict(a) for a in raw["axes"]),
+            shots=raw["shots"],
+            qubits=tuple(raw["qubits"]),
+            seed=raw["seed"],
+            analysis=raw["analysis"],
+            label=raw["label"],
+            extras=raw["extras"],
+        )
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise ValueError(f"record config cannot be reconstructed: {exc}") from exc
 
 
-#: 溯源鏈的十個環節。
+#: 溯源鏈的十一個環節。
 #:
 #: 第三欄是「什麼時候這個環節是必要的」：
 #:
@@ -108,6 +182,7 @@ TRACE_LINKS: tuple[tuple[str, str, str], ...] = (
     ("source_commit", "用哪版程式碼", "always"),
     ("effective_config_sha256", "用什麼設定", "always"),
     ("profile_id", "哪個 profile", "always"),
+    ("profile_sha256", "profile 內容是什麼", "always"),
     ("calibration", "當時的校正基準", "if_declared"),
     ("raw_data", "原始資料在哪", "if_data"),
     ("analysis_version", "用哪版分析", "always"),
@@ -180,6 +255,7 @@ def trace(payload: dict[str, Any]) -> list[dict[str, Any]]:
         "source_commit": prov.get("source_commit"),
         "effective_config_sha256": prov.get("effective_config_sha256"),
         "profile_id": prov.get("profile_id"),
+        "profile_sha256": prov.get("profile_sha256"),
         "calibration": prov.get("calibration") or None,
         "raw_data": ev.get("raw_data"),
         "analysis_version": prov.get("analysis_version"),
@@ -195,7 +271,15 @@ def trace(payload: dict[str, Any]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for key, question, requirement in TRACE_LINKS:
         value = lookup.get(key)
-        if value:
+        if key == "source_commit":
+            present = (
+                isinstance(value, str)
+                and bool(value.strip())
+                and value.strip().lower() != "unknown"
+            )
+        else:
+            present = bool(value)
+        if present:
             status = STATUS_OK
         elif not applicable[requirement]:
             status = STATUS_NA
@@ -262,9 +346,20 @@ def verify_record(
     """
 
     reasons: list[str] = []
+    if not isinstance(payload, dict) or payload.get("schema") != RECORD_SCHEMA:
+        reasons.append(f"record schema must be {RECORD_SCHEMA}")
+    if not isinstance(payload, dict):
+        payload = {}
+
+    config: RunConfig | None = None
+    try:
+        config = config_from_record(payload)
+    except (TypeError, ValueError) as exc:
+        reasons.append(f"record config is invalid: {exc}")
+
     try:
         missing = tuple(missing_links(trace(payload)))
-    except (KeyError, TypeError, ValueError) as exc:
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
         missing = ("record_structure",)
         reasons.append(f"record structure invalid: {exc}")
     else:
@@ -276,6 +371,19 @@ def verify_record(
     evidence = payload.get("evidence")
     actual_evidence: str | None = None
     if isinstance(evidence, dict):
+        if evidence.get("traceable") is not True:
+            reasons.append("evidence traceable flag must be true")
+        declared_missing = evidence.get("missing_links")
+        if not isinstance(declared_missing, list):
+            reasons.append("evidence missing_links must be an array")
+        elif declared_missing:
+            reasons.append("evidence declares non-empty missing_links")
+            declared_links = tuple(
+                link for link in declared_missing if isinstance(link, str) and link
+            )
+            if len(declared_links) != len(declared_missing):
+                reasons.append("evidence missing_links entries must be non-empty strings")
+            missing = tuple(dict.fromkeys((*missing, *declared_links)))
         try:
             actual_evidence = evidence_content_sha256(evidence)
         except (TypeError, ValueError) as exc:
@@ -289,6 +397,96 @@ def verify_record(
     )
     if not evidence_match:
         reasons.append("evidence content hash mismatch")
+
+    provenance = evidence.get("provenance") if isinstance(evidence, dict) else None
+    if not isinstance(provenance, dict):
+        provenance = None
+    if config is not None and provenance is not None:
+        recorded_config_hash = provenance.get("effective_config_sha256")
+        if recorded_config_hash != config.sha256():
+            reasons.append("record config hash does not match evidence effective_config_sha256")
+        if provenance.get("profile_id") != config.profile_id:
+            reasons.append("record config profile_id does not match evidence provenance")
+        lane = evidence.get("lane") if isinstance(evidence, dict) else None
+        if not isinstance(lane, dict) or lane.get("adapter") != config.adapter:
+            reasons.append("record config adapter does not match evidence lane")
+
+    result = payload.get("result")
+    if not isinstance(result, dict):
+        reasons.append("record result must be an object")
+    elif isinstance(evidence, dict):
+        terminal_state = result.get("terminal_state")
+        completed_points = result.get("completed_points")
+        total_points = result.get("total_points")
+        is_partial = result.get("is_partial")
+        fit = result.get("fit")
+        fit_valid = type(fit) is dict and all(
+            type(key) is str
+            and bool(key)
+            and type(value) in {int, float}
+            and math.isfinite(float(value))
+            for key, value in fit.items()
+        )
+        if not fit_valid:
+            reasons.append("record result fit must be a finite numeric plain object")
+        if terminal_state not in {"completed", "interrupted", "failed"}:
+            reasons.append("record result terminal_state is invalid")
+        elif terminal_state != evidence.get("terminal_state"):
+            reasons.append("record result terminal_state does not match evidence")
+        counts_valid = (
+            type(completed_points) is int
+            and type(total_points) is int
+            and 0 <= completed_points <= total_points
+        )
+        if not counts_valid:
+            reasons.append("record result completed_points/total_points are invalid")
+        else:
+            completed_count = cast(int, completed_points)
+            total_count = cast(int, total_points)
+            if config is not None and total_count != config.total_points:
+                reasons.append("record result total_points does not match config")
+            if terminal_state == "completed" and completed_count != total_count:
+                reasons.append("completed record must contain all requested points")
+            if type(is_partial) is not bool or is_partial != (completed_count < total_count):
+                reasons.append("record result is_partial is inconsistent")
+            metrics = evidence.get("metrics")
+            if not isinstance(metrics, dict):
+                reasons.append("evidence metrics must be an object")
+            else:
+                metrics_valid = all(
+                    type(key) is str
+                    and bool(key)
+                    and type(value) in {int, float}
+                    and math.isfinite(float(value))
+                    for key, value in metrics.items()
+                )
+                if not metrics_valid:
+                    reasons.append("evidence metrics must be a finite numeric plain object")
+                for key, expected in (
+                    ("completed_points", completed_count),
+                    ("total_points", total_count),
+                ):
+                    value = metrics.get(key)
+                    if (
+                        isinstance(value, bool)
+                        or not isinstance(value, (int, float))
+                        or not math.isfinite(float(value))
+                        or float(value) != float(expected)
+                    ):
+                        reasons.append(f"evidence metric {key} does not match record result")
+                if fit_valid and metrics_valid:
+                    assert isinstance(fit, dict)
+                    evidence_fit = {
+                        key: value
+                        for key, value in metrics.items()
+                        if key not in {"completed_points", "total_points"}
+                    }
+                    fit_matches = set(fit) == set(evidence_fit) and all(
+                        type(fit[key]) is type(evidence_fit[key]) and fit[key] == evidence_fit[key]
+                        for key in fit
+                    )
+                    if not fit_matches:
+                        reasons.append("record result fit does not exactly match evidence metrics")
 
     raw_status = STATUS_NA
     raw_path_text: str | None = None
@@ -325,15 +523,45 @@ def verify_record(
                         raw_status = STATUS_OK if raw_actual == raw_expected else "MISMATCH"
                         if raw_status != STATUS_OK:
                             reasons.append("raw artifact content hash mismatch")
+                        try:
+                            raw_rows = raw_point_rows(raw_payload)
+                        except ValueError as exc:
+                            reasons.append(f"raw artifact structure is invalid: {exc}")
+                        else:
+                            if (
+                                isinstance(result, dict)
+                                and type(result.get("completed_points")) is int
+                                and len(raw_rows) != result["completed_points"]
+                            ):
+                                reasons.append(
+                                    "raw artifact point count does not match record result"
+                                )
+                            if (
+                                isinstance(raw_payload, dict)
+                                and raw_payload.get("schema") == RAW_POINTS_SCHEMA
+                                and isinstance(evidence, dict)
+                                and raw_payload.get("run_id") != evidence.get("run_id")
+                            ):
+                                reasons.append("raw artifact run_id does not match record evidence")
 
-    provenance = evidence.get("provenance") if isinstance(evidence, dict) else None
     actual_commit = provenance.get("source_commit") if isinstance(provenance, dict) else None
-    if not isinstance(actual_commit, str) or not actual_commit:
+    if (
+        not isinstance(actual_commit, str)
+        or not actual_commit.strip()
+        or actual_commit.strip().lower() == "unknown"
+    ):
         actual_commit = None
     commit_match: bool | None = None
     if expected_source_commit is not None:
-        commit_match = actual_commit == expected_source_commit
-        if not commit_match:
+        trusted_commit = (
+            expected_source_commit.strip() if isinstance(expected_source_commit, str) else ""
+        )
+        if not trusted_commit or trusted_commit.lower() == "unknown":
+            commit_match = False
+            reasons.append("deployed source commit is unavailable")
+        else:
+            commit_match = actual_commit == trusted_commit
+        if trusted_commit and trusted_commit.lower() != "unknown" and not commit_match:
             reasons.append("record source commit does not match deployed source commit")
 
     return RecordVerification(

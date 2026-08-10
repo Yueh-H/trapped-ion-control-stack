@@ -20,11 +20,13 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 from .. import __version__
 from ..observability import ObservabilityHub
+from ..public_errors import GENERIC_INTERNAL_ERROR_MESSAGE, public_exception_message
 from .api import (
     API_PREFIX,
     MAX_REQUEST_BODY_BYTES,
@@ -51,7 +53,7 @@ from .http_runtime import (
 from .http_streaming_routes import SSE_MAX_SECONDS as SSE_MAX_SECONDS
 from .http_streaming_routes import StreamingRoutes
 from .runs import RunManager
-from .security import AuthorizationError
+from .security import AuthorizationError, Principal
 
 if TYPE_CHECKING:
     from ..core import DeviceRegistry, ParameterWorkspaceStore
@@ -244,7 +246,7 @@ class Handler(
         self.send_header("Content-Length", "0")
         self.end_headers()
 
-    def _observe_request(self, method: str, dispatch) -> None:
+    def _observe_request(self, method: str, dispatch: Callable[[], None]) -> None:
         observed_method = method if method in OBSERVED_HTTP_METHODS else "OTHER"
         path = urlparse(str(getattr(self, "path", "/"))).path
         if len(path) > 1:
@@ -390,9 +392,14 @@ class Handler(
         except (BrokenPipeError, ConnectionResetError):
             return
         except Exception as exc:  # noqa: BLE001 —— 未預期例外也必須是 JSON，不是 HTML traceback
-            self._json(500, {"error": f"{type(exc).__name__}: {exc}"})
+            self._json(500, {
+                "error": public_exception_message(
+                    exc,
+                    fallback=GENERIC_INTERNAL_ERROR_MESSAGE,
+                ),
+            })
 
-    def _authenticate_role(self, required_role: str):
+    def _authenticate_role(self, required_role: str) -> Principal:
         if self.hardware_control is None:
             raise _ClientError(
                 "authenticated control services are disabled on this server", 503,

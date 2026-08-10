@@ -101,12 +101,18 @@ class Fault(Exception):
         return self.kind.retryable
 
     def to_dict(self) -> dict[str, object]:
+        """Return the bounded public projection used by event transports.
+
+        ``detail`` is diagnostic-only and may contain exception representations,
+        paths, endpoint material, or other deployment data.  It must never cross
+        the JSONL/dataset boundary.
+        """
+
         return {
             "kind": self.kind.value,
             "retryable": self.retryable,
             "user_message": self.user_message,
             "suggested_action": self.suggested_action,
-            "detail": self.detail,
             "terminal": self.kind.terminal_hint,
         }
 

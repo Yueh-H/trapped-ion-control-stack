@@ -319,6 +319,12 @@ class PluginDescriptor:
                 "synthetic": self.capability.synthetic,
                 "requires_human_approval": self.capability.requires_human_approval,
                 "extra_limits": list(self.capability.extra_limits),
+                "accepted_program_kinds": list(
+                    self.capability.accepted_program_kinds
+                ),
+                "min_dimensions": self.capability.min_dimensions,
+                "max_dimensions": self.capability.max_dimensions,
+                "supports_explicit_axes": self.capability.supports_explicit_axes,
             },
             "limits": json_safe(self.limits),
         }

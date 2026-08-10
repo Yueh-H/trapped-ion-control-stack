@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from typing import Any
 
@@ -150,11 +150,16 @@ class DeviceRegistry:
                     raise DeviceRegistryError(
                         f"factory {spec.driver_id!r} failed for device {canonical!r}: {exc}"
                     ) from exc
+                canonical_name = canonical
+
+                def quarantine_check() -> None:
+                    self._ensure_not_quarantined(canonical_name)
+
                 self._instances[canonical] = BoundDevice(
                     spec,
                     driver,
                     self._locks[canonical],
-                    lambda canonical=canonical: self._ensure_not_quarantined(canonical),
+                    quarantine_check,
                 )
             return self._instances[canonical]
 
@@ -197,7 +202,9 @@ class DeviceRegistry:
             return self._quarantined_groups.get(self._resource_groups[canonical])
 
     @contextmanager
-    def acquire_resources(self, names: tuple[str, ...] | list[str]):
+    def acquire_resources(
+        self, names: tuple[str, ...] | list[str],
+    ) -> Iterator[tuple[str, ...]]:
         """Acquire unique resource-group locks in global key order to prevent deadlocks."""
         canonical = tuple(sorted({self.canonical_name(name) for name in names}))
         groups = tuple(sorted({self._resource_groups[name] for name in canonical}))
@@ -230,10 +237,11 @@ class DeviceRegistry:
 
     def describe_all(self) -> dict[str, JsonValue]:
         self.validate()
+        drivers: list[JsonValue] = list(sorted(self._factories))
         return {
             "devices": [self._specs[name].to_dict() for name in sorted(self._specs)],
             "aliases": dict(sorted(self._aliases.items())),
-            "drivers": sorted(self._factories),
+            "drivers": drivers,
             "quarantined_resource_groups": dict(sorted(self._quarantined_groups.items())),
         }
 

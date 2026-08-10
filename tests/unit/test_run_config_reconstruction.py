@@ -69,6 +69,21 @@ def test_http_and_durable_paths_agree_on_every_shared_default():
     assert _config_from_payload(dict(payload)) == _config_from_dict(dict(payload))
 
 
+def test_zero_axis_default_is_a_one_shot_snapshot_in_both_permissive_paths():
+    payload = {
+        "profile_id": "one-shot-default",
+        "adapter": "sim",
+        "axes": [],
+    }
+
+    via_http = _config_from_payload(dict(payload))
+    via_durable = _config_from_dict(dict(payload))
+
+    assert via_http == via_durable
+    assert via_http.analysis == "snapshot"
+    assert via_http.total_points == 1
+
+
 def test_the_integrity_path_stays_strict_about_missing_fields():
     """嚴格路徑對缺欄位必須 fail-closed，不得跟著寬鬆路徑補預設值。"""
 
@@ -81,3 +96,51 @@ def test_the_integrity_path_stays_strict_about_missing_fields():
     }
     with pytest.raises(ControlStoreError):
         _validate_run_config(payload, canonical=_canonical_json(payload))
+
+
+@pytest.mark.parametrize(
+    "axes",
+    [
+        [],
+        [
+            {
+                "block": "raman",
+                "param": "amplitude",
+                "explicit_values": [0.1, 0.4, 0.9],
+            }
+        ],
+        [
+            {
+                "block": "raman",
+                "param": "amplitude",
+                "start": 0.1,
+                "stop": 0.9,
+                "points": 3,
+                "explicit_values": [0.1, 0.4, 0.9],
+            }
+        ],
+    ],
+)
+def test_zero_axis_and_explicit_axis_reconstruct_without_hash_drift(axes):
+    payload = {
+        "profile_id": "reconstruction",
+        "adapter": "sim",
+        "axes": axes,
+        "shots": 64,
+        "qubits": [0],
+        "seed": 20260810,
+        "analysis": "snapshot" if len(axes) != 1 else "linear",
+        "label": "public-axis-shape",
+        "extras": {},
+    }
+    via_http = _config_from_payload(payload)
+    canonical = json.loads(json.dumps(via_http.to_dict()))
+    via_durable = _config_from_dict(canonical)
+    via_verify = _validate_run_config(
+        canonical,
+        canonical=_canonical_json(canonical),
+    )
+
+    assert via_http == via_durable == via_verify
+    assert via_http.sha256() == via_durable.sha256() == via_verify.sha256()
+    assert via_http.total_points == (1 if not axes else 3)

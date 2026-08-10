@@ -75,11 +75,17 @@ class Provenance:
     scheduler_rid: int | None = None
 
     def missing_links(self) -> tuple[str, ...]:
-        """回報缺失的環節。**空字串也算缺失**——留白不是「沒有」，是「不知道」。"""
+        """回報缺失的環節。
+
+        空字串是未知；dirty checkout 若沒有另存 source-tree/build digest，
+        只有 base commit 也不能精確識別實際執行的程式碼。
+        """
         missing: list[str] = []
         for name in ("source_commit", "effective_config_sha256", "profile_id", "profile_sha256", "analysis_version"):
             if not getattr(self, name):
                 missing.append(name)
+        if self.dirty:
+            missing.append("source_tree_sha256")
         return tuple(missing)
 
 

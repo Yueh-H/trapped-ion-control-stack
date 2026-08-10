@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import enum
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -76,12 +77,43 @@ class LivePoint:
     per_qubit_counts: tuple[tuple[int, int], ...] = ()
     per_qubit_photon_histograms: tuple[tuple[int, ...], ...] = ()
     photon_count_threshold: int | None = None
+    coordinates: tuple[float, ...] = ()
+    axis_addresses: tuple[str, ...] = ()
+    acquired_at_s: float | None = None
+    backend_sequence: int | None = None
 
     def __post_init__(self) -> None:
         if self.index < 0:
             raise ValueError("point index must be non-negative")
         if self.shots <= 0:
             raise ValueError("shots must be positive")
+        if type(self.coordinates) is not tuple or any(
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(float(value))
+            for value in self.coordinates
+        ):
+            raise ValueError("coordinates must be a tuple of finite numeric values")
+        if type(self.axis_addresses) is not tuple or any(
+            type(address) is not str or not address.strip()
+            for address in self.axis_addresses
+        ):
+            raise ValueError("axis_addresses must be a tuple of non-empty strings")
+        if len(self.coordinates) != len(self.axis_addresses):
+            raise ValueError("one axis address is required for every coordinate")
+        if len(set(self.axis_addresses)) != len(self.axis_addresses):
+            raise ValueError("axis addresses must be unique")
+        if self.acquired_at_s is not None and (
+            isinstance(self.acquired_at_s, bool)
+            or not isinstance(self.acquired_at_s, (int, float))
+            or not math.isfinite(float(self.acquired_at_s))
+            or float(self.acquired_at_s) < 0.0
+        ):
+            raise ValueError("acquired_at_s must be finite and non-negative or null")
+        if self.backend_sequence is not None and (
+            type(self.backend_sequence) is not int or self.backend_sequence < 0
+        ):
+            raise ValueError("backend_sequence must be a non-negative integer or null")
         if self.counts and sum(self.counts) != self.shots:
             # count-sum gate：讀出的總數對不上請求的 shots，就是資料有問題。
             raise ValueError(f"count sum {sum(self.counts)} != shots {self.shots}")
@@ -129,9 +161,24 @@ class LivePoint:
                 raise ValueError(
                     f"qubit {qubit}: marginal count sum {dark + bright} != shots {self.shots}"
                 )
+        if self.counts and self.readout_qubits:
+            for position, (qubit, reported) in enumerate(
+                zip(self.readout_qubits, self.per_qubit_counts, strict=True)
+            ):
+                bright = sum(
+                    frequency
+                    for outcome, frequency in enumerate(self.counts)
+                    if outcome & (1 << position)
+                )
+                derived = (self.shots - bright, bright)
+                if reported != derived:
+                    raise ValueError(
+                        f"qubit {qubit}: reported marginal {reported} does not match "
+                        f"computational-basis counts {derived} (readout order is LSB-first)"
+                    )
         if self.per_qubit_photon_histograms:
-            for qubit, histogram in zip(
-                self.readout_qubits, self.per_qubit_photon_histograms, strict=True,
+            for position, (qubit, histogram) in enumerate(
+                zip(self.readout_qubits, self.per_qubit_photon_histograms, strict=True)
             ):
                 if not histogram:
                     raise ValueError(f"qubit {qubit}: photon histogram must not be empty")
@@ -147,6 +194,16 @@ class LivePoint:
                         f"qubit {qubit}: photon histogram sum {sum(histogram)} "
                         f"!= shots {self.shots}"
                     )
+                if self.photon_count_threshold is not None:
+                    threshold = self.photon_count_threshold
+                    dark = sum(histogram[:threshold])
+                    bright = sum(histogram[threshold:])
+                    if (dark, bright) != self.per_qubit_counts[position]:
+                        raise ValueError(
+                            f"qubit {qubit}: thresholded photon histogram "
+                            f"{(dark, bright)} does not match reported marginal "
+                            f"{self.per_qubit_counts[position]}"
+                        )
 
     def to_event(self) -> dict[str, Any]:
         per_qubit: list[dict[str, Any]] = []
@@ -178,6 +235,14 @@ class LivePoint:
             "index": self.index,
             "x": self.x,
             "y": self.y,
+            "coordinates": {
+                address: value
+                for address, value in zip(
+                    self.axis_addresses, self.coordinates, strict=True,
+                )
+            },
+            "acquired_at_s": self.acquired_at_s,
+            "backend_sequence": self.backend_sequence,
             "shots": self.shots,
             "counts": list(self.counts),
             "readout_qubits": list(self.readout_qubits),

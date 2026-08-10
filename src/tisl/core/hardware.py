@@ -164,7 +164,7 @@ def _consume_hardware_execution_authority(
         except HardwareNotReadyError as exc:
             raise Fault(
                 kind=FaultKind.UNSUPPORTED_CAPABILITY,
-                user_message=f"Authorized hardware readiness is no longer usable: {exc}",
+                user_message="Authorized hardware readiness is no longer usable.",
                 suggested_action="Capture, prepare, and approve a fresh hardware plan.",
                 detail=repr(exc),
             ) from exc
@@ -256,7 +256,7 @@ def admit_hardware_execution(
     except Exception as exc:  # noqa: BLE001 - adapter boundary must classify failures
         raise Fault(
             kind=FaultKind.INFRA,
-            user_message=f"Hardware safety-document lookup failed: {exc}",
+            user_message="Hardware safety-document lookup failed.",
             suggested_action="Repair the server-registered document provider.",
             detail=repr(exc),
         ) from exc
@@ -288,7 +288,7 @@ def admit_hardware_execution(
     except Exception as exc:  # noqa: BLE001 - adapter boundary must classify failures
         raise Fault(
             kind=FaultKind.INFRA,
-            user_message=f"Hardware preflight failed: {exc}",
+            user_message="Hardware preflight failed.",
             suggested_action="Resolve device readiness before resubmitting.",
             detail=repr(exc),
         ) from exc
@@ -333,7 +333,7 @@ def admit_hardware_execution(
     except HardwareNotReadyError as exc:
         raise Fault(
             kind=FaultKind.UNSUPPORTED_CAPABILITY,
-            user_message=f"Hardware readiness blocked execution: {exc}",
+            user_message="Hardware readiness blocked execution.",
             suggested_action="Restore readiness and capture a fresh snapshot before resubmitting.",
             detail=repr(exc),
         ) from exc

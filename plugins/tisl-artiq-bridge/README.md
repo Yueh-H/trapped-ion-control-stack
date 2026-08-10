@@ -1,13 +1,15 @@
 # tisl-artiq-bridge client skeleton
 
-This package is the **TISL-side client descriptor** for an independently
-deployed ARTIQ gateway.  It imports neither `artiq` nor `dax` and cannot execute
-an `EnvExperiment`, kernel, RTIO binary, or Kasli device by itself.
+This package is the **synthetic-only TISL-side client descriptor** for an
+independently deployed ARTIQ-shaped gateway.  It imports neither `artiq` nor
+`dax` and cannot authorize an `EnvExperiment`, kernel, RTIO binary, or Kasli.
 Version 0.3.x targets the TISL 0.3.x plugin contract.
 
-The real gateway must run in the ARTIQ environment/VM, implement
-`tisl.remote-execution/v1`, own the experiment allowlist and device admission,
-and enforce hardware safety.  Configure this client on the TISL server with:
+The gateway must implement `tisl.remote-execution/v1` and its health response
+must contain `"execution_mode":"synthetic"`.  Never point this descriptor at
+physical outputs.  A real ARTIQ gateway must instead implement the
+`HardwareExecutionAdapter` boundary and run through approval, lease, readiness,
+safe-state, and interlock controls. Configure this synthetic client with:
 
 ```text
 TISL_ARTIQ_BRIDGE_URL=https://artiq-gateway.example.invalid
