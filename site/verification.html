@@ -1,0 +1,2490 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <title>Control Verification · Jen-Yueh Hsiao</title>
+  <meta name="description" content="Independent verification lanes for quantum-control software: deterministic simulation, electrically live TTL/photon emulation and fail-closed evidence levels.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Control Verification · Jen-Yueh Hsiao">
+  <meta property="og:description" content="Deterministic software simulation and electrically live emulation before any physical-ion claim.">
+  <meta name="twitter:card" content="summary_large_image">
+  <style>
+    :root {
+      --navy: #08263e;
+      --navy-2: #143b56;
+      --paper: #f4f0e7;
+      --paper-2: #e9e2d6;
+      --white: #fffdf8;
+      --copper: #c55f34;
+      --copper-2: #95441f;
+      --mint: #257a64;
+      --mint-soft: #dcebe4;
+      --violet: #6653a4;
+      --violet-soft: #ebe6f7;
+      --muted: #5c6e7a;
+      --line: rgba(8, 38, 62, .17);
+      --shadow: 0 24px 70px rgba(8, 38, 62, .12);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      color: var(--navy);
+      background:
+        radial-gradient(circle at 82% 4%, rgba(197, 95, 52, .1), transparent 28rem),
+        var(--paper);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    button, a { -webkit-tap-highlight-color: transparent; }
+    button { font: inherit; }
+    a { color: inherit; }
+    .shell { max-width: 1320px; margin: 0 auto; padding-inline: 3rem; }
+    .eyebrow, .label {
+      color: var(--copper-2);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .72rem;
+      font-weight: 800;
+      letter-spacing: .14em;
+      text-transform: uppercase;
+    }
+
+    header {
+      align-items: center;
+      display: flex;
+      justify-content: space-between;
+      min-height: 84px;
+    }
+    .identity { text-decoration: none; }
+    .identity strong, .identity small { display: block; }
+    .identity strong { font-size: .93rem; letter-spacing: -.02em; }
+    .identity small { color: var(--muted); font-size: .66rem; margin-top: .18rem; }
+    .header-actions { align-items: center; display: flex; gap: 1.2rem; }
+    nav { display: flex; gap: 1.05rem; }
+    nav a {
+      color: var(--muted);
+      font-size: .73rem;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    nav a:hover, nav a:focus-visible { color: var(--copper-2); }
+    nav a[aria-current="page"] { color: var(--navy); text-decoration: underline; text-decoration-color: var(--copper); text-underline-offset: .28rem; }
+    .github-top {
+      align-items: center;
+      background: var(--navy);
+      border: 1px solid var(--navy);
+      color: var(--white);
+      display: inline-flex;
+      font-size: .7rem;
+      font-weight: 800;
+      gap: .45rem;
+      min-height: 38px;
+      padding: .55rem .8rem;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .github-top:hover, .github-top:focus-visible { background: var(--copper-2); border-color: var(--copper-2); }
+
+    .hero {
+      align-items: center;
+      display: grid;
+      gap: clamp(3rem, 7vw, 7rem);
+      grid-template-columns: minmax(0, 1.35fr) minmax(320px, .65fr);
+      min-height: 690px;
+      padding-block: 6rem;
+    }
+    h1, h2, .display {
+      font-family: "Iowan Old Style", Baskerville, Georgia, serif;
+      font-weight: 500;
+      letter-spacing: -.052em;
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(4rem, 7.4vw, 7.3rem);
+      line-height: .94;
+      max-width: 920px;
+    }
+    h1 em { color: var(--copper); display: block; font-weight: 500; }
+    .lede {
+      color: var(--navy-2);
+      font-size: clamp(1.05rem, 1.5vw, 1.28rem);
+      line-height: 1.68;
+      margin: 2rem 0 0;
+      max-width: 760px;
+    }
+    .actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 2.25rem; }
+    .button {
+      align-items: center;
+      border: 1px solid var(--navy);
+      display: inline-flex;
+      font-size: .82rem;
+      font-weight: 780;
+      justify-content: center;
+      min-height: 50px;
+      padding: .8rem 1.25rem;
+      text-decoration: none;
+      transition: transform 160ms ease;
+    }
+    .button:hover, .button:focus-visible { transform: translateY(-2px); }
+    .button.primary { background: var(--navy); color: var(--white); }
+
+    .hero-card {
+      background: var(--navy);
+      box-shadow: var(--shadow);
+      color: var(--white);
+      min-height: 500px;
+      overflow: hidden;
+      padding: 2rem;
+      position: relative;
+    }
+    .hero-card::before {
+      background: linear-gradient(90deg, var(--copper), #e28c63);
+      content: "";
+      height: 5px;
+      left: 0;
+      position: absolute;
+      right: 0;
+      top: 0;
+    }
+    .trace {
+      height: 122px;
+      margin-top: 1.5rem;
+      position: relative;
+    }
+    .trace i {
+      border-bottom: 2px solid #7ec6aa;
+      display: block;
+      height: 30px;
+      opacity: .72;
+      position: relative;
+    }
+    .trace i:nth-child(2) { border-color: #e28c63; margin-left: 14%; width: 82%; }
+    .trace i:nth-child(3) { border-color: #fff; margin-left: 30%; opacity: .35; width: 62%; }
+    .trace i::after {
+      border-left: 2px solid currentColor;
+      border-top: 2px solid currentColor;
+      color: inherit;
+      content: "";
+      height: 12px;
+      position: absolute;
+      right: 15%;
+      top: 17px;
+      width: 22%;
+    }
+    .hero-card ol { list-style: none; margin: 2.2rem 0 0; padding: 0; }
+    .hero-card li {
+      align-items: center;
+      border-top: 1px solid rgba(255,255,255,.2);
+      display: grid;
+      font-size: .86rem;
+      font-weight: 680;
+      gap: 1rem;
+      grid-template-columns: 2rem 1fr;
+      padding: .95rem 0;
+    }
+    .hero-card li span {
+      color: #ed9d75;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .68rem;
+    }
+    .snapshot {
+      bottom: 1.7rem;
+      color: rgba(255,255,255,.58);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .65rem;
+      left: 2rem;
+      position: absolute;
+    }
+    .snapshot::before {
+      background: #67c7a7;
+      border-radius: 50%;
+      box-shadow: 0 0 0 4px rgba(103,199,167,.12);
+      content: "";
+      display: inline-block;
+      height: 7px;
+      margin-right: 9px;
+      width: 7px;
+    }
+
+    .priority-hero { padding-block: clamp(3rem, 6vw, 6rem) 2.5rem; }
+    .priority-intro {
+      align-items: end;
+      display: grid;
+      gap: 2.5rem;
+      grid-template-columns: minmax(0, 1.35fr) minmax(280px, .65fr);
+    }
+    .priority-intro h1 {
+      font-size: clamp(3.2rem, 5.6vw, 5.9rem);
+      line-height: .93;
+      margin-top: 1rem;
+      max-width: 980px;
+    }
+    .priority-intro > p:last-child {
+      color: var(--muted);
+      font-size: .96rem;
+      line-height: 1.75;
+      margin: 0;
+    }
+    .expertise-boundary {
+      border-left: 1px solid var(--line);
+      border-top: 1px solid var(--line);
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      margin-top: 1.2rem;
+    }
+    .expertise-boundary-card {
+      background: var(--white);
+      border-bottom: 1px solid var(--line);
+      border-right: 1px solid var(--line);
+      min-height: 165px;
+      padding: 1.15rem;
+      position: relative;
+    }
+    .expertise-boundary-card::before { background: var(--boundary-color); content: ""; height: 4px; left: 0; position: absolute; right: 0; top: 0; }
+    .expertise-boundary-card > span { color: var(--boundary-color); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .6rem; font-weight: 850; letter-spacing: .1em; }
+    .expertise-boundary-card strong { display: block; font-size: .9rem; line-height: 1.35; margin-top: 1.3rem; }
+    .expertise-boundary-card p { color: var(--muted); font-size: .7rem; line-height: 1.62; margin: .7rem 0 0; }
+    .signal-grid {
+      border-left: 1px solid var(--line);
+      border-top: 1px solid var(--line);
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      margin-top: 2.4rem;
+    }
+    .signal-card {
+      background: rgba(255,253,248,.7);
+      border-bottom: 1px solid var(--line);
+      border-right: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      min-height: 265px;
+      padding: 1.5rem;
+      position: relative;
+      text-decoration: none;
+      transition: background 160ms ease, transform 160ms ease;
+    }
+    .signal-card:hover, .signal-card:focus-visible { background: var(--white); transform: translateY(-3px); }
+    .signal-card::before { background: var(--signal-color); content: ""; height: 4px; left: 0; position: absolute; right: 0; top: 0; }
+    .signal-card .signal-number {
+      color: var(--signal-color);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .66rem;
+      font-weight: 850;
+      letter-spacing: .12em;
+    }
+    .signal-card h2 { font-size: clamp(1.35rem, 1.8vw, 1.75rem); line-height: 1.06; margin: 2.5rem 0 .85rem; }
+    .signal-card p { color: var(--muted); font-size: .76rem; line-height: 1.62; margin: 0; }
+    .signal-card .signal-proof {
+      color: var(--navy-2);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .58rem;
+      font-weight: 750;
+      line-height: 1.35;
+      margin-top: auto;
+      padding-top: 1.25rem;
+      position: static;
+      text-transform: uppercase;
+    }
+    .scope-hero { padding-block: 3rem 4rem; }
+    .scope-heading {
+      align-items: end;
+      display: grid;
+      gap: 2rem;
+      grid-template-columns: minmax(0, 1.4fr) minmax(300px, .6fr);
+      margin-bottom: 2.5rem;
+    }
+    .scope-heading h2 {
+      font-size: clamp(2.9rem, 5.2vw, 5.3rem);
+      line-height: .96;
+      margin-top: 1rem;
+      max-width: 1000px;
+    }
+    .scope-heading > p {
+      color: var(--muted);
+      font-size: .94rem;
+      line-height: 1.7;
+      margin: 0;
+    }
+    .scope-frame {
+      background: #061724;
+      border: 1px solid rgba(126, 198, 170, .25);
+      box-shadow: 0 30px 90px rgba(8, 38, 62, .22);
+      color: var(--white);
+      overflow: hidden;
+    }
+    .scope-toolbar {
+      align-items: center;
+      border-bottom: 1px solid rgba(255,255,255,.13);
+      display: flex;
+      justify-content: space-between;
+      min-height: 76px;
+      padding: 1rem 1.25rem;
+    }
+    .scope-toolbar > div:first-child { align-items: center; display: flex; gap: 1.1rem; }
+    .scope-toolbar strong {
+      color: rgba(255,255,255,.78);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .7rem;
+      letter-spacing: .06em;
+    }
+    .scope-status {
+      color: #8cd7b9;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .66rem;
+      letter-spacing: .1em;
+    }
+    .scope-status i {
+      animation: scope-pulse 1.6s ease-in-out infinite;
+      background: #67c7a7;
+      border-radius: 50%;
+      box-shadow: 0 0 0 4px rgba(103,199,167,.11);
+      display: inline-block;
+      height: 7px;
+      margin-right: .55rem;
+      width: 7px;
+    }
+    @keyframes scope-pulse { 50% { box-shadow: 0 0 0 8px rgba(103,199,167,0); } }
+    .scope-controls { align-items: center; display: flex; gap: .55rem; }
+    .scope-controls span {
+      color: rgba(255,255,255,.6);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .68rem;
+      min-width: 102px;
+    }
+    .scope-controls button {
+      background: transparent;
+      border: 1px solid rgba(255,255,255,.25);
+      color: var(--white);
+      cursor: pointer;
+      font-size: .68rem;
+      font-weight: 750;
+      min-height: 36px;
+      padding: .5rem .75rem;
+    }
+    .scope-controls button:hover, .scope-controls button:focus-visible { border-color: #8cd7b9; }
+    .scope-controls .scope-play { background: #8cd7b9; border-color: #8cd7b9; color: #061724; }
+
+    .scope-stage-strip {
+      border-bottom: 1px solid rgba(255,255,255,.13);
+      display: grid;
+      grid-template-columns: 110fr 160fr 290fr 120fr 175fr 145fr;
+      margin-left: 170px;
+      min-width: 1000px;
+    }
+    .scope-stage-strip button {
+      background: rgba(255,255,255,.025);
+      border: 0;
+      border-right: 1px solid rgba(255,255,255,.13);
+      color: rgba(255,255,255,.54);
+      cursor: pointer;
+      min-height: 62px;
+      padding: .65rem .45rem;
+      text-align: left;
+    }
+    .scope-stage-strip button:last-child { border-right: 0; }
+    .scope-stage-strip button:hover, .scope-stage-strip button:focus-visible,
+    .scope-stage-strip button.active { background: rgba(126,198,170,.1); color: var(--white); }
+    .scope-stage-strip button.active { box-shadow: inset 0 -3px #8cd7b9; }
+    .scope-stage-strip strong, .scope-stage-strip small { display: block; }
+    .scope-stage-strip em {
+      border: 1px solid rgba(255,255,255,.22);
+      border-radius: 999px;
+      color: rgba(255,255,255,.58);
+      display: inline-block;
+      font-size: .48rem;
+      font-style: normal;
+      margin-left: .32rem;
+      padding: .08rem .24rem;
+      vertical-align: .08rem;
+    }
+    .scope-stage-strip strong { font-size: .7rem; letter-spacing: .02em; }
+    .scope-stage-strip small { color: rgba(255,255,255,.38); font-size: .58rem; margin-top: .22rem; }
+
+    .scope-scroll { overflow-x: auto; }
+    .scope-chart {
+      display: grid;
+      grid-template-columns: 170px minmax(1000px, 1fr);
+      min-width: 1170px;
+    }
+    .scope-labels { background: #081d2c; border-right: 1px solid rgba(255,255,255,.14); }
+    .scope-label {
+      align-items: center;
+      background: transparent;
+      border: 0;
+      border-bottom: 1px solid rgba(255,255,255,.09);
+      color: var(--white);
+      cursor: pointer;
+      display: flex;
+      height: 58px;
+      justify-content: space-between;
+      padding: 0 .9rem;
+      text-align: left;
+      width: 100%;
+    }
+    .scope-label:hover, .scope-label:focus-visible, .scope-label.active { background: rgba(255,255,255,.055); }
+    .scope-label.active { box-shadow: inset 3px 0 var(--channel-color); }
+    .scope-label strong, .scope-label small { display: block; }
+    .scope-label strong { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .67rem; }
+    .scope-label small { color: rgba(255,255,255,.42); font-size: .56rem; margin-top: .2rem; }
+    .scope-label > i { background: var(--channel-color); border-radius: 50%; height: 7px; width: 7px; }
+    .scope-plot {
+      background-color: #061724;
+      background-image:
+        linear-gradient(rgba(126,198,170,.08) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(126,198,170,.08) 1px, transparent 1px),
+        linear-gradient(rgba(126,198,170,.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(126,198,170,.035) 1px, transparent 1px);
+      background-size: 58px 58px, 100px 58px, 11.6px 11.6px, 20px 11.6px;
+      height: 464px;
+      min-width: 1000px;
+      position: relative;
+    }
+    #scope-svg { display: block; height: 464px; overflow: visible; width: 100%; }
+    .scope-cell { cursor: pointer; outline: none; }
+    .scope-cell:hover .scope-hit, .scope-cell:focus .scope-hit, .scope-cell.selected .scope-hit {
+      fill: rgba(255,255,255,.065);
+      stroke: rgba(255,255,255,.35);
+    }
+    .scope-hit { fill: transparent; stroke: transparent; stroke-width: 1; }
+    .scope-baseline { stroke: rgba(255,255,255,.18); stroke-width: 1; }
+    .scope-pulse-channel {
+      fill: var(--channel-color);
+      fill-opacity: .23;
+      stroke: var(--channel-color);
+      stroke-width: 1.6;
+    }
+    .scope-pulse-unreported { stroke-dasharray: 5 4; }
+    .scope-wave-channel { fill: none; stroke: var(--channel-color); stroke-width: 2; vector-effect: non-scaling-stroke; }
+    .scope-separator { stroke: rgba(255,255,255,.16); stroke-dasharray: 3 5; stroke-width: 1; }
+    .scope-cursor {
+      background: rgba(255,221,132,.9);
+      box-shadow: 0 0 14px rgba(255,221,132,.7);
+      height: 100%;
+      left: 0;
+      pointer-events: none;
+      position: absolute;
+      top: 0;
+      transform: translateX(-1px);
+      width: 1px;
+      z-index: 3;
+    }
+    .scope-cursor span {
+      background: #ffdd84;
+      clip-path: polygon(0 0, 100% 0, 50% 100%);
+      height: 8px;
+      left: -5px;
+      position: absolute;
+      top: 0;
+      width: 11px;
+    }
+
+    .scope-readout {
+      border-top: 1px solid rgba(255,255,255,.13);
+      display: grid;
+      grid-template-columns: 240px 1fr;
+      min-height: 118px;
+    }
+    .scope-selection { background: #081d2c; border-right: 1px solid rgba(255,255,255,.13); box-shadow: inset 3px 0 var(--selected-color, #8cd7b9); padding: 1.2rem; }
+    .scope-selection span {
+      color: var(--selected-color, #8cd7b9);
+      display: block;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .58rem;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+    .scope-selection strong { display: block; font-size: .84rem; line-height: 1.4; margin-top: .65rem; }
+    .scope-selection a {
+      color: rgba(255,255,255,.6);
+      display: inline-block;
+      font-size: .58rem;
+      line-height: 1.4;
+      margin-top: .7rem;
+      text-decoration-color: rgba(255,255,255,.25);
+    }
+    .scope-readout dl { display: grid; grid-template-columns: repeat(4, 1fr); margin: 0; }
+    .scope-readout dl div { border-right: 1px solid rgba(255,255,255,.1); padding: 1.15rem; }
+    .scope-readout dl div:last-child { border-right: 0; }
+    .scope-readout dt {
+      color: rgba(255,255,255,.4);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .57rem;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+    .scope-readout dt var { color: #8cd7b9; font-family: "STIX Two Text", "Cambria Math", "Times New Roman", serif; font-size: .82rem; font-style: italic; letter-spacing: 0; margin-right: .35rem; text-transform: none; }
+    .scope-readout dd { font-family: "STIX Two Text", "Cambria Math", "Times New Roman", serif; font-size: .82rem; letter-spacing: .01em; line-height: 1.45; margin: .55rem 0 0; }
+    .scope-legend {
+      align-items: center;
+      border-top: 1px solid rgba(255,255,255,.1);
+      color: rgba(255,255,255,.55);
+      display: flex;
+      flex-wrap: wrap;
+      font-size: .61rem;
+      gap: .95rem;
+      padding: .85rem 1.2rem;
+    }
+    .scope-legend span { align-items: center; display: inline-flex; gap: .4rem; }
+    .scope-legend i { background: var(--channel-color); border-radius: 50%; display: inline-block; height: 7px; width: 7px; }
+    .scope-legend small { color: rgba(255,255,255,.34); margin-left: auto; max-width: 560px; }
+    .scope-notation { border-bottom: 1px solid rgba(255,255,255,.1); flex-basis: 100%; line-height: 1.8; margin: 0 0 .15rem; padding: 0 0 .65rem; }
+    .scope-notation var { color: #8cd7b9; font-family: "STIX Two Text", "Cambria Math", "Times New Roman", serif; font-size: .78rem; font-style: italic; }
+    .scope-sources { color: var(--muted); font-size: .68rem; line-height: 1.6; margin: 1rem 0 0; }
+    .scope-sources a { color: var(--navy-2); }
+    .scope-composite-note {
+      background: #fff8e9;
+      border-left: 3px solid #d6a33a;
+      color: #65501f;
+      font-size: .72rem;
+      line-height: 1.65;
+      margin: 1rem 0 0;
+      padding: .8rem 1rem;
+    }
+
+    .pillar-section { padding-block: clamp(5rem, 9vw, 8rem); }
+    .pillar-section.alt { background: var(--paper-2); }
+    .pillar-head {
+      align-items: end;
+      display: grid;
+      gap: 3rem;
+      grid-template-columns: minmax(0, 1.15fr) minmax(320px, .85fr);
+      margin-bottom: 3.5rem;
+    }
+    .pillar-head h2 { font-size: clamp(3rem, 5vw, 5.2rem); line-height: .98; margin-top: 1rem; }
+    .pillar-head > div:last-child > p { color: var(--muted); font-size: .92rem; line-height: 1.72; margin: 0; }
+    .claim-tag {
+      border: 1px solid currentColor;
+      border-radius: 999px;
+      color: var(--mint);
+      display: inline-block;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .58rem;
+      font-weight: 800;
+      margin-top: 1rem;
+      padding: .32rem .55rem;
+      text-transform: uppercase;
+    }
+    .claim-tag.planned { color: var(--violet); }
+    .scale-map { display: grid; gap: 1rem; grid-template-columns: repeat(3, 1fr); }
+    .scale-map article {
+      background: var(--white);
+      border: 1px solid var(--line);
+      min-height: 285px;
+      padding: 1.7rem;
+    }
+    .scale-map article > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .62rem; font-weight: 800; }
+    .scale-map h3 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 1.8rem; font-weight: 500; margin: 3rem 0 .8rem; }
+    .scale-map p { color: var(--muted); font-size: .8rem; line-height: 1.65; }
+    .scale-map code { background: var(--paper); color: var(--navy-2); font-size: .7rem; padding: .12rem .25rem; }
+    .growth-path {
+      align-items: stretch;
+      background: var(--navy);
+      color: var(--white);
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      margin-top: 1rem;
+    }
+    .growth-path div { border-right: 1px solid rgba(255,255,255,.16); min-height: 150px; padding: 1.35rem; position: relative; }
+    .growth-path div:last-child { border-right: 0; }
+    .growth-path span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .58rem; }
+    .growth-path strong { display: block; font-size: .9rem; margin-top: 2.7rem; }
+    .growth-path small { color: rgba(255,255,255,.55); display: block; font-size: .67rem; line-height: 1.5; margin-top: .5rem; }
+    .growth-path div:not(:last-child)::after { color: #8cd7b9; content: "→"; font-size: 1.3rem; position: absolute; right: -.45rem; top: 50%; z-index: 2; }
+    .agent-loop {
+      border: 1px solid var(--line);
+      display: grid;
+      grid-template-columns: 190px 1fr;
+      margin-top: 1rem;
+    }
+    .agent-loop > strong { background: var(--mint-soft); padding: 1.5rem; }
+    .agent-loop ol { align-items: center; display: grid; grid-template-columns: repeat(4, 1fr); list-style: none; margin: 0; padding: 0; }
+    .agent-loop li { border-left: 1px solid var(--line); color: var(--muted); font-size: .68rem; line-height: 1.5; padding: 1.2rem; }
+    .agent-loop li b { color: var(--navy); display: block; font-size: .73rem; margin-bottom: .35rem; }
+
+    .verification-grid { display: grid; gap: 1rem; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); }
+    .verification-lane { background: var(--white); border: 1px solid var(--line); min-height: 400px; padding: 2rem; }
+    .verification-lane.electrical { background: var(--navy); color: var(--white); }
+    .verification-lane > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .62rem; font-weight: 800; }
+    .verification-lane.electrical > span { color: #ed9d75; }
+    .verification-lane h3 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 2rem; font-weight: 500; line-height: 1.05; margin: 2.4rem 0 1.2rem; }
+    .verification-lane p { color: var(--muted); font-size: .8rem; line-height: 1.65; }
+    .verification-lane.electrical p { color: rgba(255,255,255,.62); }
+    .verification-lane ul { list-style: none; margin: 1.7rem 0 0; padding: 0; }
+    .verification-lane li { border-top: 1px solid var(--line); font-size: .72rem; line-height: 1.5; padding: .75rem 0; }
+    .verification-lane.electrical li { border-color: rgba(255,255,255,.17); }
+    .verification-lane li::before { color: var(--mint); content: "✓"; font-weight: 900; margin-right: .6rem; }
+    .verification-lane.electrical li::before { color: #8cd7b9; }
+    .photon-list-card { background: #f5faf7; border: 1px solid #bfd7cc; margin-top: 1.45rem; overflow: hidden; }
+    .photon-list-head {
+      align-items: center;
+      background: var(--navy);
+      color: var(--white);
+      display: flex;
+      justify-content: space-between;
+      padding: .75rem .9rem;
+    }
+    .photon-list-head span { color: #8cd7b9; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .56rem; font-weight: 800; letter-spacing: .08em; }
+    .photon-list-head code { color: rgba(255,255,255,.58); font-size: .55rem; }
+    .photon-list-meta { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 0; }
+    .photon-list-meta div { border-bottom: 1px solid #d9e5df; border-right: 1px solid #d9e5df; padding: .65rem .7rem; }
+    .photon-list-meta div:last-child { border-right: 0; }
+    .photon-list-meta dt { color: #718078; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .47rem; letter-spacing: .06em; text-transform: uppercase; }
+    .photon-list-meta dd { color: var(--navy); font-size: .66rem; font-weight: 760; margin: .28rem 0 0; }
+    .photon-svg-wrap { background: #eaf4ef; border-bottom: 1px solid #d9e5df; padding: .55rem .7rem .35rem; }
+    .photon-event-svg { display: block; height: auto; width: 100%; }
+    .photon-event-svg text { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .photon-event-svg .svg-title { fill: #27483b; font-size: 14px; font-weight: 850; letter-spacing: .55px; }
+    .photon-event-svg .svg-kicker { fill: #64756d; font-size: 8.5px; font-weight: 700; letter-spacing: .35px; }
+    .photon-event-svg .node { fill: #fff; stroke: #9bbbad; stroke-width: 1; vector-effect: non-scaling-stroke; }
+    .photon-event-svg .node-emphasis { fill: #d2eadf; stroke: #438169; stroke-width: 1.5; }
+    .photon-event-svg .node-output { fill: #173f34; stroke: #173f34; }
+    .photon-event-svg .node-label { fill: #64756d; font-size: 8px; font-weight: 800; letter-spacing: .6px; }
+    .photon-event-svg .node-title { fill: var(--navy); font-size: 11px; font-weight: 850; }
+    .photon-event-svg .node-copy { fill: #66766e; font-size: 8.5px; }
+    .photon-event-svg .node-output .node-label { fill: #8cd7b9; }
+    .photon-event-svg .node-output .node-title, .photon-event-svg .node-output .node-copy { fill: #fff; }
+    .photon-event-svg .sim-badge { fill: #fff; stroke: #438169; stroke-width: 1; vector-effect: non-scaling-stroke; }
+    .photon-event-svg .sim-badge-copy { fill: #28785c; font-size: 8px; font-weight: 800; text-anchor: middle; }
+    .photon-event-svg .flow-arrow { fill: none; stroke: #438169; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+    .photon-event-svg .output-row { stroke: rgba(255,255,255,.18); stroke-width: 1; vector-effect: non-scaling-stroke; }
+    .photon-event-svg .output-time { fill: #fff; font-size: 8px; }
+    .photon-event-svg .contract-band { fill: #d8e9e1; }
+    .photon-event-svg .contract-copy { fill: #36594b; font-size: 9px; font-weight: 750; text-anchor: middle; }
+    .photon-sim-note { background: #f3f8f5; border-left: 3px solid #438169; color: #49675a; font-size: .62rem !important; line-height: 1.55; margin: .75rem 0 0 !important; padding: .58rem .7rem; }
+    .photon-sim-note strong { color: var(--navy); }
+    .photon-list-values { background: #fff; border: 1px solid #d9e5df; margin: 0 .9rem .9rem; padding: .65rem .75rem; }
+    .photon-list-values span { color: #718078; display: block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .48rem; letter-spacing: .06em; text-transform: uppercase; }
+    .photon-list-values code { color: var(--navy-2); display: block; font-size: .63rem; line-height: 1.6; margin-top: .3rem; white-space: normal; }
+    .photon-list-result { border-top: 1px solid #d9e5df; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .photon-list-result div { border-right: 1px solid #d9e5df; padding: .75rem .9rem; }
+    .photon-list-result div:last-child { border-right: 0; }
+    .photon-list-result small { color: #718078; display: block; font-size: .48rem; text-transform: uppercase; }
+    .photon-list-result strong { color: var(--navy); display: block; font-size: .74rem; margin-top: .3rem; }
+    .photon-list-result .bright { color: #28785c; }
+    .hardware-photo-flow {
+      align-items: stretch;
+      display: grid;
+      gap: .55rem;
+      grid-template-columns: minmax(0, 1fr) 42px minmax(0, 1fr);
+      margin: 1.45rem 0 0;
+    }
+    .hardware-photo-card {
+      background: #fff;
+      border: 1px solid rgba(140,215,185,.32);
+      margin: 0;
+      min-width: 0;
+      padding: .65rem;
+    }
+    .hardware-photo-card img {
+      aspect-ratio: 1.55 / 1;
+      display: block;
+      object-fit: contain;
+      width: 100%;
+    }
+    .hardware-symbol {
+      align-items: center;
+      aspect-ratio: 1.55 / 1;
+      background: linear-gradient(145deg, #0a273b, #123f48);
+      color: #8cd7b9;
+      display: flex;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: clamp(.78rem, 2vw, 1.25rem);
+      font-weight: 800;
+      justify-content: center;
+      letter-spacing: .08em;
+      text-align: center;
+    }
+    .hardware-photo-card figcaption { border-top: 1px solid #dedbd4; margin-top: .55rem; padding-top: .55rem; }
+    .hardware-photo-card b { color: var(--navy); display: block; font-size: .69rem; }
+    .hardware-photo-card small { color: #687179; display: block; font-size: .54rem; line-height: 1.45; margin-top: .25rem; }
+    .hardware-flow-arrow {
+      align-items: center;
+      color: #8cd7b9;
+      display: flex;
+      flex-direction: column;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 1.3rem;
+      justify-content: center;
+    }
+    .hardware-flow-arrow small { color: rgba(255,255,255,.48); font-size: .48rem; letter-spacing: .08em; margin-top: .35rem; }
+    .verification-lane.electrical h3 { margin-top: 1.5rem; }
+    .photon-loop {
+      border: 1px solid rgba(255,255,255,.16);
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      margin-top: 1.25rem;
+    }
+    .photon-loop div { min-height: 92px; padding: .8rem; position: relative; }
+    .photon-loop div + div { border-left: 1px solid rgba(255,255,255,.16); }
+    .photon-loop div:not(:last-child)::after {
+      background: var(--navy);
+      color: #8cd7b9;
+      content: "→";
+      font-size: .9rem;
+      padding: .1rem;
+      position: absolute;
+      right: -.55rem;
+      top: 1.05rem;
+      z-index: 1;
+    }
+    .photon-loop span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .5rem; }
+    .photon-loop b { display: block; font-size: .7rem; margin-top: .45rem; }
+    .photon-loop small { color: rgba(255,255,255,.5); display: block; font-size: .53rem; line-height: 1.45; margin-top: .3rem; }
+    .photon-emulator-recipe {
+      border-left: 2px solid #8cd7b9;
+      color: rgba(255,255,255,.88) !important;
+      font-size: .78rem !important;
+      margin: 1.15rem 0 0;
+      padding: .12rem 0 .12rem .85rem;
+    }
+    .photon-emulator-recipe strong { color: #8cd7b9; }
+    .hardware-source-note { color: rgba(255,255,255,.42) !important; font-size: .56rem !important; margin-top: 1rem; }
+    .hardware-source-note a { color: rgba(255,255,255,.68); text-decoration-color: rgba(255,255,255,.28); }
+    .verification-boundary { background: #fff8e9; border-left: 3px solid #d6a33a; color: #65501f; font-size: .72rem; line-height: 1.65; margin-top: 1rem; padding: 1rem 1.2rem; }
+
+    .fullstack-svg-wrap {
+      background: #061724;
+      border: 1px solid rgba(126,198,170,.28);
+      box-shadow: 0 30px 90px rgba(8,38,62,.18);
+      overflow-x: auto;
+    }
+    .fullstack-svg { display: block; height: auto; min-width: 1120px; width: 100%; }
+    .fullstack-svg .lane-label {
+      fill: #8cd7b9;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 1.4px;
+    }
+    .fullstack-svg .node-number {
+      fill: #ed9d75;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 800;
+    }
+    .fullstack-svg .node-title { fill: #fffdf8; font-family: Inter, ui-sans-serif, system-ui, sans-serif; font-size: 15px; font-weight: 780; }
+    .fullstack-svg .node-copy { fill: rgba(255,255,255,.52); font-family: Inter, ui-sans-serif, system-ui, sans-serif; font-size: 10.5px; }
+    .fullstack-svg .node-code { fill: #a9d9c7; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; }
+    .fullstack-svg .state-implemented { fill: #8cd7b9; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; font-weight: 800; letter-spacing: .7px; }
+    .fullstack-svg .state-target { fill: #c1b3ef; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; font-weight: 800; letter-spacing: .7px; }
+    .fullstack-svg .state-measured { fill: #f2a07a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; font-weight: 800; letter-spacing: .7px; }
+    .fullstack-svg-caption { color: var(--muted); font-size: .68rem; line-height: 1.6; margin: .8rem 0 0; }
+    .backend-reference {
+      background: var(--white);
+      border: 1px solid var(--line);
+      display: grid;
+      grid-template-columns: .72fr 1.28fr;
+      margin-top: 1.2rem;
+    }
+    .backend-chain { background: var(--navy); color: var(--white); padding: 1.7rem; }
+    .backend-chain > span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .58rem; font-weight: 800; letter-spacing: .08em; }
+    .backend-chain h3 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 1.9rem; font-weight: 520; line-height: 1.08; margin: 2rem 0 1.2rem; }
+    .backend-chain code { color: #a9d9c7; display: block; font-size: .66rem; line-height: 1.85; white-space: normal; }
+    .backend-details { padding: 1.7rem; }
+    .backend-details > p { color: var(--muted); font-size: .72rem; line-height: 1.65; margin: 0; }
+    .backend-symbols { display: grid; grid-template-columns: repeat(5, 1fr); margin-top: 1rem; }
+    .backend-symbols span { border: 1px solid var(--line); border-right: 0; min-height: 72px; padding: .65rem; }
+    .backend-symbols span:last-child { border-right: 1px solid var(--line); }
+    .backend-symbols var { color: var(--navy); display: block; font-family: "STIX Two Text", "Cambria Math", "Times New Roman", serif; font-size: 1rem; font-style: italic; }
+    .backend-symbols small { color: var(--muted); display: block; font-size: .52rem; line-height: 1.35; margin-top: .35rem; }
+    .backend-spec-grid { display: grid; grid-template-columns: repeat(3, 1fr); margin: 1.25rem 0; }
+    .backend-spec-grid div { border-left: 1px solid var(--line); min-height: 88px; padding: .75rem; }
+    .backend-spec-grid strong { display: block; font-size: .72rem; line-height: 1.45; }
+    .backend-spec-grid span { color: var(--muted); display: block; font-size: .6rem; line-height: 1.45; margin-top: .45rem; }
+    .backend-refs { border-top: 1px solid var(--line); font-size: .64rem; line-height: 1.7; margin-top: 1rem; padding-top: 1rem; }
+    .backend-refs a { color: var(--navy); font-weight: 760; text-decoration-color: var(--mint); text-underline-offset: .18rem; }
+    .backend-boundary { background: #fff8e9; color: #65501f; font-size: .62rem; line-height: 1.55; margin-top: .9rem; padding: .7rem .8rem; }
+    .publication-bridge {
+      border-top: 1px solid var(--line);
+      margin-top: clamp(4rem, 7vw, 6.5rem);
+      padding-top: clamp(3rem, 5vw, 4.5rem);
+    }
+    .publication-bridge-head {
+      align-items: end;
+      display: grid;
+      gap: 2rem;
+      grid-template-columns: 1fr .68fr;
+    }
+    .publication-bridge-head h3 {
+      font-family: "Iowan Old Style", Baskerville, serif;
+      font-size: clamp(2.4rem, 4.2vw, 4.2rem);
+      font-weight: 500;
+      letter-spacing: -.04em;
+      line-height: 1.04;
+      margin: .8rem 0 0;
+      max-width: 880px;
+    }
+    .publication-bridge-intro { color: var(--muted); font-size: .84rem; line-height: 1.7; margin: 0; }
+    .publication-bridge-intro a { color: var(--navy); font-weight: 760; text-decoration-color: var(--mint); text-decoration-thickness: 2px; text-underline-offset: .25rem; }
+    .translation-strip {
+      background: var(--navy);
+      color: var(--white);
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      margin-top: 2.4rem;
+    }
+    .translation-strip div { border-right: 1px solid rgba(255,255,255,.15); min-height: 124px; padding: 1.25rem; position: relative; }
+    .translation-strip div:last-child { border-right: 0; }
+    .translation-strip div:not(:last-child)::after { color: #8cd7b9; content: "→"; position: absolute; right: -.38rem; top: 50%; z-index: 2; }
+    .translation-strip span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .56rem; font-weight: 800; letter-spacing: .08em; }
+    .translation-strip strong { display: block; font-size: .76rem; line-height: 1.45; margin-top: 2rem; }
+    .publication-grid { display: grid; gap: 1rem; grid-template-columns: repeat(3, 1fr); margin-top: 1rem; }
+    .publication-card {
+      background: var(--white);
+      border: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      min-height: 390px;
+      padding: 1.7rem;
+    }
+    .publication-card:nth-child(1) { border-top: 4px solid #77a9ff; }
+    .publication-card:nth-child(2) { border-top: 4px solid #d881c7; }
+    .publication-card:nth-child(3) { border-top: 4px solid #75d3a7; }
+    .publication-type { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .58rem; font-weight: 820; letter-spacing: .08em; }
+    .publication-card h4 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 1.45rem; font-weight: 520; line-height: 1.15; margin: 1.6rem 0 .8rem; }
+    .publication-meta { color: var(--muted); font-size: .66rem; line-height: 1.55; margin: 0; }
+    .publication-translation { border-top: 1px solid var(--line); color: var(--muted); font-size: .7rem; line-height: 1.62; margin: 1.5rem 0 0; padding-top: 1.25rem; }
+    .publication-translation strong { color: var(--navy); display: block; font-size: .72rem; margin-bottom: .4rem; }
+    .publication-contribution { background: var(--mint-soft); color: var(--navy-2); font-size: .65rem; line-height: 1.5; margin-top: .9rem; padding: .65rem .75rem; }
+    .publication-link { color: var(--navy); font-size: .68rem; font-weight: 800; margin-top: auto; padding-top: 1.4rem; text-decoration: none; }
+    .publication-link::after { color: var(--copper-2); content: " ↗"; }
+    .publication-boundary { color: var(--muted); font-size: .65rem; line-height: 1.6; margin: 1rem 0 0; }
+    .scope-proof-grid { display: grid; gap: 1rem; grid-template-columns: repeat(3, 1fr); margin-top: 1rem; }
+    .scope-proof-grid article { border: 1px solid var(--line); min-height: 150px; padding: 1.3rem; }
+    .scope-proof-grid strong { font-size: .76rem; }
+    .scope-proof-grid p { color: var(--muted); font-size: .68rem; line-height: 1.55; margin: .75rem 0 0; }
+    .scope-system-study {
+      background: var(--white);
+      border: 1px solid var(--line);
+      box-shadow: var(--shadow);
+      margin-top: 2.6rem;
+      padding: clamp(1.4rem, 3vw, 2.4rem);
+    }
+    .scope-system-head {
+      align-items: end;
+      display: grid;
+      gap: 2rem;
+      grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+    }
+    .scope-system-head > div > span,
+    .scope-system-card > span,
+    .scope-boundary-label {
+      color: var(--copper-2);
+      display: block;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .58rem;
+      font-weight: 850;
+      letter-spacing: .09em;
+      text-transform: uppercase;
+    }
+    .scope-system-head h3 {
+      font-family: "Iowan Old Style", Baskerville, serif;
+      font-size: clamp(2rem, 4vw, 3.6rem);
+      font-weight: 520;
+      letter-spacing: -.045em;
+      line-height: .98;
+      margin: .7rem 0 0;
+    }
+    .scope-system-head > p { color: var(--muted); font-size: .78rem; line-height: 1.72; margin: 0; }
+    .scope-system-grid { display: grid; gap: 1rem; grid-template-columns: 1.25fr .75fr; margin-top: 2rem; }
+    .scope-system-card { border: 1px solid var(--line); padding: 1.4rem; }
+    .scope-system-card.sidecar { background: var(--navy); border-color: var(--navy); color: var(--white); }
+    .scope-system-card.sidecar > span { color: #8cd7b9; }
+    .scope-path { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 1.2rem; }
+    .scope-path div { border-right: 1px solid var(--line); min-height: 142px; padding: .9rem; position: relative; }
+    .scope-path div:last-child { border-right: 0; }
+    .scope-path div:not(:last-child)::after {
+      background: var(--white);
+      color: var(--copper-2);
+      content: "→";
+      font-size: 1rem;
+      font-weight: 900;
+      padding: .1rem;
+      position: absolute;
+      right: -.55rem;
+      top: 1.05rem;
+      z-index: 1;
+    }
+    .scope-path b { display: block; font-size: .72rem; line-height: 1.35; }
+    .scope-path small { color: var(--muted); display: block; font-size: .61rem; line-height: 1.5; margin-top: .65rem; }
+    .scope-taps { list-style: none; margin: 1.15rem 0 0; padding: 0; }
+    .scope-taps li { border-top: 1px solid rgba(255,255,255,.13); font-size: .64rem; line-height: 1.52; padding: .72rem 0; }
+    .scope-taps li:last-child { padding-bottom: 0; }
+    .scope-taps strong { color: #8cd7b9; display: block; font-size: .66rem; margin-bottom: .2rem; }
+    .scope-system-verdict {
+      align-items: start;
+      background: var(--mint-soft);
+      display: grid;
+      gap: 1rem 1.5rem;
+      grid-template-columns: 140px minmax(0, 1fr);
+      margin-top: 1rem;
+      padding: 1.25rem 1.4rem;
+    }
+    .scope-system-verdict p { color: var(--navy-2); font-size: .7rem; line-height: 1.62; margin: 0; }
+    .scope-system-verdict small { color: var(--muted); display: block; font-size: .6rem; grid-column: 2; line-height: 1.5; }
+    .scope-study-sources { color: var(--muted); font-size: .62rem; line-height: 1.65; margin: 1rem 0 0; }
+    .scope-study-sources a { color: var(--navy-2); }
+
+    @media (max-width: 980px) {
+      .scope-system-head, .scope-system-grid { grid-template-columns: 1fr; }
+      .scope-system-head > p { max-width: 740px; }
+    }
+
+    @media (max-width: 680px) {
+      .scope-path { grid-template-columns: 1fr; }
+      .scope-path div { border-bottom: 1px solid var(--line); border-right: 0; min-height: 0; padding: 1rem .25rem; }
+      .scope-path div:last-child { border-bottom: 0; }
+      .scope-path div:not(:last-child)::after { bottom: -.65rem; left: .1rem; right: auto; top: auto; transform: rotate(90deg); }
+      .scope-system-verdict { grid-template-columns: 1fr; }
+      .scope-system-verdict small { grid-column: 1; }
+    }
+
+    .metrics {
+      background: var(--white);
+      border: 1px solid var(--line);
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+    }
+    .metrics article {
+      border-right: 1px solid var(--line);
+      min-height: 190px;
+      padding: 2rem;
+    }
+    .metrics article:last-child { border-right: 0; }
+    .metrics strong {
+      display: block;
+      font-family: "Iowan Old Style", Baskerville, serif;
+      font-size: clamp(2.2rem, 3vw, 3.2rem);
+      font-weight: 500;
+      letter-spacing: -.05em;
+    }
+    .metrics span { display: block; font-size: .84rem; font-weight: 720; line-height: 1.45; margin-top: .45rem; }
+    .metrics small { color: var(--muted); display: block; font-size: .68rem; line-height: 1.45; margin-top: 1.1rem; }
+
+    section { padding-block: clamp(6rem, 10vw, 9rem); }
+    .section-intro {
+      display: grid;
+      gap: 0 3rem;
+      grid-template-columns: 1fr .65fr;
+    }
+    .section-intro .eyebrow { grid-column: 1 / -1; margin: 0 0 1rem; }
+    h2 { font-size: clamp(3rem, 5vw, 5rem); line-height: 1.02; }
+    .section-intro > p:last-child {
+      align-self: end;
+      color: var(--muted);
+      font-size: .98rem;
+      line-height: 1.7;
+      margin: 0;
+    }
+    .section-intro.narrow { display: block; max-width: 900px; }
+    .section-intro.narrow > p:last-child { margin-top: 1.5rem; max-width: 720px; }
+
+    .system-explorer {
+      border: 1px solid var(--line);
+      box-shadow: var(--shadow);
+      margin-top: 4rem;
+    }
+    .stage-tabs {
+      background: var(--white);
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+    }
+    .stage-tabs button {
+      background: transparent;
+      border: 0;
+      border-right: 1px solid var(--line);
+      color: var(--navy);
+      cursor: pointer;
+      min-height: 148px;
+      padding: 1.25rem;
+      text-align: left;
+    }
+    .stage-tabs button:last-child { border-right: 0; }
+    .stage-tabs button:hover, .stage-tabs button:focus-visible { background: var(--paper-2); }
+    .stage-tabs button.active { background: var(--navy); color: var(--white); }
+    .stage-tabs button span, .stage-tabs button strong, .stage-tabs button small { display: block; }
+    .stage-tabs button span {
+      color: var(--copper);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .66rem;
+      margin-bottom: 1.7rem;
+    }
+    .stage-tabs button.active span { color: #ed9d75; }
+    .stage-tabs button strong { font-size: .8rem; }
+    .stage-tabs button small { color: var(--muted); font-size: .62rem; line-height: 1.4; margin-top: .35rem; }
+    .stage-tabs button.active small { color: rgba(255,255,255,.58); }
+    .stage-panel {
+      background: var(--paper-2);
+      display: grid;
+      gap: 4rem;
+      grid-template-columns: .85fr 1.15fr;
+      min-height: 310px;
+      padding: 3rem;
+    }
+    .stage-panel h3, .evidence-copy h3, .level-panel h3 {
+      font-family: "Iowan Old Style", Baskerville, Georgia, serif;
+      font-size: clamp(2.2rem, 3vw, 3.35rem);
+      font-weight: 500;
+      letter-spacing: -.04em;
+      line-height: 1.05;
+      margin: .7rem 0 1rem;
+    }
+    .stage-panel p { color: var(--navy-2); line-height: 1.7; }
+    dl { display: grid; gap: 1rem; margin: 0; }
+    dl div { border-top: 1px solid var(--line); padding-top: 1rem; }
+    dt {
+      color: var(--copper-2);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .67rem;
+      font-weight: 800;
+      letter-spacing: .08em;
+      margin-bottom: .6rem;
+      text-transform: uppercase;
+    }
+    dd { font-size: .9rem; line-height: 1.65; margin: 0; }
+
+    .dark {
+      background: var(--navy);
+      color: var(--white);
+    }
+    .dark .shell { padding-block: clamp(6rem, 10vw, 9rem); }
+    .dark .eyebrow { color: #ed9d75; }
+    .dark .section-intro > p:last-child { color: rgba(255,255,255,.63); }
+    .demo-grid { display: grid; gap: 1px; grid-template-columns: repeat(2, 1fr); margin-top: 4rem; background: rgba(255,255,255,.18); }
+    .demo {
+      background: var(--navy);
+      min-height: 430px;
+      padding: 2.2rem;
+      position: relative;
+    }
+    .demo > span {
+      color: #ed9d75;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .68rem;
+    }
+    .demo h3 {
+      font-family: "Iowan Old Style", Baskerville, Georgia, serif;
+      font-size: clamp(2rem, 3.5vw, 3.2rem);
+      font-weight: 500;
+      letter-spacing: -.04em;
+      line-height: 1.03;
+      margin: 3rem 0 1rem;
+    }
+    .demo p { color: rgba(255,255,255,.68); font-size: .9rem; line-height: 1.7; }
+    .demo ul { list-style: none; margin: 1.8rem 0 0; padding: 0; }
+    .demo li { border-top: 1px solid rgba(255,255,255,.16); color: #bde6d6; font-size: .76rem; padding: .75rem 0; }
+    .demo a { bottom: 2rem; color: var(--white); font-size: .75rem; font-weight: 760; position: absolute; text-decoration: underline; text-underline-offset: 4px; }
+
+    .evidence-tabs { display: flex; gap: .55rem; margin-top: 4rem; overflow-x: auto; }
+    .evidence-tabs button {
+      background: transparent;
+      border: 1px solid var(--line);
+      color: var(--muted);
+      cursor: pointer;
+      flex: 0 0 auto;
+      font-size: .75rem;
+      font-weight: 760;
+      padding: .8rem 1rem;
+    }
+    .evidence-tabs button.active { background: var(--navy); border-color: var(--navy); color: var(--white); }
+    .evidence-panel {
+      background: var(--white);
+      border: 1px solid var(--line);
+      display: grid;
+      grid-template-columns: 1.15fr .85fr;
+      margin-top: 1rem;
+      min-height: 560px;
+    }
+    .evidence-visual {
+      align-items: center;
+      background: #ded8cc;
+      display: flex;
+      justify-content: center;
+      min-height: 560px;
+      overflow: hidden;
+      padding: 2rem;
+    }
+    .visual-card {
+      background: var(--white);
+      box-shadow: 0 15px 45px rgba(8,38,62,.14);
+      min-height: 390px;
+      padding: 2rem;
+      width: min(100%, 680px);
+    }
+    .visual-kicker {
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .62rem;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+    .synthetic {
+      background: #f0d9ce;
+      color: var(--copper-2);
+      display: inline-block;
+      font-size: .62rem;
+      font-weight: 800;
+      margin-top: .6rem;
+      padding: .35rem .55rem;
+    }
+    .compiler-demo { display: grid; gap: 1.2rem; grid-template-columns: 1fr 1fr; margin-top: 2rem; }
+    .compiler-demo > div { border: 1px solid var(--line); min-height: 120px; padding: 1rem; }
+    .compiler-demo strong { display: block; font-size: .72rem; margin-bottom: 1.25rem; }
+    .gate-row { display: flex; gap: .35rem; }
+    .gate-row span {
+      border: 1px solid var(--navy);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .65rem;
+      padding: .45rem;
+    }
+    .compare-bars { margin-top: 2rem; }
+    .bar-row { align-items: center; display: grid; gap: .7rem; grid-template-columns: 3rem 1fr 3rem; margin-top: .6rem; }
+    .bar-row span { font-size: .65rem; }
+    .bar { background: var(--paper-2); height: 14px; overflow: hidden; }
+    .bar i { background: var(--mint); display: block; height: 100%; }
+    .bar-row:nth-child(2) .bar i { background: var(--copper); }
+    .service-demo { display: grid; gap: .8rem; grid-template-columns: repeat(3, 1fr); margin-top: 2rem; }
+    .service-demo div { background: var(--paper); min-height: 78px; padding: .8rem; }
+    .service-demo span { color: var(--copper-2); display: block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .58rem; }
+    .service-demo strong { display: block; font-size: .7rem; margin-top: .65rem; }
+    .waveform { background: #061b2c; height: 250px; margin-top: 1.6rem; overflow: hidden; padding: 1rem; position: relative; }
+    .waveform-grid {
+      background-image:
+        linear-gradient(rgba(255,255,255,.08) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,.08) 1px, transparent 1px);
+      background-size: 40px 40px;
+      inset: 0;
+      position: absolute;
+    }
+    .channel { height: 46px; position: relative; z-index: 1; }
+    .channel i { border-bottom: 3px solid #75ccac; display: block; height: 24px; position: relative; }
+    .channel:nth-child(2) i { border-color: #f3c638; margin-left: 8%; width: 84%; }
+    .channel:nth-child(3) i { border-color: #5da5f2; margin-left: 22%; width: 62%; }
+    .channel:nth-child(4) i { border-color: #ef5a86; margin-left: 42%; width: 22%; }
+    .channel i::after {
+      border-left: 3px solid currentColor;
+      border-top: 3px solid currentColor;
+      color: inherit;
+      content: "";
+      height: 14px;
+      left: 34%;
+      position: absolute;
+      top: 9px;
+      width: 24%;
+    }
+    .evidence-copy { align-self: center; padding: 3rem; }
+    .evidence-copy > p { color: var(--navy-2); line-height: 1.72; }
+    .boundary {
+      border-left: 3px solid var(--copper);
+      margin-top: 2rem;
+      padding: .2rem 0 .2rem 1rem;
+    }
+    .boundary strong { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .65rem; letter-spacing: .08em; text-transform: uppercase; }
+    .boundary p { color: var(--muted); font-size: .82rem; line-height: 1.55; margin: .45rem 0 0; }
+
+    .levels {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      margin-top: 4rem;
+    }
+    .levels button {
+      background: var(--white);
+      border: 1px solid var(--line);
+      border-bottom: 0;
+      border-right: 0;
+      cursor: pointer;
+      min-height: 140px;
+      padding: 1.2rem;
+      text-align: left;
+    }
+    .levels button:nth-child(4n) { border-right: 1px solid var(--line); }
+    .levels button:nth-last-child(-n+4) { border-bottom: 1px solid var(--line); }
+    .levels button.active { background: var(--mint-soft); box-shadow: inset 0 -5px var(--mint); }
+    .levels button.pending { background-image: repeating-linear-gradient(135deg, transparent, transparent 8px, rgba(197,95,52,.05) 8px, rgba(197,95,52,.05) 16px); }
+    .levels span, .levels strong, .levels small { display: block; }
+    .levels span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .64rem; margin-bottom: 1.7rem; }
+    .levels strong { font-size: .75rem; }
+    .levels small { color: var(--muted); font-size: .59rem; margin-top: .35rem; }
+    .level-panel {
+      background: var(--navy);
+      color: var(--white);
+      display: grid;
+      gap: 3rem;
+      grid-template-columns: .7fr 1.3fr;
+      min-height: 280px;
+      padding: 3rem;
+    }
+    .level-panel .label, .level-panel dt { color: #ed9d75; }
+    .level-panel dl { grid-template-columns: repeat(2, 1fr); }
+    .level-panel dl div { border-color: rgba(255,255,255,.2); }
+    .level-panel dd { color: rgba(255,255,255,.7); }
+
+    .qualities {
+      border-left: 1px solid var(--line);
+      border-top: 1px solid var(--line);
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      margin-top: 4rem;
+    }
+    .qualities article {
+      border-bottom: 1px solid var(--line);
+      border-right: 1px solid var(--line);
+      min-height: 230px;
+      padding: 1.6rem;
+    }
+    .qualities article > span { color: var(--copper); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .65rem; }
+    .qualities h3 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 1.55rem; font-weight: 500; margin: 3rem 0 .7rem; }
+    .qualities p { color: var(--muted); font-size: .8rem; line-height: 1.6; }
+
+    .closing {
+      background:
+        linear-gradient(120deg, rgba(197,95,52,.22), transparent 35%),
+        var(--navy);
+      color: var(--white);
+      padding-block: clamp(6rem, 11vw, 10rem);
+    }
+    .closing .eyebrow { color: #ed9d75; }
+    .closing h2 { font-size: clamp(3.3rem, 6.5vw, 6.5rem); line-height: .98; max-width: 1100px; }
+    .closing p:not(.eyebrow) { color: rgba(255,255,255,.7); line-height: 1.7; max-width: 720px; }
+    .closing .button.primary { background: var(--white); border-color: var(--white); color: var(--navy); }
+    .closing .button.secondary { border-color: rgba(255,255,255,.5); color: var(--white); }
+    footer { align-items: flex-end; background: #051b2b; color: var(--white); display: flex; justify-content: space-between; padding-block: 3rem; }
+    footer strong, footer small { display: block; }
+    footer small, footer p { color: rgba(255,255,255,.48); font-size: .65rem; }
+    footer p { max-width: 460px; text-align: right; }
+    footer a { color: rgba(255,255,255,.78); text-underline-offset: .18em; }
+
+    .page-home main > section:not(.priority-hero) { display: none; }
+    .page-home .expertise-boundary { display: none; }
+    .page-home .priority-hero { padding-bottom: clamp(5rem, 8vw, 8rem); }
+    .detail-page main > section { display: none; }
+    .page-scope main > #scope,
+    .page-architecture main > #scale,
+    .page-verification main > #verification,
+    .page-fullstack main > #fullstack,
+    .page-scaleup main > #scaleup { display: block; }
+
+    @media (max-width: 1020px) {
+      .hero { grid-template-columns: 1fr; }
+      .priority-intro, .pillar-head { align-items: start; grid-template-columns: 1fr; }
+      .priority-intro > p:last-child, .pillar-head > div:last-child { max-width: 740px; }
+      .expertise-boundary { grid-template-columns: 1fr; }
+      .expertise-boundary-card { min-height: 0; }
+      .signal-grid { grid-template-columns: repeat(2, 1fr); }
+      .scale-map { grid-template-columns: 1fr; }
+      .growth-path { grid-template-columns: 1fr; }
+      .growth-path div { border-bottom: 1px solid rgba(255,255,255,.16); border-right: 0; min-height: 120px; }
+      .growth-path div:last-child { border-bottom: 0; }
+      .growth-path div:not(:last-child)::after { bottom: -.72rem; left: 50%; right: auto; top: auto; transform: rotate(90deg); }
+      .agent-loop { grid-template-columns: 1fr; }
+      .agent-loop ol { grid-template-columns: repeat(2, 1fr); }
+      .publication-bridge-head { align-items: start; grid-template-columns: 1fr; }
+      .publication-bridge-intro { max-width: 740px; }
+      .publication-grid { grid-template-columns: 1fr; }
+      .publication-card { min-height: 0; }
+      .translation-strip { grid-template-columns: repeat(2, 1fr); }
+      .translation-strip div:nth-child(2) { border-right: 0; }
+      .translation-strip div:nth-child(-n+2) { border-bottom: 1px solid rgba(255,255,255,.15); }
+      .scope-proof-grid { grid-template-columns: 1fr; }
+      .backend-reference { grid-template-columns: 1fr; }
+      .backend-symbols { grid-template-columns: repeat(3, 1fr); }
+      .backend-symbols span, .backend-symbols span:last-child { border: 1px solid var(--line); }
+      .scope-heading { align-items: start; grid-template-columns: 1fr; }
+      .scope-heading > p { max-width: 720px; }
+      .scope-readout { grid-template-columns: 1fr; }
+      .scope-selection { border-bottom: 1px solid rgba(255,255,255,.13); border-right: 0; }
+      .scope-legend small { flex-basis: 100%; margin-left: 0; }
+      .metrics { grid-template-columns: repeat(2, 1fr); }
+      .metrics article:nth-child(2) { border-right: 0; }
+      .metrics article:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
+      .section-intro { display: block; }
+      .section-intro > p:last-child { margin-top: 1.5rem; max-width: 720px; }
+      .stage-tabs { grid-template-columns: repeat(3, 1fr); }
+      .stage-tabs button:nth-child(3n) { border-right: 0; }
+      .stage-panel, .evidence-panel, .level-panel { grid-template-columns: 1fr; }
+      .evidence-visual { min-height: 480px; }
+      .qualities { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 680px) {
+      .shell { padding-inline: 1.2rem; }
+      header { min-height: 72px; }
+      .header-actions { gap: .6rem; }
+      nav { display: none; }
+      .github-top { font-size: .62rem; min-height: 36px; padding: .45rem .65rem; }
+      .hero { min-height: auto; padding-block: 4rem; }
+      h1 { font-size: clamp(3rem, 15vw, 4.4rem); }
+      .hero-card { min-height: 455px; }
+      .priority-hero { padding-block: 2.7rem 1.5rem; }
+      .priority-intro h1 { font-size: clamp(3rem, 14vw, 4.4rem); }
+      .signal-grid { grid-template-columns: 1fr; margin-top: 2rem; }
+      .signal-card { min-height: 245px; }
+      .signal-card h2 { font-size: 1.75rem; margin-top: 2.6rem; }
+      .scope-hero { padding-block: 2.4rem 3rem; }
+      .scope-heading { margin-bottom: 1.5rem; }
+      .scope-heading h2 { font-size: clamp(2.7rem, 13vw, 4rem); }
+      .scope-toolbar { align-items: flex-start; flex-direction: column; gap: .85rem; }
+      .scope-controls { justify-content: space-between; width: 100%; }
+      .scope-stage-strip { margin-left: 150px; }
+      .scope-chart { grid-template-columns: 150px minmax(1000px, 1fr); min-width: 1150px; }
+      .scope-readout dl { grid-template-columns: repeat(2, 1fr); }
+      .scope-readout dl div:nth-child(2) { border-right: 0; }
+      .scope-readout dl div:nth-child(-n+2) { border-bottom: 1px solid rgba(255,255,255,.1); }
+      .scope-legend { align-items: flex-start; flex-direction: column; }
+      .pillar-section { padding-block: 4rem; }
+      .pillar-head { gap: 1.5rem; margin-bottom: 2rem; }
+      .scale-map article { min-height: 235px; }
+      .agent-loop ol { grid-template-columns: 1fr; }
+      .agent-loop li { border-left: 0; border-top: 1px solid var(--line); }
+      .verification-grid { grid-template-columns: 1fr; }
+      .verification-lane { min-height: 360px; padding: 1.5rem; }
+      .photon-list-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .photon-list-meta div:nth-child(2n) { border-right: 0; }
+      .photon-list-meta div:last-child { grid-column: 1 / -1; }
+      .hardware-photo-flow { grid-template-columns: 1fr; }
+      .hardware-flow-arrow { min-height: 38px; transform: rotate(90deg); }
+      .hardware-flow-arrow small { display: none; }
+      .photon-loop { grid-template-columns: 1fr; }
+      .photon-loop div { min-height: 0; }
+      .photon-loop div + div { border-left: 0; border-top: 1px solid rgba(255,255,255,.16); }
+      .photon-loop div:not(:last-child)::after { bottom: -.65rem; left: 1rem; right: auto; top: auto; transform: rotate(90deg); }
+      .fullstack-svg { min-width: 980px; }
+      .backend-spec-grid { grid-template-columns: 1fr; }
+      .backend-spec-grid div { border-left: 0; border-top: 1px solid var(--line); min-height: 0; }
+      .backend-symbols { grid-template-columns: 1fr 1fr; }
+      .translation-strip { grid-template-columns: 1fr; }
+      .translation-strip div, .translation-strip div:nth-child(2) { border-bottom: 1px solid rgba(255,255,255,.15); border-right: 0; min-height: 105px; }
+      .translation-strip div:last-child { border-bottom: 0; }
+      .translation-strip div:not(:last-child)::after { bottom: -.65rem; left: 50%; right: auto; top: auto; transform: rotate(90deg); }
+      .metrics { grid-template-columns: 1fr; }
+      .metrics article, .metrics article:nth-child(2) { border-bottom: 1px solid var(--line); border-right: 0; min-height: 165px; }
+      h2 { font-size: clamp(2.6rem, 13vw, 4rem); }
+      .stage-tabs { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; }
+      .stage-tabs button, .stage-tabs button:nth-child(3n) { border-right: 1px solid var(--line); flex: 0 0 68%; scroll-snap-align: start; }
+      .stage-panel, .evidence-copy, .level-panel { padding: 1.5rem; }
+      .demo-grid { grid-template-columns: 1fr; }
+      .evidence-visual { min-height: 400px; padding: 1rem; }
+      .compiler-demo { grid-template-columns: 1fr; }
+      .levels { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; }
+      .levels button, .levels button:nth-child(4n), .levels button:nth-last-child(-n+4) { border: 1px solid var(--line); flex: 0 0 60%; scroll-snap-align: start; }
+      .level-panel dl { grid-template-columns: 1fr; }
+      .qualities { grid-template-columns: 1fr; }
+      footer { align-items: flex-start; flex-direction: column; gap: 1.2rem; }
+      footer p { text-align: left; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      .button { transition: none; }
+    }
+  </style>
+</head>
+<body class="detail-page page-verification">
+  <header class="shell">
+    <a class="identity" href="portfolio.html">
+      <strong>Jen-Yueh Hsiao</strong>
+      <small>Quantum Control Software Engineer</small>
+    </a>
+    <div class="header-actions">
+      <nav aria-label="Primary navigation">
+        <a href="portfolio.html">Overview</a>
+        <a href="scope.html">Timing</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="verification.html" aria-current="page">Verification</a>
+        <a href="fullstack.html">Full stack</a>
+        <a href="scaleup.html">How to scale up</a>
+      </nav>
+      <a class="github-top" href="https://github.com/Yueh-H" target="_blank" rel="noopener" aria-label="Open Jen-Yueh Hsiao's GitHub profile">GitHub profile <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+
+  <main>
+    <section class="priority-hero shell" id="top">
+      <div class="priority-intro">
+        <div>
+          <p class="eyebrow">Quantum Control Software Engineer</p>
+          <h1>Deterministic quantum control <em>from pulse intent to measurement-ready evidence.</em></h1>
+        </div>
+        <p>
+          Python control software for pulse compilation, FPGA-timed execution, AWG/DDS adapters,
+          instrument automation, photon acquisition and fail-closed verification.
+        </p>
+      </div>
+
+      <div class="signal-grid" aria-label="Four engineering priorities">
+        <a class="signal-card" href="scope.html" style="--signal-color:#c55f34">
+          <span class="signal-number">01 · TIMING</span>
+          <h2>Measurement-aware pulse validation</h2>
+          <p>Specify what real captures must prove across pulse width, alignment, phase window and repeatability.</p>
+          <span class="signal-proof">Width · alignment · phase · repeatability</span>
+        </a>
+        <a class="signal-card" href="architecture.html" style="--signal-color:#257a64">
+          <span class="signal-number">02 · ARCHITECTURE</span>
+          <h2>Registry and adapter-driven control</h2>
+          <p>Keep device I/O, qubit growth and future transport or photonic links outside orchestration branches.</p>
+          <span class="signal-proof">Maintainable · extensible · observable</span>
+        </a>
+        <a class="signal-card" href="verification.html" style="--signal-color:#6653a4">
+          <span class="signal-number">03 · VERIFICATION</span>
+          <h2>Software simulation + electrical emulation</h2>
+          <p>Exercise the same contracts through deterministic simulation and TTL/photon hardware before any ion claim.</p>
+          <span class="signal-proof">No-ion failure-path coverage</span>
+        </a>
+        <a class="signal-card" href="fullstack.html" style="--signal-color:#3c78a8">
+          <span class="signal-number">04 · FULL STACK</span>
+          <h2>OpenQASM → hardware → PMT evidence</h2>
+          <p>Preserve circuit identity through primitive compilation, backend execution, photon acquisition and analysis.</p>
+          <span class="signal-proof">Traceable circuit-to-photon ownership</span>
+        </a>
+      </div>
+
+      <div class="expertise-boundary" aria-label="Evidence boundary">
+        <article class="expertise-boundary-card" style="--boundary-color:#257a64">
+          <span>IMPLEMENTED</span>
+          <strong>Control contracts and verification</strong>
+          <p>Python orchestration, primitive compilation, deterministic simulation, TTL/photon emulation and traceable outputs.</p>
+        </article>
+        <article class="expertise-boundary-card" style="--boundary-color:#6653a4">
+          <span>INTEGRATION TARGET</span>
+          <strong>Spectrum microwave backend</strong>
+          <p>M4i.66xx AWG/DDS adapter, multi-tone carrier control, SSB upconversion and hardware-specific APIs.</p>
+        </article>
+        <article class="expertise-boundary-card" style="--boundary-color:#c55f34">
+          <span>EVIDENCE BOUNDARY</span>
+          <strong>Claims stop where evidence stops</strong>
+          <p>No personal Spectrum operation, eleQtron proprietary topology or physical-ion gate-fidelity claim.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="scope-hero shell" id="scope">
+      <div class="scope-heading">
+        <div>
+          <p class="eyebrow">01 · Measurement-aware timing validation</p>
+          <h2>A timing claim is not complete until the scope agrees.</h2>
+        </div>
+        <p>
+          The interactive trace is a literature-informed model of the intended sequence. It defines the
+          signals, timing relationships and acceptance questions that a real capture would need to verify.
+        </p>
+      </div>
+
+      <div class="scope-frame" aria-label="Interactive trapped-ion control sequence">
+        <div class="scope-toolbar">
+          <div>
+            <span class="scope-status"><i></i> SIMULATION READY</span>
+            <strong>LITERATURE_SEQ · ¹⁷¹Yb⁺</strong>
+          </div>
+          <div class="scope-controls">
+            <span id="scope-time">t = 0.000 ms</span>
+            <button id="scope-restart" type="button">Restart</button>
+            <button class="scope-play" id="scope-play" type="button" aria-pressed="false">Run sequence</button>
+          </div>
+        </div>
+
+        <div class="scope-stage-strip" id="scope-stage-strip" role="tablist" aria-label="Sequence stages"></div>
+
+        <div class="scope-scroll">
+          <div class="scope-chart">
+            <div class="scope-labels" id="scope-labels" aria-label="Control channels"></div>
+            <div class="scope-plot" id="scope-plot">
+              <svg id="scope-svg" viewBox="0 0 1000 464" preserveAspectRatio="none" role="img" aria-label="Amplitude traces by control channel and sequence stage"></svg>
+              <div class="scope-cursor" id="scope-cursor" aria-hidden="true"><span></span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="scope-readout" aria-live="polite">
+          <div class="scope-selection" id="scope-selection-panel">
+            <span id="scope-evidence">Published parameter</span>
+            <strong id="scope-selection">MW Qubit 1 · Gate operation</strong>
+            <a id="scope-reference" href="https://doi.org/10.1103/PhysRevX.15.021079">Ref [2] · PRX 15, 021079 (2025)</a>
+          </div>
+          <dl>
+            <div><dt><var>A / Ω</var>Amplitude</dt><dd id="scope-amplitude">Ω<sub>1</sub> / 2π = 94.8 kHz</dd></div>
+            <div><dt><var>f / ω</var>Frequency</dt><dd id="scope-frequency"><var>f</var><sub>μw</sub> ≈ 12.6 GHz</dd></div>
+            <div><dt><var>τ</var>Duration</dt><dd id="scope-duration">313 µs</dd></div>
+            <div><dt><var>φ</var>Phase</dt><dd id="scope-phase">φ(<var>t</var>) = 0.749 sin(2π · 94.8 kHz · <var>t</var>)</dd></div>
+          </dl>
+        </div>
+
+        <div class="scope-legend" id="scope-channel-legend">
+          <p class="scope-notation"><strong>Notation:</strong> <var>A</var> amplitude · <var>Ω/2π</var> Rabi rate · <var>f</var> frequency · <var>ω/2π</var> angular-frequency form · <var>τ</var> duration · <var>φ</var> phase · <var>Δ</var> detuning</p>
+          <small>Each channel has a fixed color. Pulse height is an ON/OFF envelope unless a paper reports intensity or Rabi frequency; stage widths are visually compressed.</small>
+        </div>
+      </div>
+
+      <p class="scope-composite-note">
+        <strong>Evidence boundary:</strong> this is a composite literature model, not one experimental shot and not eleQtron proprietary calibration. Ref&nbsp;[1] reports the cooling sequence at an axial frequency of 117.48(11)&nbsp;kHz; Ref&nbsp;[2] reports the MAGIC gate in a different setup at 98.08&nbsp;kHz. Unpublished hardware settings are shown as <strong>N/R</strong> (not reported).
+      </p>
+      <p class="scope-sources">
+        <strong>References:</strong>
+        [1] <a href="https://doi.org/10.1080/09500340.2017.1401137">Sriarunothai et al., J. Mod. Opt. 65, 560–567 (2018)</a> ·
+        [2] <a href="https://doi.org/10.1103/PhysRevX.15.021079">Nünnerich et al., Phys. Rev. X 15, 021079 (2025)</a> ·
+        [3] <a href="https://eleqtron.com/en/press/">eleQtron · MAGIC uses radio-frequency control</a>
+      </p>
+
+      <div class="scope-system-study" aria-labelledby="scope-system-title">
+        <div class="scope-system-head">
+          <div>
+            <span>Public-evidence system study</span>
+            <h3 id="scope-system-title">The scope is an engineering sidecar—not the shot-loop data plane.</h3>
+          </div>
+          <p>
+            University of Siegen apparatus descriptions place deterministic sequencing, detector acquisition
+            and state discrimination inside the experiment loop. Oscilloscopes observe selected electrical
+            nodes through probes or splitters for commissioning, validation and debugging.
+          </p>
+        </div>
+
+        <div class="scope-system-grid">
+          <article class="scope-system-card">
+            <span>Main shot loop · published Siegen lineage</span>
+            <div class="scope-path" aria-label="Deterministic experiment and readout path">
+              <div><b>01 · Schedule</b><small>Python or host software compiles the experiment; a real-time sequencer owns TTL triggers and deterministic I/O.</small></div>
+              <div><b>02 · Drive</b><small>AOM/EOM channels prepare and detect; AWG/DDS plus microwave conversion deliver coherent control.</small></div>
+              <div><b>03 · Fluoresce</b><small>369 nm emission passes collection optics, spatial filtering and a narrow-band optical filter.</small></div>
+              <div><b>04 · Acquire</b><small>EMCCD, PMT or SPAD data enters a frame grabber, counter, TDC, ADC or FPGA for classification and feedback.</small></div>
+            </div>
+          </article>
+
+          <article class="scope-system-card sidecar">
+            <span>Engineering sidecar · diagnostic taps</span>
+            <ul class="scope-taps">
+              <li><strong>Laser lock</strong>Photodiode, cavity transmission and error signal.</li>
+              <li><strong>RF / microwave</strong>IF envelope, trigger, mixer or crystal-detector output.</li>
+              <li><strong>Clock / trigger</strong>TTL fan-out, camera-ready and AWG trigger alignment, skew and jitter.</li>
+              <li><strong>Detector front end</strong>Pulse amplitude, noise, threshold, saturation and signal integrity.</li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="scope-system-verdict">
+          <span class="scope-boundary-label">Software boundary</span>
+          <p>
+            Python/SCPI can configure the scope, acquire waveforms and emit commissioning, calibration or
+            monitoring artifacts. The real-time controller still owns shot scheduling, while detector interfaces
+            and analysis software own structured photon counts, frames, timestamps and bright/dark decisions.
+          </p>
+          <small><strong>Not claimed:</strong> eleQtron's current oscilloscope vendor, bandwidth, sample rate, channel count or installed topology are not public.</small>
+        </div>
+
+        <p class="scope-study-sources">
+          <strong>System-study references:</strong>
+          [4] <a href="https://dspace.ub.uni-siegen.de/entities/publication/1252003d-7772-4886-95b2-3b8fbbc28265">Piltz, 2016 · EMCCD/PMT triggering and ADwin sequencing</a> ·
+          [5] <a href="https://dspace.ub.uni-siegen.de/entities/publication/7fc9c091-b402-409c-9671-7529e1edaf5f">Huber, 2024 · AWG hand-off and image feedback</a> ·
+          [6] <a href="https://eleqtron.com/en/jobs/software-engineer-python-control-software-f-m-d/">eleQtron · Python control software and programmatic device control</a> ·
+          [7] <a href="https://qci.dlr.de/qsea-ii/">DLR QSea II · SPAD and control-electronics integration direction</a>
+        </p>
+      </div>
+
+      <div class="scope-proof-grid" aria-label="Oscilloscope verification safeguards">
+        <article><strong>Capture integrity</strong><p>Requested window, sample depth and scope readback must agree. A plausible trace from a shortened pre-trigger record is rejected.</p></article>
+        <article><strong>Shot alignment</strong><p>All channels must share one record length, and the expected dark window must prove that the capture contains the intended shot phase.</p></article>
+        <article><strong>Reproducible consensus</strong><p>Repeated captures must agree numerically. A conflicting capture stays a disagreement; it is never averaged into a green result.</p></article>
+      </div>
+    </section>
+
+    <section class="pillar-section alt" id="scale">
+      <div class="shell">
+        <div class="pillar-head">
+          <div>
+            <p class="eyebrow">02 · Extensibility and maintainability</p>
+            <h2>Scale qubits by adding contracts—not branches.</h2>
+          </div>
+          <div>
+            <p>The orchestration core should not care whether control stays in one zone, crosses a shuttling boundary or reaches another module through a photonic link. Hardware-specific behavior belongs behind registries and adapters.</p>
+            <span class="claim-tag">Core mechanisms implemented</span>
+            <span class="claim-tag planned">Shuttling & photonic links: architecture targets</span>
+          </div>
+        </div>
+
+        <div class="scale-map">
+          <article>
+            <span>CONTRACT SURFACE</span>
+            <h3>One source of truth</h3>
+            <p>Process, dataset and backend registries define what exists. A new lane cannot silently omit its timing probe, readback contract or safety gate.</p>
+          </article>
+          <article>
+            <span>ADAPTER BOUNDARY</span>
+            <h3>Hardware owns its I/O</h3>
+            <p>The implemented control contract keeps orchestration separate from device I/O. Spectrum M4i.66xx/DDS is modelled as an eleQtron-facing adapter target; shuttling and photonic links enter through the same seam—not an <code>if qubits &gt; N</code> rewrite.</p>
+          </article>
+          <article>
+            <span>MAINTENANCE SURFACE</span>
+            <h3>Agents can change it safely</h3>
+            <p>Code maps identify ownership; contract tests detect registry drift; fail-closed admission blocks incomplete capability or stale runtime evidence before execution.</p>
+          </article>
+        </div>
+
+        <div class="growth-path" aria-label="Qubit scaling strategy">
+          <div><span>CURRENT CONTROL MODEL</span><strong>Single control region</strong><small>Registry-driven qubit, pair, PMT and calibration contracts.</small></div>
+          <div><span>EXTENSION TARGET</span><strong>Multi-zone shuttling</strong><small>Transport plan becomes a scheduled adapter with explicit timing and hand-off evidence.</small></div>
+          <div><span>EXTENSION TARGET</span><strong>Photonic module link</strong><small>Remote entanglement becomes another typed execution/readout lane with heralding provenance.</small></div>
+        </div>
+
+        <div class="agent-loop">
+          <strong>Agent maintenance loop</strong>
+          <ol>
+            <li><b>1 · Read contract</b>Locate registry, dataset owner and evidence boundary.</li>
+            <li><b>2 · Add adapter</b>Keep device-specific I/O outside orchestration.</li>
+            <li><b>3 · Run guards</b>Catch drift, stale mappings and unsupported paths.</li>
+            <li><b>4 · Emit evidence</b>Retain provenance, limitation and terminal outcome.</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <section class="pillar-section" id="verification">
+      <div class="shell">
+        <div class="pillar-head">
+          <div>
+            <p class="eyebrow">03 · Timing verification system</p>
+            <h2>Test the same contract through two independent realities.</h2>
+          </div>
+          <div>
+            <p>A fast deterministic simulator checks logic and data contracts. An electrically live lane runs the production hardware-timed control core with real TTL/DDS envelopes and a controlled photon source—still without ions.</p>
+            <span class="claim-tag">Verification lanes implemented</span>
+          </div>
+        </div>
+
+        <div class="verification-grid">
+          <article class="verification-lane">
+            <span>LANE A · SOFTWARE</span>
+            <h3>Deterministic software simulation</h3>
+            <p>Use <strong>software-sim</strong> to compile the exact primitive OpenQASM and generate a synthetic photon-by-photon event list—without lab network access or hardware.</p>
+            <div class="photon-list-card" aria-label="Seeded simulated photon event list">
+              <div class="photon-list-head"><span>SOFTWARE-SIM OUTPUT · PHOTON LIST</span><code>PhotonEvent[]</code></div>
+              <dl class="photon-list-meta">
+                <div><dt>Run</dt><dd>sim-0042</dd></div>
+                <div><dt>Shot</dt><dd>017</dd></div>
+                <div><dt>Gate</dt><dd>0–200 µs</dd></div>
+                <div><dt>State</dt><dd>BRIGHT</dd></div>
+                <div><dt>Seed</dt><dd>42</dd></div>
+              </dl>
+              <div class="photon-svg-wrap">
+                <svg class="photon-event-svg" viewBox="0 0 460 230" role="img" aria-labelledby="photon-svg-title photon-svg-desc">
+                  <title id="photon-svg-title">Software simulator generating a synthetic photon event list</title>
+                  <desc id="photon-svg-desc">OpenQASM, acquisition-gate configuration and a fixed seed enter software-sim. The simulator generates a PhotonEvent array containing six synthetic photon timestamps, which is then consumed by the same classifier used for acquisition data.</desc>
+                  <defs>
+                    <marker id="photon-flow-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                      <path d="M 0 0 L 8 4 L 0 8 z" fill="#438169"></path>
+                    </marker>
+                  </defs>
+
+                  <text x="20" y="20" class="svg-title">SOFTWARE-SIM GENERATES THE PHOTON LIST</text>
+                  <text x="20" y="35" class="svg-kicker">SYNTHETIC EVENTS · NO LAB NETWORK · NO HARDWARE REQUIRED</text>
+
+                  <g class="node">
+                    <rect x="18" y="55" width="106" height="108" rx="5"></rect>
+                    <text x="30" y="74" class="node-label">SIMULATION INPUT</text>
+                    <text x="30" y="96" class="node-title">OpenQASM</text>
+                    <text x="30" y="113" class="node-copy">primitive circuit</text>
+                    <text x="30" y="132" class="node-copy">gate = 200 µs</text>
+                    <text x="30" y="149" class="node-copy">seed = 42</text>
+                  </g>
+
+                  <line x1="124" y1="109" x2="151" y2="109" class="flow-arrow" marker-end="url(#photon-flow-arrow)"></line>
+
+                  <g class="node node-emphasis">
+                    <rect x="154" y="47" width="132" height="124" rx="6"></rect>
+                    <text x="220" y="69" class="node-label" text-anchor="middle">SOFTWARE EMULATOR</text>
+                    <text x="220" y="92" class="node-title" text-anchor="middle">software-sim</text>
+                    <rect x="176" y="104" width="88" height="18" rx="9" class="sim-badge"></rect>
+                    <text x="220" y="116.5" class="sim-badge-copy">GENERATE EVENTS</text>
+                    <text x="220" y="141" class="node-copy" text-anchor="middle">sample photon times</text>
+                    <text x="220" y="156" class="node-copy" text-anchor="middle">emit PhotonEvent[]</text>
+                  </g>
+
+                  <line x1="286" y1="109" x2="313" y2="109" class="flow-arrow" marker-end="url(#photon-flow-arrow)"></line>
+
+                  <g class="node node-output">
+                    <rect x="316" y="39" width="126" height="140" rx="5"></rect>
+                    <text x="328" y="59" class="node-label">SIMULATED OUTPUT</text>
+                    <text x="328" y="80" class="node-title">PhotonEvent[]</text>
+                    <line x1="328" y1="91" x2="430" y2="91" class="output-row"></line>
+                    <text x="328" y="108" class="output-time">t = 12.4, 18.7 µs</text>
+                    <text x="328" y="125" class="output-time">t = 31.2, 67.9 µs</text>
+                    <text x="328" y="142" class="output-time">t = 103.4, 151.8 µs</text>
+                    <line x1="328" y1="151" x2="430" y2="151" class="output-row"></line>
+                    <text x="328" y="168" class="node-copy">count = 6 · BRIGHT</text>
+                  </g>
+
+                  <rect x="18" y="195" width="424" height="25" rx="4" class="contract-band"></rect>
+                  <text x="230" y="211" class="contract-copy">software-sim output → same PhotonEvent[] API → same classifier</text>
+                </svg>
+              </div>
+              <div class="photon-list-values"><span>t<sub>photon</sub> [µs]</span><code>[12.4, 18.7, 31.2, 67.9, 103.4, 151.8]</code></div>
+              <div class="photon-list-result">
+                <div><small>Count</small><strong>6</strong></div>
+                <div><small>Decision</small><strong class="bright">BRIGHT</strong></div>
+                <div><small>Replay</small><strong>IDENTICAL</strong></div>
+              </div>
+            </div>
+            <p class="photon-sim-note"><strong>Key point:</strong> this is a photon list created by <code>software-sim</code>, not a detector capture. It exercises the same <code>PhotonEvent[]</code> data contract and classifier used by the acquisition pipeline.</p>
+            <ul>
+              <li>Same primitive circuit and execution contract</li>
+              <li>Deterministic replay and evidence hash</li>
+              <li>Freshness, all-dark and capability failures are injectable</li>
+              <li>Proves software behavior—not RTIO or wiring</li>
+            </ul>
+          </article>
+          <article class="verification-lane electrical">
+            <span>LANE B · TTL / PHOTON EMULATION</span>
+            <div class="hardware-photo-flow" aria-label="Kasli-SoC connected to a Sinara DIO SMA TTL module through EEM">
+              <figure class="hardware-photo-card">
+                <div class="hardware-symbol" aria-hidden="true">KASLI-SoC<br>FPGA / RTIO</div>
+                <figcaption><b>1 · Kasli-SoC</b><small>ARTIQ kernel + FPGA-backed RTIO scheduler</small></figcaption>
+              </figure>
+              <div class="hardware-flow-arrow" aria-hidden="true">→<small>EEM / RTIO</small></div>
+              <figure class="hardware-photo-card">
+                <div class="hardware-symbol" aria-hidden="true">DIO SMA<br>TTL I/O</div>
+                <figcaption><b>2 · Sinara DIO SMA</b><small>8 SMA TTL I/O · switchable 50 Ω termination</small></figcaption>
+              </figure>
+            </div>
+            <h3>Use one Sinara SMA-TTL card as pulse source and detector input.</h3>
+            <p>Kasli-SoC schedules RTIO events on the DIO SMA. Configure bank A as output and bank B as input, enable the required 50 Ω termination, then connect one SMA coax cable to create a physical photon-pulse loopback.</p>
+            <div class="photon-loop" aria-label="Three-step photon-emulator loopback">
+              <div><span>01 · EMIT</span><b>IO0 · output</b><small>Generate deterministic or synthetic photon-arrival TTL edges.</small></div>
+              <div><span>02 · LOOPBACK</span><b>50 Ω SMA coax</b><small>Wire IO0 from the output bank directly into IO4.</small></div>
+              <div><span>03 · COUNT</span><b>IO4 · input</b><small>Gate, timestamp and count rising edges as photon events.</small></div>
+            </div>
+            <p class="photon-emulator-recipe"><strong>Physical wiring:</strong> Kasli-SoC ↔ EEM cable ↔ DIO SMA; then IO0 (output bank) → 50 Ω SMA coax → IO4 (input bank).</p>
+            <ul>
+              <li>Real FPGA-backed scheduling and deterministic timeline</li>
+              <li>Two isolated 4-channel SMA banks with per-bank direction</li>
+              <li>Switchable 50 Ω termination · 5 ns minimum pulse width</li>
+              <li>Controlled photon counts through the acquisition boundary</li>
+              <li>Proves electrical/dataflow integration—not ion physics</li>
+            </ul>
+            <p class="hardware-source-note">Hardware references: <a href="https://sinara.technosystem.pl/modules/kasli-soc/">Kasli-SoC</a> and <a href="https://sinara.technosystem.pl/modules/dio-sma-2/">DIO SMA</a>, Sinara / TechnoSystem. Specifications: M-Labs <a href="https://m-labs.hk/docs/sinara-datasheets/1125.pdf">1125 Kasli-SoC</a> and <a href="https://m-labs.hk/docs/sinara-datasheets/2118-2128.pdf">2128 SMA-TTL</a> datasheets.</p>
+          </article>
+        </div>
+        <p class="verification-boundary"><strong>Fail-closed evidence ladder:</strong> software-sim results cannot enter calibration; electrically live results cannot claim state preparation or gate fidelity; physical-ion verified capability remains explicitly separate.</p>
+      </div>
+    </section>
+
+    <section class="pillar-section alt" id="fullstack">
+      <div class="shell">
+        <div class="pillar-head">
+          <div>
+            <p class="eyebrow">04 · Circuit-to-photon full stack</p>
+            <h2>Own every boundary from algorithm to evidence.</h2>
+          </div>
+          <div>
+            <p>The system does not stop at compilation or pulse generation. It carries circuit identity through execution, photon acquisition, analysis and a claim that includes its own limitation.</p>
+            <span class="claim-tag">OpenQASM → control contract → counts implemented</span>
+            <span class="claim-tag planned">Spectrum M4i.66xx AWG/DDS: integration target</span>
+          </div>
+        </div>
+
+        <div class="fullstack-svg-wrap">
+          <svg class="fullstack-svg" viewBox="0 0 1400 680" role="img" aria-labelledby="fullstack-svg-title fullstack-svg-desc">
+            <title id="fullstack-svg-title">Quantum algorithm to control and evidence dataflow</title>
+            <desc id="fullstack-svg-desc">A two-row pipeline from a quantum circuit through OpenQASM, compilation, primitive gates, control admission, a Spectrum M4i.66xx AWG and DDS integration target, PMT photon acquisition, and a traceable evidence bundle.</desc>
+            <defs>
+              <marker id="arrow-mint" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#8cd7b9"></path>
+              </marker>
+              <marker id="arrow-copper" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#ed9d75"></path>
+              </marker>
+              <pattern id="scope-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+                <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#8cd7b9" stroke-opacity=".08" stroke-width="1"></path>
+              </pattern>
+            </defs>
+
+            <rect width="1400" height="680" fill="#061724"></rect>
+            <rect x="0" y="0" width="1400" height="680" fill="url(#scope-grid)"></rect>
+            <text x="52" y="48" class="lane-label">CIRCUIT → CONTROL → PHOTON → EVIDENCE</text>
+            <g transform="translate(1020 25)">
+              <circle cx="0" cy="17" r="5" fill="#8cd7b9"></circle><text x="13" y="21" class="state-implemented">IMPLEMENTED</text>
+              <circle cx="118" cy="17" r="5" fill="#c1b3ef"></circle><text x="131" y="21" class="state-target">ADAPTER TARGET</text>
+              <circle cx="264" cy="17" r="5" fill="#f2a07a"></circle><text x="277" y="21" class="state-measured">MEASURED</text>
+            </g>
+
+            <text x="52" y="94" class="lane-label">SOFTWARE PLANE</text>
+            <line x1="52" y1="108" x2="1348" y2="108" stroke="#8cd7b9" stroke-opacity=".25"></line>
+
+            <g transform="translate(70 132)">
+              <rect width="250" height="150" rx="7" fill="#0a2030" stroke="#77a9ff" stroke-width="2"></rect>
+              <text x="18" y="26" class="node-number">01 · INTENT</text>
+              <text x="18" y="57" class="node-title">Quantum algorithm</text>
+              <g transform="translate(18 76)">
+                <rect width="47" height="28" rx="4" fill="#173853" stroke="#77a9ff"></rect><text x="17" y="18" class="node-code">H</text>
+                <rect x="57" width="56" height="28" rx="4" fill="#173853" stroke="#77a9ff"></rect><text x="70" y="18" class="node-code">XX</text>
+                <rect x="123" width="91" height="28" rx="4" fill="#173853" stroke="#77a9ff"></rect><text x="137" y="18" class="node-code">MEASURE</text>
+              </g>
+              <text x="18" y="128" class="node-copy">Gate intent + measurement contract</text>
+              <text x="18" y="143" class="state-implemented">INPUT CONTRACT</text>
+            </g>
+
+            <path d="M 320 207 H 382" fill="none" stroke="#8cd7b9" stroke-width="2" marker-end="url(#arrow-mint)"></path>
+            <text x="335" y="194" class="node-code">serialize</text>
+
+            <g transform="translate(390 132)">
+              <rect width="250" height="150" rx="7" fill="#0a2030" stroke="#4dc3c7" stroke-width="2"></rect>
+              <text x="18" y="26" class="node-number">02 · PORTABLE IR</text>
+              <text x="18" y="57" class="node-title">OpenQASM 3</text>
+              <text x="18" y="83" class="node-code">OPENQASM 3.0;</text>
+              <text x="18" y="101" class="node-code">h q[0]; xx q[0], q[1];</text>
+              <text x="18" y="128" class="node-copy">Stable circuit identity + SHA-256</text>
+              <text x="18" y="143" class="state-implemented">IMPLEMENTED</text>
+            </g>
+
+            <path d="M 640 207 H 702" fill="none" stroke="#8cd7b9" stroke-width="2" marker-end="url(#arrow-mint)"></path>
+            <text x="649" y="194" class="node-code">compile</text>
+
+            <g transform="translate(710 132)">
+              <rect width="250" height="150" rx="7" fill="#0a2030" stroke="#75d3a7" stroke-width="2"></rect>
+              <text x="18" y="26" class="node-number">03 · COMPILER</text>
+              <text x="18" y="57" class="node-title">pytket + equivalence</text>
+              <text x="18" y="82" class="node-code">DecomposeBoxes → AutoRebase</text>
+              <text x="18" y="100" class="node-code">RemoveRedundancies → AutoRebase</text>
+              <text x="18" y="128" class="node-copy">QCEC / simulator acceptance policy</text>
+              <text x="18" y="143" class="state-implemented">SOFTWARE VERIFIED</text>
+            </g>
+
+            <path d="M 960 207 H 1022" fill="none" stroke="#8cd7b9" stroke-width="2" marker-end="url(#arrow-mint)"></path>
+            <text x="970" y="194" class="node-code">rebase</text>
+
+            <g transform="translate(1030 132)">
+              <rect width="300" height="150" rx="7" fill="#0a2030" stroke="#e5c35a" stroke-width="2"></rect>
+              <text x="18" y="26" class="node-number">04 · HARDWARE IR</text>
+              <text x="18" y="57" class="node-title">Primitive QASM</text>
+              <g transform="translate(18 76)">
+                <rect width="48" height="28" rx="4" fill="#332f24" stroke="#e5c35a"></rect><text x="14" y="18" class="node-code">Rx</text>
+                <rect x="58" width="48" height="28" rx="4" fill="#332f24" stroke="#e5c35a"></rect><text x="72" y="18" class="node-code">Ry</text>
+                <rect x="116" width="48" height="28" rx="4" fill="#332f24" stroke="#e5c35a"></rect><text x="130" y="18" class="node-code">Rz</text>
+                <rect x="174" width="91" height="28" rx="4" fill="#332f24" stroke="#e5c35a"></rect><text x="187" y="18" class="node-code">XXPhase</text>
+              </g>
+              <text x="18" y="128" class="node-copy">Exact primitive events retained in evidence</text>
+              <text x="18" y="143" class="state-implemented">EQUIVALENCE CHECKED</text>
+            </g>
+
+            <path d="M 1180 282 V 350" fill="none" stroke="#ed9d75" stroke-width="2.4" marker-end="url(#arrow-copper)"></path>
+            <text x="1192" y="319" class="node-code">admit + schedule</text>
+
+            <text x="52" y="345" class="lane-label">CONTROL / HARDWARE / READOUT PLANE</text>
+            <line x1="52" y1="359" x2="1348" y2="359" stroke="#ed9d75" stroke-opacity=".28"></line>
+
+            <g transform="translate(1030 382)">
+              <rect width="300" height="178" rx="7" fill="#0a2030" stroke="#f28c5b" stroke-width="2"></rect>
+              <text x="18" y="26" class="node-number">05 · CONTROL CONTRACT</text>
+              <text x="18" y="57" class="node-title">Control pipeline</text>
+              <text x="18" y="83" class="node-code">typed config · capability gate</text>
+              <text x="18" y="101" class="node-code">timing plan · runtime hashes</text>
+              <path d="M 18 124 h 232" stroke="#f28c5b" stroke-opacity=".35"></path>
+              <text x="18" y="147" class="node-copy">Fail closed before hardware execution</text>
+              <text x="18" y="164" class="state-implemented">IMPLEMENTED</text>
+            </g>
+
+            <path d="M 1030 471 H 968" fill="none" stroke="#ed9d75" stroke-width="2.4" marker-end="url(#arrow-copper)"></path>
+            <text x="972" y="458" class="node-code">dispatch</text>
+
+            <g transform="translate(710 382)">
+              <rect width="250" height="178" rx="7" fill="#0a2030" stroke="#aa8cf2" stroke-width="2"></rect>
+              <text x="18" y="26" class="node-number">06 · MICROWAVE BACKEND</text>
+              <text x="18" y="57" class="node-title">Spectrum AWG / DDS</text>
+              <rect x="18" y="75" width="214" height="34" rx="4" fill="#251f3b" stroke="#aa8cf2" stroke-dasharray="5 4"></rect>
+              <text x="31" y="96" class="node-code">M4i.66xx + DDS</text><text x="174" y="96" class="state-target">TARGET</text>
+              <rect x="18" y="118" width="214" height="34" rx="4" fill="#251f3b" stroke="#aa8cf2" stroke-dasharray="5 4"></rect>
+              <text x="31" y="139" class="node-code">SSB mixer → 12.64 GHz</text>
+              <text x="18" y="166" class="state-target">20 CARRIERS/OUTPUT · 6.4 NS COMMANDS</text>
+            </g>
+
+            <path d="M 710 471 H 648" fill="none" stroke="#8cd7b9" stroke-width="2.4" marker-end="url(#arrow-mint)"></path>
+            <text x="655" y="458" class="node-code">acquire</text>
+
+            <g transform="translate(390 382)">
+              <rect width="250" height="178" rx="7" fill="#0a2030" stroke="#f092c2" stroke-width="2"></rect>
+              <text x="18" y="26" class="node-number">07 · READOUT</text>
+              <text x="18" y="57" class="node-title">PMT / photon counts</text>
+              <g transform="translate(18 76)">
+                <rect width="22" height="54" rx="3" fill="#3a2941" stroke="#f092c2"></rect>
+                <rect x="29" width="22" height="41" y="13" rx="3" fill="#3a2941" stroke="#f092c2"></rect>
+                <rect x="58" width="22" height="48" y="6" rx="3" fill="#3a2941" stroke="#f092c2"></rect>
+                <rect x="87" width="22" height="30" y="24" rx="3" fill="#3a2941" stroke="#f092c2"></rect>
+                <path d="M 125 42 h 12 v -28 h 20 v 28 h 18" fill="none" stroke="#f092c2" stroke-width="2"></path>
+              </g>
+              <text x="18" y="147" class="node-copy">Freshness + all-dark health gates</text>
+              <text x="18" y="164" class="state-implemented">IMPLEMENTED CONTRACTS</text>
+            </g>
+
+            <path d="M 390 471 H 328" fill="none" stroke="#8cd7b9" stroke-width="2.4" marker-end="url(#arrow-mint)"></path>
+            <text x="330" y="458" class="node-code">analyze</text>
+
+            <g transform="translate(70 382)">
+              <rect width="250" height="178" rx="7" fill="#0a2030" stroke="#e5c35a" stroke-width="2"></rect>
+              <text x="18" y="26" class="node-number">08 · CLAIM</text>
+              <text x="18" y="57" class="node-title">Evidence bundle</text>
+              <text x="18" y="84" class="node-code">counts + fidelity</text>
+              <text x="18" y="102" class="node-code">provenance + runtime hashes</text>
+              <text x="18" y="120" class="node-code">terminal state + limitation</text>
+              <path d="M 18 139 h 210" stroke="#e5c35a" stroke-opacity=".35"></path>
+              <text x="18" y="164" class="state-implemented">TRACEABLE OUTPUT</text>
+            </g>
+
+            <g transform="translate(70 605)">
+              <rect width="1260" height="40" rx="5" fill="#081d2c" stroke="#ffffff" stroke-opacity=".12"></rect>
+              <circle cx="22" cy="20" r="5" fill="#75d3a7"></circle>
+              <text x="37" y="24" class="node-copy">Each hand-off carries identity, capability, freshness and a claim boundary.</text>
+              <text x="808" y="24" class="state-target">SPECTRUM PATH IS AN INTEGRATION TARGET — NOT MY SHIPPED HARDWARE</text>
+            </g>
+          </svg>
+        </div>
+        <p class="fullstack-svg-caption">The diagram distinguishes implemented software contracts from the publicly documented eleQtron microwave backend, which is presented as an integration target rather than personal hands-on evidence. Horizontal scrolling is available on narrow screens.</p>
+
+        <div class="backend-reference" aria-labelledby="backend-reference-title">
+          <div class="backend-chain">
+            <span>PUBLIC ELEQTRON QUBIT-CONTROL PATH · REF [4]</span>
+            <h3 id="backend-reference-title">Python contract to microwave carrier.</h3>
+            <code>Python / control services<br>↓<br>Spectrum M4i.66xx AWG + M4i.66xx-DDS<br>↓<br>SSB mixer + microwave LO<br>↓<br><var>f<sub>μw</sub></var> ≈ 12.64 GHz → <sup>171</sup>Yb<sup>+</sup> MAGIC processor</code>
+          </div>
+          <div class="backend-details">
+            <p>Spectrum’s official eleQtron case study identifies the M4i.66xx series as the microwave qubit-control AWG family. The control-software and FPGA boundaries are consistent with eleQtron’s public engineering roles: Python APIs/data interfaces above hardware-specific I/O, and FPGA signal generation plus real-time feedback below.</p>
+            <div class="backend-symbols" aria-label="DDS carrier parameter notation">
+              <span><var>f<sub>k</sub></var><small>carrier frequency</small></span>
+              <span><var>φ<sub>k</sub></var><small>carrier phase</small></span>
+              <span><var>A<sub>k</sub></var><small>carrier amplitude</small></span>
+              <span><var>df<sub>k</sub>/dt</var><small>frequency slope</small></span>
+              <span><var>dA<sub>k</sub>/dt</var><small>amplitude slope</small></span>
+            </div>
+            <div class="backend-spec-grid" aria-label="Published Spectrum backend capabilities">
+              <div><strong>16 bit · up to 1.25 GS/s</strong><span>PCIe AWG family; one, two or four synchronous channels.</span></div>
+              <div><strong><var>k</var> = 1…20 carriers/output</strong><span>Each carrier exposes <var>f<sub>k</sub></var>, <var>φ<sub>k</sub></var>, <var>A<sub>k</sub></var>, <var>df<sub>k</sub>/dt</var> and <var>dA<sub>k</sub>/dt</var>.</span></div>
+              <div><strong>Δ<var>t</var><sub>cmd</sub> ≈ 6.4 ns</strong><span><var>f<sub>μw</sub></var> ≈ 12.64 GHz after SSB mixing; Δ<var>f<sub>ion</sub></var> ≈ 3–5 MHz.</span></div>
+            </div>
+            <p class="backend-refs"><strong>References:</strong> [4] <a href="https://spectrum-instrumentation.com/news/202510_DDS_enables_microwave_quantum_computers.php" target="_blank" rel="noopener">Spectrum Instrumentation · DDS technology enables microwave ion control for quantum computing</a> · [5] <a href="https://eleqtron.com/en/jobs/software-engineer-python-control-software-f-m-d/" target="_blank" rel="noopener">eleQtron · Senior Software Engineer—Python control software</a> · [6] <a href="https://eleqtron.com/en/jobs/fpga-engineer-quantum-computing-f-m-d/" target="_blank" rel="noopener">eleQtron · FPGA Engineer—Quantum Computing</a></p>
+            <p class="backend-boundary"><strong>Claim boundary:</strong> the public source confirms the M4i.66xx series, not an exact installed submodel. M4i.6631 appears in the article image caption only. No claim is made about eleQtron’s laser, camera, trap-DAC or laboratory-wide sequencer stack.</p>
+          </div>
+        </div>
+
+        <div class="publication-bridge" aria-labelledby="publication-bridge-title">
+          <div class="publication-bridge-head">
+            <div>
+              <p class="eyebrow">Selected research · application bridge</p>
+              <h3 id="publication-bridge-title">Translate application questions into executable quantum workflows.</h3>
+            </div>
+            <p class="publication-bridge-intro">Collaborations across quantum machine learning, generative chemistry and quantum chemistry gave me a working vocabulary on both sides of the interface: domain objectives and benchmarks on one side; circuits, simulators, hardware constraints and defensible evidence on the other. <a href="https://scholar.google.com/citations?user=HxzfXY4AAAAJ&amp;hl=en" target="_blank" rel="noopener">Google Scholar profile ↗</a></p>
+          </div>
+
+          <div class="translation-strip" aria-label="Cross-team translation path">
+            <div><span>01 · ASK</span><strong>Application objective &amp; success metric</strong></div>
+            <div><span>02 · MODEL</span><strong>Physics assumptions &amp; algorithm choice</strong></div>
+            <div><span>03 · EXECUTE</span><strong>Circuit, backend &amp; resource constraints</strong></div>
+            <div><span>04 · EXPLAIN</span><strong>Evidence, benchmark &amp; limitations</strong></div>
+          </div>
+
+          <div class="publication-grid">
+            <article class="publication-card">
+              <span class="publication-type">QUANTUM MACHINE LEARNING · PREPRINT</span>
+              <h4>Unentangled quantum reinforcement learning agents in the OpenAI Gym</h4>
+              <p class="publication-meta">First author · arXiv:2203.14348 · 2022</p>
+              <p class="publication-translation"><strong>Application → experiment</strong>Turned standard reinforcement-learning tasks and metrics into a single-qubit variational workflow, classical post-processing and execution on real IBM quantum machines.</p>
+              <a class="publication-link" href="https://arxiv.org/abs/2203.14348" target="_blank" rel="noopener">Read the arXiv preprint</a>
+            </article>
+
+            <article class="publication-card">
+              <span class="publication-type">GENERATIVE CHEMISTRY · JOURNAL</span>
+              <h4>Exploring the Advantages of Quantum Generative Adversarial Networks in Generative Chemistry</h4>
+              <p class="publication-meta">Co-author · J. Chem. Inf. Model. 63, 3307–3318 · 2023</p>
+              <p class="publication-translation"><strong>Domain objective → hybrid model</strong>Connected small-molecule generation goals to hybrid quantum-classical GAN components, then compared physicochemical, goal-directed and validity trade-offs.</p>
+              <a class="publication-link" href="https://pubs.acs.org/doi/10.1021/acs.jcim.3c00562" target="_blank" rel="noopener">Read the ACS paper</a>
+            </article>
+
+            <article class="publication-card">
+              <span class="publication-type">QUANTUM CHEMISTRY · JOURNAL</span>
+              <h4>Quantum simulation of preferred tautomeric state prediction</h4>
+              <p class="publication-meta">Co-author · npj Quantum Information 9, 102 · 2023</p>
+              <p class="publication-translation"><strong>Scientific workflow → resource constraints</strong>Mapped a drug-discovery question through active-space selection, qubit-efficient encoding and VQE while retaining benchmark and hardware-resource limits.</p>
+              <p class="publication-contribution"><strong>Publisher-stated contribution:</strong> performed noiseless and noisy quantum simulations with Yu Shee.</p>
+              <a class="publication-link" href="https://www.nature.com/articles/s41534-023-00767-9" target="_blank" rel="noopener">Read the npj paper</a>
+            </article>
+          </div>
+          <p class="publication-boundary">These publications evidence cross-domain collaboration in quantum applications. They complement—but do not replace—the separately labelled software and electrical evidence for the trapped-ion control system above.</p>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="shell">
+    <div><strong>Jen-Yueh Hsiao</strong><small>Quantum Control Software Engineer</small></div>
+    <p><a href="https://github.com/Yueh-H">GitHub profile</a> · <a href="https://scholar.google.com/citations?user=HxzfXY4AAAAJ&amp;hl=en">Google Scholar</a> · <a href="mailto:astion1128@gmail.com">Contact</a><br>Independent clean-room portfolio · physical-ion verified capability count: 0.</p>
+  </footer>
+
+  <script>
+    const scopeReferences = {
+      ref1: {
+        tag: "[1]",
+        label: "Ref [1] · J. Mod. Opt. 65, 560–567 (2018)",
+        url: "https://doi.org/10.1080/09500340.2017.1401137"
+      },
+      ref2: {
+        tag: "[2]",
+        label: "Ref [2] · Phys. Rev. X 15, 021079 (2025)",
+        url: "https://doi.org/10.1103/PhysRevX.15.021079"
+      },
+      sys: {
+        tag: "[SYS]",
+        label: "Implementation context · code available on request",
+        url: "https://github.com/Yueh-H"
+      },
+      nr: {
+        tag: "N/R",
+        label: "N/R · parameter not reported in the cited papers",
+        url: "https://doi.org/10.1080/09500340.2017.1401137"
+      }
+    };
+
+    const scopeStages = [
+      { id: "pre", label: "PRE-COOL", detail: "reference default · optimum N/R", durationMs: 2, duration: "2.0 ms", primary: "aom369", reference: "sys" },
+      { id: "doppler", label: "DOPPLER", detail: "369 nm · Δ/2π = −10 MHz", durationMs: 5, duration: "5.0 ms", primary: "aom369", reference: "ref1" },
+      { id: "sideband", label: "MAGIC SBC", detail: "MW/RF red sideband · ⟨n⟩=0.30(12)", durationMs: 80, duration: "80.0 ms", primary: "rfHyperfine", reference: "ref1" },
+      { id: "init", label: "INIT |0⟩", detail: "optical pumping", durationMs: .25, duration: "250 µs", primary: "eom369", reference: "ref1" },
+      { id: "gate", label: "MAGIC GATE", detail: "phase-modulated MW/RF", durationMs: .313, duration: "313 µs", primary: "mw1", reference: "ref2" },
+      { id: "detect", label: "DETECTION", detail: "369 nm fluorescence", durationMs: 2.2, duration: "2.2 ms", primary: "pmt", reference: "ref1" }
+    ];
+
+    const scopeTimelineGeometry = {
+      plotWidth: 1000,
+      minimumStageWidth: 78,
+      transform: "square_root_duration"
+    };
+    const scopeDurationWeight = stage => Math.sqrt(stage.durationMs);
+    const scopeWeightTotal = scopeStages.reduce((sum, stage) => sum + scopeDurationWeight(stage), 0);
+    const scopeFlexibleWidth = scopeTimelineGeometry.plotWidth - scopeTimelineGeometry.minimumStageWidth * scopeStages.length;
+    let scopeStageX = 0;
+    scopeStages.forEach((stage, index) => {
+      stage.x = scopeStageX;
+      stage.width = index === scopeStages.length - 1
+        ? scopeTimelineGeometry.plotWidth - scopeStageX
+        : scopeTimelineGeometry.minimumStageWidth + scopeFlexibleWidth * scopeDurationWeight(stage) / scopeWeightTotal;
+      scopeStageX += stage.width;
+    });
+
+    const scopeChannels = [
+      {
+        id: "aom369", label: "AOM · 369 nm", subtitle: "cool · prep · detect", kind: "laser", color: "#f28c5b",
+        values: {
+          pre: { amp: .50, amplitude: "N/R · optical intensity", frequency: "N/R · separate pre-cool stage", phase: "N/A · dissipative", evidence: "Not separately reported", reference: "nr", unreported: true },
+          doppler: { amp: 1.00, amplitude: "N/R · optical intensity", frequency: "369 nm · Δ/2π = −10 MHz", phase: "N/A · dissipative", evidence: "Published frequency and duration", reference: "ref1", unreported: true },
+          sideband: { amp: .38, amplitude: "0.21(4) W/m² · 369 nm laser", frequency: "369 nm · preparation branch", phase: "N/R · optical phase", evidence: "Published single-ion intensity", reference: "ref1" },
+          init: { amp: .65, amplitude: "N/R · optical intensity", frequency: "369 nm · preparation branch", phase: "N/A · optical pumping", evidence: "Published duration and mechanism", reference: "ref1", unreported: true },
+          detect: { amp: 1.00, amplitude: "N/R · optical intensity", frequency: "369 nm · resonant fluorescence", phase: "N/A · dissipative", evidence: "Published detection duration", reference: "ref1", unreported: true }
+        }
+      },
+      {
+        id: "eom369", label: "EOM · 369 nm", subtitle: "+2.1 GHz branch", kind: "laser", color: "#d881c7",
+        values: {
+          sideband: { amp: .48, amplitude: "N/R · modulation index", frequency: "+2.1 GHz optical shift", phase: "N/R · EOM phase", evidence: "Published frequency shift", reference: "ref1", unreported: true },
+          init: { amp: .80, amplitude: "N/R · modulation index", frequency: "+2.1 GHz optical shift", phase: "N/R · EOM phase", evidence: "Published preparation branch", reference: "ref1", unreported: true }
+        }
+      },
+      {
+        id: "aom935", label: "AOM · 935 nm", subtitle: "D₃/₂ repump", kind: "laser", color: "#4dc3c7",
+        values: {
+          pre: { amp: .48, amplitude: "N/R · optical intensity", frequency: "≈935 nm repump", phase: "N/A · dissipative", evidence: "Separate pre-cool stage not reported", reference: "nr", unreported: true },
+          doppler: { amp: .70, amplitude: "N/R · optical intensity", frequency: "≈935 nm repump", phase: "N/A · dissipative", evidence: "Published wavelength", reference: "ref1", unreported: true },
+          sideband: { amp: .70, amplitude: "0.57(4) W/m² · two-ion COM case", frequency: "≈935 nm repump", phase: "N/R · optical phase", evidence: "Published two-ion COM intensity", reference: "ref1" },
+          detect: { amp: .70, amplitude: "N/R · optical intensity", frequency: "≈935 nm repump", phase: "N/A · dissipative", evidence: "Published wavelength", reference: "ref1", unreported: true }
+        }
+      },
+      {
+        id: "aom638", label: "AOM · 638 nm", subtitle: "F₇/₂ clear-out", kind: "laser", color: "#e5c35a",
+        values: {
+          pre: { amp: .34, amplitude: "N/R · optical intensity", frequency: "≈638 nm clear-out", phase: "N/A · dissipative", evidence: "Separate pre-cool stage not reported", reference: "nr", unreported: true },
+          doppler: { amp: .34, amplitude: "N/R · optical intensity", frequency: "≈638 nm clear-out", phase: "N/A · dissipative", evidence: "Published wavelength", reference: "ref1", unreported: true },
+          detect: { amp: .34, amplitude: "N/R · optical intensity", frequency: "≈638 nm clear-out", phase: "N/A · dissipative", evidence: "Published wavelength", reference: "ref1", unreported: true }
+        }
+      },
+      {
+        id: "rfHyperfine", label: "MW/RF · ≈12.6 GHz", subtitle: "MAGIC red sideband", kind: "rf", color: "#75d3a7",
+        values: {
+          doppler: { amp: .55, amplitude: "Ω/2π ≈ 45.9 kHz", frequency: "≈12.6 GHz remix carrier", phase: "N/R · cooling-drive phase", evidence: "Published Rabi frequency", reference: "ref1" },
+          sideband: { amp: .82, amplitude: "Ω/2π = 39.47(4) kHz", frequency: "f₀₁ − 117.48(11) kHz", phase: "N/R · sequence phase", evidence: "Published Rabi and motional frequencies", reference: "ref1", wave: true }
+        }
+      },
+      {
+        id: "mw1", label: "MW · Qubit 1", subtitle: "laser-free gate", kind: "rf", color: "#77a9ff",
+        values: {
+          gate: { amp: .92, amplitude: "Ω₁/2π = 94.8 kHz", frequency: "ω₀⁽¹⁾/2π ≈ 12.6 GHz", phase: "φ(t)=0.749 sin(2π·94.8 kHz·t)", evidence: "Published gate waveform", reference: "ref2", wave: true }
+        }
+      },
+      {
+        id: "mw2", label: "MW · Qubit 2", subtitle: "laser-free gate", kind: "rf", color: "#aa8cf2",
+        values: {
+          gate: { amp: .75, amplitude: "Ω₂/2π = 71 kHz · Ω₂/Ω₁ = 0.75", frequency: "ω₀⁽²⁾ − ω₀⁽¹⁾ = 4.342(1) MHz", phase: "Phase locked · same modulation law", evidence: "Published two-qubit drive", reference: "ref2", wave: true, phaseOffset: Math.PI / 2 }
+        }
+      },
+      {
+        id: "pmt", label: "PMT · acquire", subtitle: "photon-count gate", kind: "readout", color: "#f092c2",
+        values: {
+          detect: { amp: .88, amplitude: "Acquisition ON · voltage N/R", frequency: "DC acquisition gate", phase: "N/A", evidence: "Published duration · gate level not reported", reference: "ref1", unreported: true }
+        }
+      }
+    ];
+
+    const svgNamespace = "http://www.w3.org/2000/svg";
+    const scopeSvg = document.getElementById("scope-svg");
+    const scopeLabels = document.getElementById("scope-labels");
+    const scopeStageStrip = document.getElementById("scope-stage-strip");
+    const scopeCursor = document.getElementById("scope-cursor");
+    const scopePlay = document.getElementById("scope-play");
+    const totalSequenceMs = scopeStages.reduce((sum, stage) => sum + stage.durationMs, 0);
+    const scopeStageGridTemplate = scopeStages.map(stage => `${stage.width.toFixed(3)}px`).join(" ");
+    scopeStageStrip.style.gridTemplateColumns = scopeStageGridTemplate;
+    let selectedScopeStage = "gate";
+    let selectedScopeChannel = "mw1";
+    let scopeRunning = false;
+    let scopeAnimationStart = 0;
+    let scopeAnimationFrame = 0;
+
+    const makeSvg = (name, attributes = {}) => {
+      const element = document.createElementNS(svgNamespace, name);
+      Object.entries(attributes).forEach(([key, value]) => element.setAttribute(key, value));
+      return element;
+    };
+
+    const scopeStageById = id => scopeStages.find(stage => stage.id === id);
+    const scopeChannelById = id => scopeChannels.find(channel => channel.id === id);
+    const scopeValue = (channelId, stageId) => scopeChannelById(channelId).values[stageId] || {
+      amp: 0,
+      amplitude: "0 · channel off",
+      frequency: "Off",
+      phase: "—",
+      evidence: "Channel inactive in this stage",
+      reference: scopeStageById(stageId).reference
+    };
+
+    scopeStages.forEach(stage => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.role = "tab";
+      button.dataset.scopeStage = stage.id;
+      button.setAttribute("aria-selected", stage.id === selectedScopeStage ? "true" : "false");
+      button.classList.toggle("active", stage.id === selectedScopeStage);
+      const stageReference = scopeReferences[stage.reference];
+      button.innerHTML = `<strong>${stage.label}<em>${stageReference.tag}</em></strong><small>${stage.duration} · ${stage.detail}</small>`;
+      button.addEventListener("click", () => selectScopeCell(stage.id, stage.primary));
+      scopeStageStrip.appendChild(button);
+    });
+
+    scopeChannels.forEach((channel, channelIndex) => {
+      const label = document.createElement("button");
+      label.type = "button";
+      label.className = "scope-label";
+      label.dataset.scopeChannel = channel.id;
+      label.style.setProperty("--channel-color", channel.color);
+      label.innerHTML = `<span><strong>${channel.label}</strong><small>${channel.subtitle}</small></span><i></i>`;
+      label.addEventListener("click", () => {
+        const activeHere = scopeValue(channel.id, selectedScopeStage).amp > 0;
+        const nextStage = activeHere ? selectedScopeStage : scopeStages.find(stage => scopeValue(channel.id, stage.id).amp > 0)?.id;
+        selectScopeCell(nextStage || selectedScopeStage, channel.id);
+      });
+      scopeLabels.appendChild(label);
+
+      const laneY = channelIndex * 58;
+      scopeSvg.appendChild(makeSvg("line", { x1: 0, y1: laneY + 47, x2: 1000, y2: laneY + 47, class: "scope-baseline" }));
+
+      scopeStages.forEach(stage => {
+        const value = scopeValue(channel.id, stage.id);
+        const group = makeSvg("g", {
+          class: `scope-cell${stage.id === selectedScopeStage && channel.id === selectedScopeChannel ? " selected" : ""}`,
+          style: `--channel-color:${channel.color}`,
+          tabindex: "0",
+          role: "button",
+          "aria-label": `${channel.label}, ${stage.label}: amplitude ${value.amplitude}, frequency ${value.frequency}, duration ${stage.duration}, phase ${value.phase}`,
+          "data-scope-stage": stage.id,
+          "data-scope-channel": channel.id
+        });
+        group.appendChild(makeSvg("rect", { x: stage.x, y: laneY, width: stage.width, height: 58, class: "scope-hit" }));
+
+        if (value.amp > 0 && value.wave) {
+          const points = [];
+          const cycles = stage.id === "gate" ? 8 : 12;
+          const phaseOffset = value.phaseOffset || 0;
+          for (let step = 0; step <= 120; step += 1) {
+            const progress = step / 120;
+            const x = stage.x + 6 + progress * (stage.width - 12);
+            const modulation = .75 * Math.sin(progress * Math.PI * 2 * 2);
+            const y = laneY + 29 - value.amp * 17 * Math.sin(progress * Math.PI * 2 * cycles + modulation + phaseOffset);
+            points.push(`${x.toFixed(2)},${y.toFixed(2)}`);
+          }
+          group.appendChild(makeSvg("polyline", { points: points.join(" "), class: "scope-wave-channel" }));
+        } else if (value.amp > 0) {
+          const height = value.amp * 34;
+          group.appendChild(makeSvg("rect", {
+            x: stage.x + 5,
+            y: laneY + 47 - height,
+            width: Math.max(2, stage.width - 10),
+            height,
+            rx: 2,
+            class: `scope-pulse-channel${value.unreported ? " scope-pulse-unreported" : ""}`
+          }));
+        }
+
+        group.addEventListener("click", () => selectScopeCell(stage.id, channel.id));
+        group.addEventListener("keydown", event => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            selectScopeCell(stage.id, channel.id);
+          }
+        });
+        scopeSvg.appendChild(group);
+      });
+    });
+
+    scopeStages.slice(1).forEach(stage => {
+      scopeSvg.appendChild(makeSvg("line", { x1: stage.x, y1: 0, x2: stage.x, y2: 464, class: "scope-separator" }));
+    });
+
+    const scopeLegend = document.getElementById("scope-channel-legend");
+    const legendNote = scopeLegend.querySelector("small");
+    scopeChannels.forEach(channel => {
+      const item = document.createElement("span");
+      item.style.setProperty("--channel-color", channel.color);
+      item.innerHTML = `<i></i>${channel.label}`;
+      scopeLegend.insertBefore(item, legendNote);
+    });
+
+    function selectScopeCell(stageId, channelId) {
+      selectedScopeStage = stageId;
+      selectedScopeChannel = channelId;
+      const stage = scopeStageById(stageId);
+      const channel = scopeChannelById(channelId);
+      const value = scopeValue(channelId, stageId);
+      const reference = scopeReferences[value.reference || stage.reference];
+
+      document.querySelectorAll("[data-scope-stage]").forEach(element => {
+        const active = element.dataset.scopeStage === stageId;
+        if (element.tagName === "BUTTON") element.setAttribute("aria-selected", active ? "true" : "false");
+        if (element.tagName === "BUTTON") element.classList.toggle("active", active);
+      });
+      document.querySelectorAll("[data-scope-channel]").forEach(element => {
+        element.classList.toggle("active", element.dataset.scopeChannel === channelId);
+      });
+      document.querySelectorAll(".scope-cell").forEach(element => {
+        element.classList.toggle("selected", element.dataset.scopeStage === stageId && element.dataset.scopeChannel === channelId);
+      });
+
+      document.getElementById("scope-evidence").textContent = value.evidence;
+      document.getElementById("scope-selection").textContent = `${channel.label} · ${stage.label}`;
+      document.getElementById("scope-selection-panel").style.setProperty("--selected-color", channel.color);
+      const referenceLink = document.getElementById("scope-reference");
+      referenceLink.textContent = reference.label;
+      referenceLink.href = reference.url;
+      document.getElementById("scope-amplitude").textContent = value.amplitude;
+      document.getElementById("scope-frequency").textContent = value.frequency;
+      document.getElementById("scope-duration").textContent = stage.duration;
+      document.getElementById("scope-phase").textContent = value.phase;
+    }
+
+    const renderScopeCursor = progress => {
+      const normalized = Math.max(0, Math.min(1, progress));
+      const timeMs = normalized * totalSequenceMs;
+      let priorMs = 0;
+      let currentStage = scopeStages[scopeStages.length - 1];
+      for (const stage of scopeStages) {
+        if (timeMs <= priorMs + stage.durationMs) {
+          currentStage = stage;
+          break;
+        }
+        priorMs += stage.durationMs;
+      }
+      const localProgress = Math.max(0, Math.min(1, (timeMs - priorMs) / currentStage.durationMs));
+      const visualX = currentStage.x + currentStage.width * localProgress;
+      scopeCursor.style.left = `${visualX / scopeTimelineGeometry.plotWidth * 100}%`;
+      document.getElementById("scope-time").textContent = `t = ${timeMs < 1 ? timeMs.toFixed(3) : timeMs.toFixed(2)} ms`;
+    };
+
+    const animateScope = timestamp => {
+      if (!scopeRunning) return;
+      if (!scopeAnimationStart) scopeAnimationStart = timestamp;
+      const progress = ((timestamp - scopeAnimationStart) % 12000) / 12000;
+      renderScopeCursor(progress);
+      scopeAnimationFrame = requestAnimationFrame(animateScope);
+    };
+
+    scopePlay.addEventListener("click", () => {
+      scopeRunning = !scopeRunning;
+      scopePlay.setAttribute("aria-pressed", scopeRunning ? "true" : "false");
+      scopePlay.textContent = scopeRunning ? "Pause" : "Run sequence";
+      if (scopeRunning) {
+        scopeAnimationStart = 0;
+        scopeAnimationFrame = requestAnimationFrame(animateScope);
+      } else {
+        cancelAnimationFrame(scopeAnimationFrame);
+      }
+    });
+
+    document.getElementById("scope-restart").addEventListener("click", () => {
+      scopeAnimationStart = 0;
+      renderScopeCursor(0);
+      if (!scopeRunning) {
+        scopeRunning = true;
+        scopePlay.setAttribute("aria-pressed", "true");
+        scopePlay.textContent = "Pause";
+        scopeAnimationFrame = requestAnimationFrame(animateScope);
+      }
+    });
+
+    renderScopeCursor(0);
+    selectScopeCell("gate", "mw1");
+
+    if (document.querySelector("[data-stage]")) {
+    const stages = {
+      contract: {
+        kicker: "01 · Typed boundary",
+        title: "A run starts as a contract.",
+        copy: "Run identity, lane, configuration hash and requested claim level are explicit before execution begins.",
+        mechanism: "Immutable dataclasses validate identifiers, configuration and evidence requirements at construction time.",
+        outcome: "Downstream code does not infer ownership from global mutable state."
+      },
+      admission: {
+        kicker: "02 · Fail-closed gate",
+        title: "Unsupported work stops before execution.",
+        copy: "Capability, configuration and claim eligibility are checked as one admission decision.",
+        mechanism: "Preflight returns typed reasons and blocks restricted actions when any required condition is missing.",
+        outcome: "A run cannot silently downgrade to a path that produces a plausible but unsupported result."
+      },
+      execution: {
+        kicker: "03 · Port-owned I/O",
+        title: "The core orchestrates; adapters touch the world.",
+        copy: "Execution logic depends on stable ports while simulation and fake-hardware adapters implement environment-specific behaviour.",
+        mechanism: "Registry descriptors select an adapter without adding branches to the pipeline.",
+        outcome: "A new backend changes zero existing orchestration files."
+      },
+      telemetry: {
+        kicker: "04 · Ordered observation",
+        title: "Every live point carries ownership.",
+        copy: "Telemetry frames include run identity and sequence so stale or cross-run events cannot be accepted accidentally.",
+        mechanism: "The event broker enforces ordering and exposes deterministic terminal state to HTTP/SSE consumers.",
+        outcome: "Operators can distinguish slow, failed and completed work without reading a stack trace."
+      },
+      analysis: {
+        kicker: "05 · Typed interpretation",
+        title: "Analysis returns data plus conditions.",
+        copy: "Fitting outputs include model identity, parameters, quality and the evidence level of the source data.",
+        mechanism: "Analysis is registry-driven and consumes immutable records rather than reaching back into hardware state.",
+        outcome: "Synthetic and measured inputs remain distinguishable through post-processing."
+      },
+      evidence: {
+        kicker: "06 · Claim contract",
+        title: "Evidence includes what it does not prove.",
+        copy: "Every terminal run produces an EvidenceBundle with a required claim level and a non-empty limitation.",
+        mechanism: "Architecture tests reject any construction path that omits claim_level or does_not_prove.",
+        outcome: "Software green cannot be promoted into a physical claim by presentation alone."
+      }
+    };
+
+    const evidence = {
+      compiler: {
+        label: "Compiler contract",
+        title: "Equivalence must be measured, not assumed.",
+        copy: "A compiler demo compares abstract and native-primitive paths under an explicit distance policy. The public implementation is planned; this visualization is a synthetic specification preview.",
+        boundary: "Static or simulated equivalence does not establish real-time hardware behaviour or gate fidelity.",
+        visual: `
+          <div class="visual-card">
+            <span class="visual-kicker">Abstract → primitive comparison</span><br>
+            <span class="synthetic">Synthetic specification preview</span>
+            <div class="compiler-demo">
+              <div><strong>ABSTRACT PATH</strong><div class="gate-row"><span>H</span><span>XX</span><span>M</span></div></div>
+              <div><strong>NATIVE PRIMITIVES</strong><div class="gate-row"><span>Rz</span><span>Rx</span><span>XX</span><span>Ry</span></div></div>
+            </div>
+            <div class="compare-bars">
+              <div class="bar-row"><span>path A</span><div class="bar"><i style="width:76%"></i></div><span>0.50</span></div>
+              <div class="bar-row"><span>path B</span><div class="bar"><i style="width:75%"></i></div><span>0.50</span></div>
+            </div>
+          </div>`
+      },
+      service: {
+        label: "Run observability",
+        title: "A live point is a state transition, not a loose number.",
+        copy: "The shipped D1 path moves typed points through the broker, HTTP service and terminal evidence while exposing failure injection as named events.",
+        boundary: "This public demo proves software contracts and deterministic behaviour with fake hardware; it does not exercise a hardware-timed backend.",
+        visual: `
+          <div class="visual-card">
+            <span class="visual-kicker">Run-scoped event stream</span><br>
+            <span class="synthetic">Synthetic demo data</span>
+            <div class="service-demo">
+              <div><span>RUN</span><strong>accepted</strong></div>
+              <div><span>POINT 0001</span><strong>sequence valid</strong></div>
+              <div><span>POINT 0002</span><strong>sequence valid</strong></div>
+              <div><span>FAULT</span><strong>explicitly injected</strong></div>
+              <div><span>TERMINAL</span><strong>named failure</strong></div>
+              <div><span>EVIDENCE</span><strong>limitation retained</strong></div>
+            </div>
+          </div>`
+      },
+      electrical: {
+        label: "Electrical artifact",
+        title: "The waveform belongs to an evidence package.",
+        copy: "A future recorded-replay demo will preserve the shape of scope-based acceptance without publishing original captures, channel maps or internal configurations.",
+        boundary: "This is a synthetic waveform recreation. Electrical timing would still not prove optical coupling, trapped-ion state or gate fidelity.",
+        visual: `
+          <div class="visual-card">
+            <span class="visual-kicker">Four-channel timing envelope</span><br>
+            <span class="synthetic">Synthetic recreation · not measured data</span>
+            <div class="waveform"><div class="waveform-grid"></div><div class="channel"><i></i></div><div class="channel"><i></i></div><div class="channel"><i></i></div><div class="channel"><i></i></div></div>
+          </div>`
+      }
+    };
+
+    const levels = {
+      planned_only: ["Design artifact", "Planned only", "The intended interface, behaviour and acceptance condition are documented.", "No executable implementation or passing behaviour exists."],
+      implemented: ["Source exists", "Implemented", "The mechanism exists in code and can be inspected.", "The claimed behaviour has not been demonstrated by an automated test."],
+      unit_tested: ["Isolated test", "Unit tested", "A specific behaviour is exercised under controlled dependencies.", "Cross-module integration, timing and hardware remain unproven."],
+      integration_tested: ["Connected modules", "Integration tested", "Multiple components satisfy a shared contract together.", "A host-side integration does not establish a physical signal path."],
+      software_simulated: ["Deterministic host model", "Software simulated", "The end-to-end software flow, analysis and replay behaviour run without hardware.", "Model output is synthetic and cannot enter physical calibration or fidelity claims."],
+      photon_simulated: ["Controlled photon source", "Photon simulated", "Counter acquisition, event ordering and readout dataflow with real count statistics.", "There are no trapped ions; the counts cannot support state or gate fidelity claims."],
+      electrically_verified: ["Measured electrical signal", "Electrically verified", "Observed timing envelope, channel order and acceptance criteria on an instrument.", "It does not prove absolute RF phase, optical coupling, ion state or gate fidelity."],
+      physical_ion_verified: ["Authorised physical run", "Physical-ion verified", "A physical state or gate result tied to accepted run evidence.", "Current public capability count is zero; no fidelity number is claimed."]
+    };
+
+    const stageButtons = document.querySelectorAll("[data-stage]");
+    stageButtons.forEach(button => button.addEventListener("click", () => {
+      const data = stages[button.dataset.stage];
+      stageButtons.forEach(item => {
+        item.classList.toggle("active", item === button);
+        item.setAttribute("aria-selected", item === button ? "true" : "false");
+      });
+      document.getElementById("stage-kicker").textContent = data.kicker;
+      document.getElementById("stage-title").textContent = data.title;
+      document.getElementById("stage-copy").textContent = data.copy;
+      document.getElementById("stage-mechanism").textContent = data.mechanism;
+      document.getElementById("stage-outcome").textContent = data.outcome;
+    }));
+
+    const evidenceButtons = document.querySelectorAll("[data-evidence]");
+    const renderEvidence = key => {
+      const data = evidence[key];
+      document.getElementById("evidence-label").textContent = data.label;
+      document.getElementById("evidence-title").textContent = data.title;
+      document.getElementById("evidence-copy").textContent = data.copy;
+      document.getElementById("evidence-boundary").textContent = data.boundary;
+      document.getElementById("evidence-visual").innerHTML = data.visual;
+    };
+    evidenceButtons.forEach(button => button.addEventListener("click", () => {
+      evidenceButtons.forEach(item => {
+        item.classList.toggle("active", item === button);
+        item.setAttribute("aria-selected", item === button ? "true" : "false");
+      });
+      renderEvidence(button.dataset.evidence);
+    }));
+    renderEvidence("compiler");
+
+    const levelButtons = document.querySelectorAll("[data-level]");
+    levelButtons.forEach(button => button.addEventListener("click", () => {
+      const [environment, title, proves, limit] = levels[button.dataset.level];
+      levelButtons.forEach(item => item.classList.toggle("active", item === button));
+      document.getElementById("level-environment").textContent = environment;
+      document.getElementById("level-title").textContent = title;
+      document.getElementById("level-proves").textContent = proves;
+      document.getElementById("level-limit").textContent = limit;
+    }));
+    }
+  </script>
+</body>
+</html>
