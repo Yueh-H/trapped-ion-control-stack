@@ -61,6 +61,8 @@ class FullstackTab(
         self._automation_plan_sha256: str | None = None
         self._automation_autostart = False
         self._automation_execute_in_flight = False
+        self._compiled_readout_qubits: list[int] = []
+        self.backend_lanes: list[dict[str, Any]] = []
         self._pending_automation_fingerprint: str | None = None
         self._automation_request_generation = 0
         self._pending_automation_request_id: int | None = None

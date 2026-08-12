@@ -97,6 +97,8 @@ class ScanRunMixin:
         if self.current_run_id != run_id:
             return
         self.events.append_event(event, payload)
+        if event == "lifecycle":
+            self._capture_fault(payload)
         if event == "point":
             raw_coordinates = payload.get("coordinates", {})
             coordinates = (
@@ -124,11 +126,22 @@ class ScanRunMixin:
         self.events.appendPlainText(f"stream error: {message}")
         self.run_terminal.emit(run_id)
 
+    def _capture_fault(self, payload: dict[str, Any]) -> None:
+        """Keep the server's own explanation; the GUI must not restate the rule."""
+        detail = payload.get("detail")
+        fault = detail.get("fault") if isinstance(detail, dict) else None
+        if not isinstance(fault, dict):
+            return
+        message = str(fault.get("user_message") or "").strip()
+        action = str(fault.get("suggested_action") or "").strip()
+        self.last_fault = " ".join(part for part in (message, action) if part)
+
     def finish_run(self, info: dict[str, Any]) -> None:
         self._submission_in_progress = False
         self.current_run_id = None
         self.stop_button.setEnabled(False)
-        self.run_state.setText(info.get("terminal_state") or ("Rejected" if info.get("error") else "Done"))
+        state = info.get("terminal_state") or ("Rejected" if info.get("error") else "Done")
+        self.run_state.setText(f"{state} · {self.last_fault}" if self.last_fault else state)
         self.progress.setMaximum(max(1, int(info.get("total_points", 1))))
         self.progress.setValue(int(info.get("completed_points", len(self.points))))
         fit = info.get("fit") or {}
@@ -147,6 +160,7 @@ class ScanRunMixin:
 
     def reset_run(self) -> None:
         self.points = []
+        self.last_fault = ""
         self.current_run_id = None
         self.run_id.setText("—")
         self.fit.setText("—")

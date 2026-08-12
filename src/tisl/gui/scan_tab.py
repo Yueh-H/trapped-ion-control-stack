@@ -60,6 +60,7 @@ class ScanTab(
         self._parameter_workspace_saving = False
         self.program_qasm = DEFAULT_QASM
         self.current_run_id: str | None = None
+        self.last_fault = ""
         self.points: list[dict[str, Any]] = []
         self._build()
 

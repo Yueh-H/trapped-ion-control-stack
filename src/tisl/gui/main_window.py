@@ -600,9 +600,10 @@ class ControlStudio(QMainWindow):
                 "SUBMIT CIRCUIT: the previous submission is still being prepared.", 8000,
             )
             return
-        if not self.scan.select_program_lane():
+        if not self._select_circuit_backend():
             self.statusBar().showMessage(
-                "SUBMIT CIRCUIT rejected: no configured lane accepts a QASM program.",
+                "SUBMIT CIRCUIT rejected: no execution backend accepts a QASM program "
+                "on the public run path.",
                 12000,
             )
             return
@@ -614,6 +615,13 @@ class ControlStudio(QMainWindow):
             "SUBMIT CIRCUIT: preparing the Scan program lane…", 8000,
         )
         self._advance_circuit_submission()
+
+    def _select_circuit_backend(self) -> bool:
+        """Honour the operator's Fullstack backend choice; fall back to any usable one."""
+        chosen = self.fullstack.selected_backend()
+        if chosen and self.scan.select_lane(chosen):
+            return True
+        return self.scan.select_program_lane()
 
     def _advance_circuit_submission(self) -> None:
         """Drive lane change -> sequence compile -> submit as each step settles."""
@@ -659,14 +667,18 @@ class ControlStudio(QMainWindow):
             return
         # Scan stays editable while the chain waits, so the lane it will actually
         # submit is only known now.
-        if not self.scan.program_lane_ready():
+        # The selector stays editable while the chain waits, so the lane about to be
+        # submitted must still be the one the operator can see selected.
+        chosen = self.fullstack.selected_backend()
+        lane_matches_choice = not chosen or self.scan.active_lane_id() == chosen
+        if not self.scan.program_lane_ready() or not lane_matches_choice:
             if self._circuit_lane_fixes >= CIRCUIT_LANE_FIXES:
                 self._cancel_circuit_submission(
                     "the Scan lane kept moving off a QASM-capable backend"
                 )
                 return
             self._circuit_lane_fixes += 1
-            if not self.scan.select_program_lane():
+            if not self._select_circuit_backend():
                 self._cancel_circuit_submission(
                     "no configured lane accepts a QASM program on the public run path"
                 )
@@ -810,6 +822,10 @@ class ControlStudio(QMainWindow):
         self.scan.finish_run(info)
         terminal = str(info.get("terminal_state") or "done").upper()
         self.control_status.setText(f"READY · {terminal}")
+        # The submission may have come from another workspace, so the reason has to
+        # reach the shared status bar rather than only the Scan run-state label.
+        if self.scan.last_fault:
+            self.statusBar().showMessage(f"Run {terminal}: {self.scan.last_fault}", 20000)
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
         for stream in tuple(self._streams.values()):

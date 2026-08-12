@@ -34,6 +34,17 @@ class FullstackLayoutMixin:
         context.addWidget(self.profile_notice, 2)
         root.addLayout(context)
 
+        backend_row = QHBoxLayout()
+        backend_row.addWidget(QLabel("Execution backend"))
+        self.backend = QComboBox()
+        self.backend.setAccessibleName("Execution backend for SUBMIT CIRCUIT")
+        self.backend.currentIndexChanged.connect(self._backend_changed)
+        backend_row.addWidget(self.backend, 1)
+        self.backend_notice = QLabel("Loading execution backends…")
+        self.backend_notice.setWordWrap(True)
+        backend_row.addWidget(self.backend_notice, 2)
+        root.addLayout(backend_row)
+
         self.sections = QTabWidget()
         self.circuit_page = self._circuit_page()
         self.input_parameters_page = self._input_parameters_page()

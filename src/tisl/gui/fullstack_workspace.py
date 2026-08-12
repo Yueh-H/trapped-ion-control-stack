@@ -33,9 +33,83 @@ class FullstackWorkspaceMixin:
             self.profile_changed.emit(str(profile_id))
         self._publish_active_parameters()
 
+    def _set_backend_catalog(self, lanes: list[dict[str, Any]]) -> None:
+        """List every QASM lane the server declares; never invent or hide one."""
+        self.backend_lanes = [
+            lane for lane in lanes
+            if isinstance(lane, dict)
+            and "qasm" in (lane.get("accepted_program_kinds") or [])
+        ]
+        previous = self.selected_backend() if self.backend.count() else ""
+        self.backend.blockSignals(True)
+        self.backend.clear()
+        for index, lane in enumerate(self.backend_lanes):
+            backend_id = str(lane.get("backend_id"))
+            claim = str(lane.get("max_claim_level") or "unknown")
+            reason = self._backend_unavailable_reason(lane)
+            label = f"{backend_id} · {claim}"
+            self.backend.addItem(f"{label} · {reason}" if reason else label, backend_id)
+            if reason:
+                # Keep it visible so the operator can see the lane exists and why it
+                # is unavailable, instead of silently shortening the list.
+                item = self.backend.model().item(index)
+                if item is not None:
+                    item.setEnabled(False)
+                    item.setToolTip(f"Unavailable from this workspace: {reason}")
+        usable = [
+            str(lane.get("backend_id"))
+            for lane in self.backend_lanes
+            if self._backend_is_selectable(lane)
+        ]
+        # An explicit operator choice survives a registry refresh.
+        keep = previous if previous in usable else (usable[0] if usable else "")
+        self.backend.setCurrentIndex(self.backend.findData(keep) if keep else -1)
+        self.backend.blockSignals(False)
+        self._backend_changed()
+
+    @staticmethod
+    def _backend_unavailable_reason(lane: dict[str, Any]) -> str:
+        """Why the public run path refuses this lane; empty when it accepts it."""
+        reasons = []
+        if not lane.get("synthetic"):
+            reasons.append("not synthetic")
+        if lane.get("requires_human_approval"):
+            reasons.append("requires human approval")
+        return " and ".join(reasons)
+
+    @classmethod
+    def _backend_is_selectable(cls, lane: dict[str, Any]) -> bool:
+        return not cls._backend_unavailable_reason(lane)
+
+    def selected_backend(self) -> str:
+        return str(self.backend.currentData() or "")
+
+    def _backend_changed(self, *_args: object) -> None:
+        if not hasattr(self, "backend_notice"):
+            return
+        backend_id = self.selected_backend()
+        lane = next(
+            (
+                item for item in self.backend_lanes
+                if str(item.get("backend_id")) == backend_id
+            ),
+            None,
+        )
+        if lane is None:
+            self.backend_notice.setText(
+                "No execution backend accepts a QASM program on the public run path."
+            )
+            return
+        self.backend_notice.setText(
+            f"{lane.get('summary', '')} · highest claim: "
+            f"{lane.get('max_claim_level', 'unknown')} · "
+            f"{'synthetic' if lane.get('synthetic') else 'NOT synthetic'}"
+        )
+
     def set_catalog(self, payload: dict[str, Any]) -> None:
         self._catalog_ready = False
         self._auto_compile_timer.stop()
+        self._set_backend_catalog(list(payload.get("lanes") or []))
         previous_hashes = {
             str(profile.get("device_id")): profile.get("sha256") for profile in self.profiles
         }

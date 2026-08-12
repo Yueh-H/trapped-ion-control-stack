@@ -45,9 +45,14 @@ class FullstackCircuitMixin:
             "profile": self._active_profile_spec(),
         })
 
+    def circuit_readout_qubits(self) -> list[int]:
+        """Qubits the compiled circuit measures; empty until a compile succeeds."""
+        return list(self._compiled_readout_qubits)
+
     def _invalidate_compile_preview(self, message: str) -> None:
         self._pending_compile_fingerprint = None
         self._pending_compile_request_id = None
+        self._compiled_readout_qubits = []
         if not hasattr(self, "compile_summary"):
             return
         self.compile_summary.setText(message)
@@ -150,6 +155,9 @@ class FullstackCircuitMixin:
             return
         self._pending_compile_fingerprint = None
         self._pending_compile_request_id = None
+        self._compiled_readout_qubits = [
+            int(qubit) for qubit in result.get("readout_qubits", []) or []
+        ]
         abstract = result.get("abstract_circuit", {})
         primitive = result.get("primitive_circuit", {})
         self.compile_summary.setText(

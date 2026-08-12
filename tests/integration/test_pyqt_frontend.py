@@ -752,6 +752,206 @@ def test_async_run_rejection_reaches_the_shared_status_bar(application, api_serv
         window.pool.waitForDone(5000)
 
 
+def test_fullstack_lists_qasm_backends_from_the_catalog_and_submits_the_choice(
+    application, api_server,
+):
+    window = ControlStudio(ApiClient(api_server))
+    try:
+        wait_for_workspace(application, window)
+        wait_until(application, lambda: window.fullstack.backend.count() > 0)
+
+        # Every listed backend is a QASM lane the server declared; none is invented.
+        listed = [
+            window.fullstack.backend.itemData(index)
+            for index in range(window.fullstack.backend.count())
+        ]
+        catalog = {str(lane["backend_id"]): lane for lane in window.scan.lanes}
+        assert listed
+        for backend_id in listed:
+            assert "qasm" in (catalog[backend_id].get("accepted_program_kinds") or [])
+        assert window.fullstack.selected_backend() in listed
+
+        # The notice must state the claim ceiling, never upgrade it.
+        notice = window.fullstack.backend_notice.text()
+        selected = catalog[window.fullstack.selected_backend()]
+        assert str(selected["max_claim_level"]) in notice
+        assert "synthetic" in notice
+
+        runs: list[dict] = []
+        window.scan.submit_requested.disconnect()
+        window.scan.submit_requested.connect(runs.append)
+        window.tabs.setCurrentWidget(window.fullstack)
+        application.processEvents()
+        window.start_button.click()
+        wait_until(application, lambda: bool(runs), timeout_s=30)
+        assert runs[0]["adapter"] == window.fullstack.selected_backend()
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
+def test_backends_the_public_run_path_refuses_are_listed_but_not_selectable(
+    application, api_server,
+):
+    window = ControlStudio(ApiClient(api_server))
+    try:
+        wait_for_workspace(application, window)
+        wait_until(application, lambda: window.fullstack.backend.count() > 0)
+
+        window.fullstack._set_backend_catalog([
+            {
+                "backend_id": "gated_qasm",
+                "accepted_program_kinds": ["qasm"],
+                "synthetic": True,
+                "requires_human_approval": True,
+                "max_claim_level": "physical_ion_verified",
+                "summary": "approval-gated",
+            },
+            {
+                "backend_id": "local_qasm",
+                "accepted_program_kinds": ["qasm"],
+                "synthetic": True,
+                "requires_human_approval": False,
+                "max_claim_level": "software_simulated",
+                "summary": "host-side",
+            },
+            {
+                "backend_id": "script_only",
+                "accepted_program_kinds": ["installed_script"],
+                "synthetic": True,
+                "requires_human_approval": False,
+                "max_claim_level": "software_simulated",
+                "summary": "not a circuit lane",
+            },
+        ])
+
+        listed = [
+            window.fullstack.backend.itemData(index)
+            for index in range(window.fullstack.backend.count())
+        ]
+        # Non-QASM lanes are absent; the gated QASM lane is visible but unselectable.
+        assert listed == ["gated_qasm", "local_qasm"]
+        model = window.fullstack.backend.model()
+        assert not model.item(0).isEnabled()
+        assert model.item(1).isEnabled()
+        # Selection lands on the usable one, never on the gated one.
+        assert window.fullstack.selected_backend() == "local_qasm"
+        # A disabled lane can never become current, so its row has to carry the reason.
+        assert "requires human approval" in window.fullstack.backend.itemText(0)
+        assert "requires human approval" in model.item(0).toolTip()
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
+def test_backend_choice_survives_refresh_and_binds_the_submitted_lane(
+    application, api_server,
+):
+    two_lanes = [
+        {
+            "backend_id": "alpha_qasm", "accepted_program_kinds": ["qasm"],
+            "synthetic": True, "requires_human_approval": False,
+            "max_claim_level": "software_simulated", "summary": "alpha",
+        },
+        {
+            "backend_id": "beta_qasm", "accepted_program_kinds": ["qasm"],
+            "synthetic": True, "requires_human_approval": False,
+            "max_claim_level": "software_simulated", "summary": "beta",
+        },
+    ]
+    window = ControlStudio(ApiClient(api_server))
+    try:
+        wait_for_workspace(application, window)
+        window.fullstack._set_backend_catalog(two_lanes)
+        assert window.fullstack.selected_backend() == "alpha_qasm"
+
+        window.fullstack.backend.setCurrentIndex(
+            window.fullstack.backend.findData("beta_qasm")
+        )
+        assert window.fullstack.selected_backend() == "beta_qasm"
+
+        # A registry refresh rebuilds the combo; an explicit choice must not be lost.
+        window.fullstack._set_backend_catalog(two_lanes)
+        assert window.fullstack.selected_backend() == "beta_qasm"
+
+        # A choice that disappears from the catalog falls back to a usable lane.
+        window.fullstack._set_backend_catalog(two_lanes[:1])
+        assert window.fullstack.selected_backend() == "alpha_qasm"
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
+def test_a_lane_whose_plugin_schema_is_incomplete_fails_closed(application, api_server):
+    window = ControlStudio(ApiClient(api_server))
+    try:
+        wait_for_workspace(application, window)
+        rejected: list[str] = []
+        window.scan.parameter_workspace_valid_changed.connect(
+            lambda valid, message: rejected.append(message) if not valid else None
+        )
+        # A JSON plugin parameter with no nested schema makes values() raise. That
+        # happens inside the Qt slot a lane switch triggers, so it must be converted
+        # into a validity rejection instead of escaping and killing the application.
+        lane_id = str(window.scan.lane.currentData())
+        window.scan.plugins = {
+            lane_id: {
+                "plugin_id": lane_id,
+                "config_schema": {
+                    "parameters": [
+                        {"name": "payload", "kind": "json", "required": True},
+                    ]
+                },
+            }
+        }
+        window.scan._plugin_form_adapter = None
+
+        window.scan._lane_selection_changed(window.scan.lane.currentIndex())
+        application.processEvents()
+
+        assert rejected, "the schema error must surface as a workspace rejection"
+        assert "payload" in rejected[-1]
+        assert not window.scan._parameter_workspace_valid
+        # The shared gate is what actually stops a submission from this state.
+        assert not window._workspace_inputs_valid["scan"]
+        window.tabs.setCurrentWidget(window.fullstack)
+        application.processEvents()
+        assert not window.start_button.isEnabled()
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
+def test_a_failed_run_reports_the_servers_own_reason(application, api_server):
+    window = ControlStudio(ApiClient(api_server))
+    try:
+        wait_for_workspace(application, window)
+        # This template scans one qubit while the default circuit measures two, so the
+        # compiler fails the run deterministically.
+        window.scan.template.setCurrentIndex(
+            window.scan.template.findData("13_carrier_spectroscopy_sim")
+        )
+        wait_for_workspace_idle(application, window)
+        assert window.scan.read_qubits() == [0]
+
+        window.tabs.setCurrentWidget(window.fullstack)
+        application.processEvents()
+        window.start_button.click()
+        wait_until(
+            application,
+            lambda: window.scan.run_state.text().lower().startswith("failed"),
+            timeout_s=30,
+        )
+
+        # The GUI must not restate the rule; it must show what the server said.
+        for surface in (window.scan.run_state.text(), window.statusBar().currentMessage()):
+            assert "measured qubits [0, 1]" in surface
+            assert "Nothing was executed" in surface
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
 def test_global_stop_run_is_graceful_and_makes_no_inhibit_or_interlock_claim(
     application, api_server,
 ):

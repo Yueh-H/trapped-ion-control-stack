@@ -115,3 +115,18 @@
 - 前置是有界的狀態機而不是重試迴圈：workspace latch 未釋放時不動作，compile 最多重試 `CIRCUIT_COMPILE_ATTEMPTS` 次（workspace revision 會反覆使 plan 失效），compile 被拒或超出次數就取消整次提交並在 status bar 說明原因。提交進行中 START 停用，避免重複送 run。
 - 「哪些 lane 算 program lane」改為讀 lane catalog 的 `accepted_program_kinds`，不再用 adapter id 做 `"program" in id` 子字串比對。未宣告該欄位的 lane 依 `AdapterCapability` 的預設 `("none",)` 視為不接受 program，fail closed。這同時修掉一個真實風險：名字含 program 但不收 QASM、或收 QASM 但名字不含 program 的 plugin 都會被判錯。
 - 執行邊界仍未放寬：run 只從 `POST /api/v1/runs` 產生，compile freshness 與 submission lock 都保留，QASM 仍由 Quantum Fullstack 擁有並在提交時附進 extras。
+
+## 2026-08-12 — Quantum Fullstack 自己選 execution backend
+
+- 電路原本被動吃 Scan 當下的 lane，`SUBMIT CIRCUIT` 只好去劫持它；這產生語意不一致的 run（sim 模板的 extras 被送進 program lane）。Fullstack 因此擁有自己的 `Execution backend` 選擇器，`SUBMIT CIRCUIT` 提交操作者明確選定的 backend，Scan lane 跟著這個明示選擇走，不再是隱藏的副作用。
+- 清單完全由 server 的 lane catalog 產生：只列 `accepted_program_kinds` 含 `qasm` 的 lane，GUI 不硬編任何 backend id，plugin 新增一條 QASM lane 就自動出現。這保留了「加一個 backend＝加一列」的擴充性質，但真相來源是 server 契約而不是 client 端的本地對照表。
+- Public run path 拒收的 lane（`requires_human_approval` 或非 `synthetic`）**照列但停用**，不從清單裡消失。隱藏會讓操作者以為那條 lane 不存在；顯示並停用則同時傳達「存在」與「你不能從這裡啟動它」。自動選取永遠落在可用的 lane 上。
+- 每個項目與說明列都標出該 lane 的 `max_claim_level` 與是否 synthetic。GUI 不得因為使用者選了某個 backend 就提升證據等級；claim ceiling 仍由 server 決定。
+- 失敗的 run 由 GUI 如實轉述 server 的 `fault.user_message` 與 `suggested_action`，不在呈現層重寫規則。先前嘗試在 GUI 自行檢查 qubit 數已撤除：那是 compiler 的契約，複製到第二處會漂移，而且切模板會清空 GUI 手上的 compile 結果，檢查時機不可靠。
+
+## 2026-08-12 — 暫不新增 lane `selectable` 契約欄位（保守預設，待翻案）
+
+- 背景：backend 選擇器目前從 `synthetic` 與 `requires_human_approval` **推論**哪條 lane 可以被操作者選取。另一種做法是在 lane capability 上新增明示欄位（例如 `selectable`／`offer_in_ui`），由 server 直接宣告「這條 lane 是否該出現在一般提交介面」。
+- 決定：**暫不新增**。目前 catalog 的 6 條 lane 全為 synthetic 且無 approval gate，推論結果與明示宣告等價；新增欄位要同時動 capability 契約、API schema catalog、plugin SDK、conformance test 與 GUI，屬於為尚未存在的問題預先建設。
+- 翻案觸發條件：一旦出現「技術上能跑、但不該提供給操作者選取」的 lane（例如 harness/dev 專用、或 readback 契約不同的 kernel），推論就會把它暴露出去，屆時必須改成明示欄位。這是有先例的失敗模式，不是假想。
+- 本條在使用者的指示句被截斷、無法取得其明示限制的情況下依保守預設作成，記錄於此供翻案。

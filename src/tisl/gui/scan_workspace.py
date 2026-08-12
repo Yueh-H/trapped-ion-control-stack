@@ -41,6 +41,10 @@ class ScanWorkspaceMixin:
             return False
         return bool(lane.get("synthetic")) and not lane.get("requires_human_approval")
 
+    def active_lane_id(self) -> str:
+        """The backend id a run submitted right now would carry."""
+        return self._active_lane_id()
+
     def _active_lane_id(self) -> str:
         return str(
             self._workspace_value(WorkspaceValue.SCAN_ADAPTER, self.lane.currentData() or "")
@@ -57,6 +61,20 @@ class ScanWorkspaceMixin:
         """Accept the lane only if it takes QASM *and* the public run path allows it."""
         lane = self._active_lane_id()
         return self._lane_accepts_program(lane) and self._lane_uses_public_run_path(lane)
+
+    def select_lane(self, backend_id: str) -> bool:
+        """Move Scan onto a named backend; refuse ids the public run path cannot use."""
+        if not self._lane_accepts_program(backend_id):
+            return False
+        if not self._lane_uses_public_run_path(backend_id):
+            return False
+        if self._active_lane_id() == backend_id:
+            return True
+        index = self.lane.findData(backend_id)
+        if index < 0:
+            return False
+        self.lane.setCurrentIndex(index)
+        return True
 
     def select_program_lane(self) -> bool:
         """Move the Scan lane onto a program-accepting backend; report whether one exists."""
@@ -162,7 +180,16 @@ class ScanWorkspaceMixin:
         self._publish_active_parameters()
 
     def _lane_selection_changed(self, _index: int) -> None:
-        self._refresh_plugin_arguments()
+        # A plugin lane whose schema has an unfilled required parameter raises here.
+        # This runs inside a Qt slot, so it must fail closed rather than escape.
+        try:
+            self._refresh_plugin_arguments()
+        except ValueError as exc:
+            self._update_lane_notice()
+            self._parameter_workspace_valid = False
+            self.parameter_workspace_valid_changed.emit(False, str(exc))
+            self._refresh_run_button_state()
+            return
         self._update_lane_notice()
         self._refresh_run_button_state()
         self._publish_active_parameters()
