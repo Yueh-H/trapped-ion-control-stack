@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive">
-  <title>How to Scale Up · Jen-Yueh Hsiao</title>
-  <meta name="description" content="Evidence-bounded quantum-control scale-up: global qubit registries, bounded active working sets, controller shards, module hand-offs and local software benchmarks.">
+  <title>Scaling Quantum-Control Complexity · Jen-Yueh Hsiao</title>
+  <meta name="description" content="How quantum-control complexity changes from one control region to multi-zone, multi-controller and networked modules—and the coordination contracts that keep execution bounded.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="How to Scale Up · Jen-Yueh Hsiao">
-  <meta property="og:description" content="Scale quantum-control software through bounded modules, explicit ownership and evidence-aware hand-offs—not one giant shot.">
+  <meta property="og:title" content="Scaling Quantum-Control Complexity · Jen-Yueh Hsiao">
+  <meta property="og:description" content="Topology, scheduling, synchronization, calibration and failure complexity—coordinated through global intent and bounded local control.">
   <meta name="twitter:card" content="summary_large_image">
   <style>
     :root {
@@ -1403,6 +1403,343 @@
       line-height: 1.65;
       margin: 0;
       padding: 1rem 1.2rem;
+    }
+    .scale-complexity-model {
+      background: var(--white);
+      border: 1px solid var(--line);
+      margin-top: 1.25rem;
+      overflow: hidden;
+    }
+    .scale-level-selector {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .scale-level-button {
+      background: #f8f5ed;
+      border: 0;
+      border-bottom: 1px solid var(--line);
+      border-right: 1px solid var(--line);
+      color: var(--muted);
+      cursor: pointer;
+      min-height: 82px;
+      padding: 1rem 1.1rem;
+      text-align: left;
+    }
+    .scale-level-button:last-child { border-right: 0; }
+    .scale-level-button span,
+    .scale-complexity-kicker,
+    .complexity-axis span,
+    .coordination-layer span,
+    .coordination-handoff span,
+    .coordination-method span,
+    .scale-transition-table th,
+    .scale-evidence-card span {
+      color: var(--copper-2);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .63rem;
+      font-weight: 850;
+      letter-spacing: .07em;
+      text-transform: uppercase;
+    }
+    .scale-level-button strong { display: block; font-size: .84rem; line-height: 1.35; margin-top: .45rem; }
+    .scale-level-button[aria-pressed="true"] {
+      background: var(--navy);
+      color: var(--white);
+      box-shadow: inset 0 4px var(--copper);
+    }
+    .scale-level-button[aria-pressed="true"] span { color: #ed9d75; }
+    .scale-level-button:hover,
+    .scale-level-button:focus-visible { box-shadow: inset 0 4px var(--copper); outline: 0; }
+    .scale-system-summary {
+      background: var(--navy);
+      color: var(--white);
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .scale-system-summary div {
+      border-right: 1px solid rgba(255,255,255,.14);
+      min-height: 118px;
+      padding: 1rem 1.1rem;
+    }
+    .scale-system-summary div:last-child { border-right: 0; }
+    .scale-system-summary span {
+      color: #8cd7b9;
+      display: block;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .61rem;
+      font-weight: 800;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+    }
+    .scale-system-summary strong { display: block; font-size: .84rem; line-height: 1.42; margin-top: .8rem; }
+    .scale-complexity-body {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(320px, .85fr);
+    }
+    .complexity-panel,
+    .coordination-panel { padding: clamp(1.4rem, 3vw, 2.3rem); }
+    .complexity-panel { border-right: 1px solid var(--line); }
+    .complexity-panel h3,
+    .coordination-panel h3 {
+      font-family: "Iowan Old Style", Baskerville, serif;
+      font-size: clamp(2rem, 3.2vw, 3.35rem);
+      font-weight: 500;
+      line-height: 1;
+      margin: .8rem 0 .7rem;
+    }
+    .complexity-panel > p,
+    .coordination-panel > p { color: var(--muted); font-size: .8rem; line-height: 1.65; margin: 0; }
+    .complexity-axes { display: grid; gap: 1rem; margin-top: 1.7rem; }
+    .complexity-axis {
+      align-items: center;
+      display: grid;
+      gap: .75rem;
+      grid-template-columns: 145px minmax(100px, 1fr) minmax(150px, .85fr);
+    }
+    .complexity-axis span { color: var(--navy-2); }
+    .complexity-axis p { color: var(--muted); font-size: .68rem; line-height: 1.4; margin: 0; }
+    .complexity-meter { background: #e6e0d5; height: 9px; overflow: hidden; }
+    .complexity-meter i {
+      background: linear-gradient(90deg, var(--mint), var(--copper));
+      display: block;
+      height: 100%;
+      transition: width 180ms ease;
+      width: 40%;
+    }
+    .coordination-stack { display: grid; gap: .6rem; margin-top: 1.5rem; }
+    .coordination-layer {
+      background: #f4f1e9;
+      border-left: 4px solid var(--mint);
+      padding: .9rem 1rem;
+    }
+    .coordination-layer:nth-child(2) { border-left-color: #3c78a8; }
+    .coordination-layer:nth-child(3) { border-left-color: var(--violet); }
+    .coordination-layer:nth-child(4) { border-left-color: var(--copper); }
+    .coordination-layer strong { display: block; font-size: .82rem; margin-top: .45rem; }
+    .coordination-layer p { color: var(--muted); font-size: .69rem; line-height: 1.5; margin: .35rem 0 0; }
+    .coordination-handoff {
+      background: #fff8e9;
+      border: 1px solid #ead49b;
+      margin-top: .8rem;
+      padding: 1rem;
+    }
+    .coordination-handoff strong { display: block; font-size: .84rem; margin-top: .55rem; }
+    .coordination-handoff p { color: #65501f; font-size: .72rem; line-height: 1.55; margin: .45rem 0 0; }
+    .coordination-case {
+      background: var(--navy);
+      color: var(--white);
+      margin-top: 1.35rem;
+      overflow: hidden;
+    }
+    .coordination-case-head {
+      align-items: end;
+      display: grid;
+      gap: 2rem;
+      grid-template-columns: minmax(0, 1.1fr) minmax(300px, .9fr);
+      padding: clamp(1.5rem, 3vw, 2.4rem);
+    }
+    .coordination-case-kicker,
+    .coordination-contract span,
+    .coordination-step span,
+    .coordination-outcome > span {
+      color: #8cd7b9;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .63rem;
+      font-weight: 850;
+      letter-spacing: .07em;
+      text-transform: uppercase;
+    }
+    .coordination-case-head h3 {
+      font-family: "Iowan Old Style", Baskerville, serif;
+      font-size: clamp(2.2rem, 4vw, 4rem);
+      font-weight: 500;
+      line-height: 1;
+      margin: .8rem 0 0;
+    }
+    .coordination-case-head > p {
+      color: rgba(255,255,255,.66);
+      font-size: .8rem;
+      line-height: 1.65;
+      margin: 0;
+    }
+    .coordination-contracts {
+      border-top: 1px solid rgba(255,255,255,.14);
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .coordination-contract {
+      border-right: 1px solid rgba(255,255,255,.14);
+      min-height: 105px;
+      padding: 1rem 1.15rem;
+    }
+    .coordination-contract:last-child { border-right: 0; }
+    .coordination-contract strong { display: block; font-size: .82rem; line-height: 1.45; margin-top: .7rem; }
+    .coordination-flow {
+      background: #0a2030;
+      border-top: 1px solid rgba(255,255,255,.14);
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .coordination-step {
+      min-height: 155px;
+      padding: 1.25rem;
+      position: relative;
+    }
+    .coordination-step:not(:last-child) { border-right: 1px solid rgba(255,255,255,.14); }
+    .coordination-step:not(:last-child)::after {
+      color: #ed9d75;
+      content: "→";
+      font-size: 1.25rem;
+      position: absolute;
+      right: -.42rem;
+      top: 46%;
+      z-index: 1;
+    }
+    .coordination-step strong { display: block; font-size: .92rem; line-height: 1.4; margin: 1.5rem 0 .55rem; }
+    .coordination-step p { color: rgba(255,255,255,.62); font-size: .72rem; line-height: 1.58; margin: 0; }
+    .coordination-outcomes {
+      background: #f6f2e9;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .coordination-outcome {
+      border-top: 5px solid var(--mint);
+      color: var(--navy);
+      min-height: 300px;
+      padding: clamp(1.35rem, 2.5vw, 2rem);
+    }
+    .coordination-outcome + .coordination-outcome { border-left: 1px solid var(--line); }
+    .coordination-outcome.rejected { border-top-color: var(--copper); }
+    .coordination-outcome.rejected > span { color: var(--copper-2); }
+    .coordination-outcome h4 {
+      font-family: "Iowan Old Style", Baskerville, serif;
+      font-size: clamp(1.7rem, 2.8vw, 2.6rem);
+      font-weight: 500;
+      line-height: 1.05;
+      margin: 1.25rem 0 .8rem;
+    }
+    .coordination-outcome p { color: var(--muted); font-size: .75rem; line-height: 1.6; margin: 0; }
+    .coordination-outcome ol { counter-reset: outcome; list-style: none; margin: 1.1rem 0 0; padding: 0; }
+    .coordination-outcome li {
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: .72rem;
+      line-height: 1.55;
+      padding: .65rem 0 .65rem 1.8rem;
+      position: relative;
+    }
+    .coordination-outcome li::before {
+      color: #257a64;
+      content: "✓";
+      font-weight: 900;
+      left: 0;
+      position: absolute;
+    }
+    .coordination-outcome.rejected li::before { color: var(--copper-2); content: "×"; }
+    .coordination-terminal {
+      background: #e6f4ed;
+      color: #175d4f;
+      display: block;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .66rem;
+      font-weight: 850;
+      margin-top: 1rem;
+      padding: .7rem .8rem;
+    }
+    .coordination-outcome.rejected .coordination-terminal { background: #fff0e8; color: #9c4b2b; }
+    .coordination-case-boundary {
+      border-top: 1px solid rgba(255,255,255,.14);
+      color: rgba(255,255,255,.62);
+      font-size: .7rem;
+      line-height: 1.6;
+      margin: 0;
+      padding: 1rem 1.25rem;
+    }
+    .coordination-principles { margin-top: 1.35rem; }
+    .coordination-principles > h3 {
+      font-family: "Iowan Old Style", Baskerville, serif;
+      font-size: clamp(1.9rem, 3vw, 3rem);
+      font-weight: 500;
+      margin: 0 0 1rem;
+    }
+    .coordination-method-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .coordination-method {
+      background: var(--white);
+      border: 1px solid var(--line);
+      border-right: 0;
+      min-height: 220px;
+      padding: 1.2rem;
+    }
+    .coordination-method:last-child { border-right: 1px solid var(--line); }
+    .coordination-method strong { display: block; font-size: .92rem; line-height: 1.35; margin: 1.7rem 0 .65rem; }
+    .coordination-method p { color: var(--muted); font-size: .72rem; line-height: 1.58; margin: 0; }
+    .scale-transition-table-wrap { margin-top: 1.35rem; overflow-x: auto; }
+    .scale-transition-table { border-collapse: collapse; min-width: 860px; width: 100%; }
+    .scale-transition-table th,
+    .scale-transition-table td { border: 1px solid var(--line); padding: .85rem .9rem; text-align: left; vertical-align: top; }
+    .scale-transition-table th { background: var(--navy); color: #8cd7b9; }
+    .scale-transition-table td { background: var(--white); color: var(--muted); font-size: .72rem; line-height: 1.55; }
+    .scale-transition-table td:first-child { color: var(--navy); font-weight: 850; white-space: nowrap; }
+    .scale-evidence-details { background: var(--white); border: 1px solid var(--line); margin-top: 1.35rem; }
+    .scale-evidence-details summary {
+      cursor: pointer;
+      font-size: .8rem;
+      font-weight: 850;
+      padding: 1.1rem 1.2rem;
+    }
+    .scale-evidence-details summary:hover,
+    .scale-evidence-details summary:focus-visible { color: var(--copper-2); }
+    .scale-evidence-grid { border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(3, 1fr); }
+    .scale-evidence-card { border-right: 1px solid var(--line); padding: 1.15rem; }
+    .scale-evidence-card:last-child { border-right: 0; }
+    .scale-evidence-card strong { display: block; font-size: .82rem; margin: 1rem 0 .5rem; }
+    .scale-evidence-card p { color: var(--muted); font-size: .7rem; line-height: 1.55; margin: 0; }
+    .scale-coordination-boundary {
+      background: #fff8e9;
+      border-left: 3px solid #d6a33a;
+      color: #65501f;
+      font-size: .76rem;
+      line-height: 1.65;
+      margin: 1.35rem 0 0;
+      padding: 1rem 1.2rem;
+    }
+    @media (max-width: 1020px) {
+      .scale-complexity-body { grid-template-columns: 1fr; }
+      .complexity-panel { border-bottom: 1px solid var(--line); border-right: 0; }
+      .coordination-case-head { align-items: start; grid-template-columns: 1fr; }
+      .coordination-method-grid { grid-template-columns: repeat(2, 1fr); }
+      .coordination-method:nth-child(2) { border-right: 1px solid var(--line); }
+      .coordination-method:nth-child(-n+2) { border-bottom: 0; }
+    }
+    @media (max-width: 720px) {
+      .scale-level-selector,
+      .scale-system-summary,
+      .coordination-contracts,
+      .coordination-flow,
+      .coordination-outcomes,
+      .coordination-method-grid,
+      .scale-evidence-grid { grid-template-columns: 1fr; }
+      .scale-level-button,
+      .scale-system-summary div,
+      .coordination-contract,
+      .coordination-step,
+      .coordination-outcome,
+      .coordination-method,
+      .coordination-method:nth-child(2),
+      .scale-evidence-card { border-bottom: 1px solid var(--line); border-right: 0; }
+      .scale-level-button:last-child,
+      .scale-system-summary div:last-child,
+      .coordination-contract:last-child,
+      .coordination-step:last-child,
+      .coordination-method:last-child,
+      .scale-evidence-card:last-child { border-bottom: 0; border-right: 0; }
+      .coordination-step:not(:last-child) { border-bottom: 1px solid rgba(255,255,255,.14); border-right: 0; }
+      .coordination-step:not(:last-child)::after { bottom: -.8rem; left: calc(50% - .4rem); right: auto; top: auto; transform: rotate(90deg); }
+      .coordination-outcome + .coordination-outcome { border-left: 0; }
+      .complexity-axis { align-items: start; grid-template-columns: 1fr; gap: .45rem; }
     }
     .ocp-panel {
       background: var(--navy);
@@ -2889,142 +3226,169 @@
         <div class="pillar-head">
           <div>
             <p class="eyebrow">05 · How to scale up</p>
-            <h2>Scale the software by bounding what each controller must own.</h2>
+            <h2>Scale-up is a coordination problem before it is a qubit-count problem.</h2>
           </div>
           <div>
-            <p>Thousands of registered qubits are a global configuration problem; deterministic execution is a bounded working-set problem. Modules, zones and photonic links scale through explicit contracts, local calibration ownership and run-scoped evidence.</p>
-            <span class="claim-tag">10K profile tested locally</span>
+            <p>As qubits, zones, controllers and links increase, complexity shifts from pulse count to topology ownership, resource contention, clock synchronization, calibration scope, failure isolation and evidence correlation.</p>
+            <span class="claim-tag">Qualitative coordination model</span>
             <span class="claim-tag planned">Physical multi-module throughput: N/R</span>
           </div>
         </div>
 
-        <section class="scale-envelope" id="software-scale-envelope" aria-labelledby="scale-envelope-title">
-          <div class="scale-envelope-head">
-            <div>
-              <p class="scale-envelope-kicker">SOFTWARE SCALE ENVELOPE · ESTIMATE</p>
-              <h3 id="scale-envelope-title">Thousands of registered qubits—through sharded control, not one giant shot.</h3>
-              <p>The software separates the <strong>global inventory</strong> from the <strong>active real-time working set</strong>. A registry may describe thousands of calibrated addresses while each module, zone or photonic link owns a bounded execution lane.</p>
-              <div class="scale-presets" aria-label="Qubit scale scenarios">
-                <button class="scale-preset" type="button" data-scale-preset="1000" aria-pressed="false">1K QUBITS</button>
-                <button class="scale-preset active" type="button" data-scale-preset="3000" aria-pressed="true">3K QUBITS</button>
-                <button class="scale-preset" type="button" data-scale-preset="10000" aria-pressed="false">10K QUBITS</button>
+        <section class="scale-complexity-model" id="scale-complexity-model" aria-labelledby="scale-complexity-title">
+          <div class="scale-level-selector" role="group" aria-label="Choose a control-system scale">
+            <button class="scale-level-button" type="button" data-scale-system="single" aria-pressed="false"><span>01 · LOCAL</span><strong>Single control region</strong></button>
+            <button class="scale-level-button" type="button" data-scale-system="zones" aria-pressed="true"><span>02 · TRANSPORT</span><strong>Multi-zone processor</strong></button>
+            <button class="scale-level-button" type="button" data-scale-system="modules" aria-pressed="false"><span>03 · DISTRIBUTED</span><strong>Multiple controllers</strong></button>
+            <button class="scale-level-button" type="button" data-scale-system="network" aria-pressed="false"><span>04 · NETWORKED</span><strong>Photonic modules</strong></button>
+          </div>
+
+          <div class="scale-system-summary" aria-live="polite">
+            <div><span>CONTROL BOUNDARY</span><strong id="scale-boundary-value">Zones + shared transport resources</strong></div>
+            <div><span>TIMING OWNER</span><strong id="scale-timing-value">Zone controllers + transport scheduler</strong></div>
+            <div><span>STATE MODEL</span><strong id="scale-state-value">Versioned topology and calibration scope</strong></div>
+            <div><span>FAILURE DOMAIN</span><strong id="scale-failure-value">One shuttle or destination zone</strong></div>
+          </div>
+
+          <div class="scale-complexity-body">
+            <div class="complexity-panel">
+              <p class="scale-complexity-kicker">QUALITATIVE ENGINEERING PRESSURE · NOT A BENCHMARK</p>
+              <h3 id="scale-complexity-title">What becomes harder as the system grows</h3>
+              <p id="scale-level-copy">A shared transport resource introduces dependencies between otherwise local pulse plans. The software must reserve the path, verify arrival and bind the destination calibration before execution continues.</p>
+
+              <div class="complexity-axes">
+                <div class="complexity-axis">
+                  <span>Topology &amp; ownership</span>
+                  <div class="complexity-meter" role="meter" aria-label="Topology and ownership complexity" aria-valuemin="1" aria-valuemax="5" aria-valuenow="3" data-complexity-meter="topology"><i style="width:60%"></i></div>
+                  <p data-complexity-copy="topology">Qubits move between zones and owners.</p>
+                </div>
+                <div class="complexity-axis">
+                  <span>Scheduling &amp; contention</span>
+                  <div class="complexity-meter" role="meter" aria-label="Scheduling and contention complexity" aria-valuemin="1" aria-valuemax="5" aria-valuenow="4" data-complexity-meter="scheduling"><i style="width:80%"></i></div>
+                  <p data-complexity-copy="scheduling">Transport, cooling and detection become shared resources.</p>
+                </div>
+                <div class="complexity-axis">
+                  <span>Timing &amp; synchronization</span>
+                  <div class="complexity-meter" role="meter" aria-label="Timing and synchronization complexity" aria-valuemin="1" aria-valuemax="5" aria-valuenow="3" data-complexity-meter="timing"><i style="width:60%"></i></div>
+                  <p data-complexity-copy="timing">Local deterministic lanes require explicit hand-off windows.</p>
+                </div>
+                <div class="complexity-axis">
+                  <span>Calibration coupling</span>
+                  <div class="complexity-meter" role="meter" aria-label="Calibration coupling complexity" aria-valuemin="1" aria-valuemax="5" aria-valuenow="3" data-complexity-meter="calibration"><i style="width:60%"></i></div>
+                  <p data-complexity-copy="calibration">Source, transport and destination calibration revisions must agree.</p>
+                </div>
+                <div class="complexity-axis">
+                  <span>Failure &amp; observability</span>
+                  <div class="complexity-meter" role="meter" aria-label="Failure and observability complexity" aria-valuemin="1" aria-valuemax="5" aria-valuenow="3" data-complexity-meter="failure"><i style="width:60%"></i></div>
+                  <p data-complexity-copy="failure">A failed arrival must not be mistaken for a valid gate result.</p>
+                </div>
               </div>
             </div>
-            <p><strong>What is evidenced:</strong> the current Python profile model was locally constructed and serialized at 1K, 3K and 10K qubits. <strong>What remains N/R:</strong> controller fan-out, AWG/FPGA throughput, calibration convergence, network latency, detector bandwidth and simultaneous physical-ion operation.</p>
-          </div>
 
-          <div class="scale-envelope-controls" aria-label="Software scale estimator controls">
-            <div class="scale-control">
-              <label for="scale-total-qubits">GLOBAL REGISTERED QUBITS</label>
-              <input id="scale-total-qubits" type="range" min="100" max="10000" step="100" value="3000">
-              <output id="scale-total-qubits-value" for="scale-total-qubits">3,000 qubits</output>
-            </div>
-            <div class="scale-control">
-              <label for="scale-module-size">QUBITS PER MODULE / ZONE</label>
-              <select id="scale-module-size">
-                <option value="32">32 qubits</option>
-                <option value="64" selected>64 qubits</option>
-                <option value="128">128 qubits</option>
-              </select>
-              <output id="scale-module-size-value" for="scale-module-size">64 per module</output>
-            </div>
-            <div class="scale-control">
-              <label for="scale-active-modules">CONCURRENT ACTIVE MODULES</label>
-              <input id="scale-active-modules" type="range" min="1" max="16" step="1" value="4">
-              <output id="scale-active-modules-value" for="scale-active-modules">4 active modules</output>
-            </div>
-            <div class="scale-control">
-              <label for="scale-ops-per-qubit">NATIVE OPS / ACTIVE QUBIT</label>
-              <select id="scale-ops-per-qubit">
-                <option value="4">4 operations</option>
-                <option value="8" selected>8 operations</option>
-                <option value="16">16 operations</option>
-              </select>
-              <output id="scale-ops-per-qubit-value" for="scale-ops-per-qubit">8 ops / qubit</output>
-            </div>
+            <aside class="coordination-panel" aria-labelledby="coordination-stack-title">
+              <p class="scale-complexity-kicker">COORDINATION STACK</p>
+              <h3 id="coordination-stack-title">Global intent, local determinism</h3>
+              <p>Higher layers decide ownership and dependencies. Time-critical controllers receive bounded, already-admitted plans.</p>
+              <div class="coordination-stack">
+                <div class="coordination-layer"><span>01 · INTENT</span><strong>Compiler and experiment contract</strong><p>Operations, dependencies, resources and acceptance criteria.</p></div>
+                <div class="coordination-layer"><span>02 · ORCHESTRATION</span><strong>Topology registry + resource scheduler</strong><p>Capability resolution, reservations, state transitions and admission.</p></div>
+                <div class="coordination-layer"><span>03 · REAL TIME</span><strong>Bounded local controllers</strong><p>Deterministic pulses, local feedback, readback and safe-off.</p></div>
+                <div class="coordination-layer"><span>04 · EVIDENCE</span><strong>One correlated run identity</strong><p>Plan, calibration versions, health, timing, readout and terminal state.</p></div>
+              </div>
+              <div class="coordination-handoff">
+                <span id="scale-handoff-label">REQUIRED HAND-OFF CONTRACT</span>
+                <strong id="scale-handoff-title">Reserve → move → acknowledge → rebind</strong>
+                <p id="scale-handoff-copy">The destination zone cannot execute until transport completion, arrival evidence and the destination calibration snapshot are accepted.</p>
+              </div>
+            </aside>
           </div>
-
-          <div class="scale-results" aria-live="polite">
-            <div class="scale-result"><span>GLOBAL INVENTORY</span><strong id="scale-total-result">3,000</strong><small>qubit descriptors</small></div>
-            <div class="scale-result"><span>MODULE SHARDS</span><strong id="scale-module-result">47</strong><small>at 64 qubits / module</small></div>
-            <div class="scale-result"><span>ACTIVE SHOT SET</span><strong id="scale-active-result">256</strong><small>qubits admitted concurrently</small></div>
-            <div class="scale-result"><span>SHOT PLAN</span><strong id="scale-ops-result">2,048</strong><small>estimated native operations</small></div>
-            <div class="scale-result"><span>PROFILE JSON</span><strong id="scale-profile-result">367.6 KiB</strong><small>empirical linear estimate</small></div>
-          </div>
-
-          <div class="scale-topology" aria-label="Sharded scale architecture">
-            <article class="scale-topology-stage">
-              <span>01 · GLOBAL REGISTRY</span>
-              <strong id="scale-topology-registry">3,000 typed qubit records</strong>
-              <p>Stable IDs, addresses, calibration references and module ownership—not one object per orchestration branch.</p>
-            </article>
-            <article class="scale-topology-stage">
-              <span>02 · MODULE SHARDS</span>
-              <strong id="scale-topology-modules">47 bounded modules</strong>
-              <div class="scale-module-grid" id="scale-module-grid" aria-hidden="true"></div>
-            </article>
-            <article class="scale-topology-stage">
-              <span>03 · ACTIVE WORKING SET</span>
-              <strong id="scale-topology-active">4 modules · 256 qubits</strong>
-              <p>Only admitted lanes enter the deterministic shot; inactive modules do not inflate hard-real-time state.</p>
-            </article>
-            <article class="scale-topology-stage">
-              <span>04 · RUN EVIDENCE</span>
-              <strong>One traceable bundle per run</strong>
-              <p>Configuration hash, active topology, readbacks, timing captures, counts, failures and limitations remain attributable.</p>
-            </article>
-          </div>
-
-          <div class="scale-claim-grid">
-            <article class="scale-claim implemented">
-              <span>IMPLEMENTED · SOURCE-BACKED</span>
-              <h4>Data-driven profile growth</h4>
-              <p><code>magic_reference(n_qubits)</code> and <code>raman_reference(n_qubits)</code> construct typed calibration records without qubit-count branches. Registry, adapter and evidence seams keep topology outside shot orchestration.</p>
-            </article>
-            <article class="scale-claim capped">
-              <span>CURRENT EXPLICIT CAPS</span>
-              <h4>Bound expensive views deliberately</h4>
-              <p>The dense statevector simulator fails closed above 12 qubits; the circuit SVG renderer caps input at 64 qubits and 1,000 operations. These are local tool limits—not the registry envelope.</p>
-            </article>
-            <article class="scale-claim target">
-              <span>ARCHITECTURE TARGET · NOT DEMONSTRATED</span>
-              <h4>Thousands across modules or zones</h4>
-              <p>Scale through bounded controllers, shuttling zones or photonic modules, each with capability, scheduling and evidence contracts. Exact module size and concurrent lanes must come from measured hardware limits—not a portfolio estimate.</p>
-            </article>
-          </div>
-
-          <div class="scale-benchmark">
-            <div class="scale-benchmark-head">
-              <div><span>LOCAL SYNTHETIC BENCHMARK · 7-RUN MEDIAN</span><h4>Profile construction is linear at the tested sizes.</h4></div>
-              <p>Apple Silicon host, Python process, MAGIC reference profile, JSON serialization and a sparse two-operation compile targeting the final qubit. Values characterize this run—not production throughput.</p>
-            </div>
-            <div class="scale-benchmark-scroll">
-              <table class="scale-benchmark-table">
-                <thead><tr><th>REGISTERED QUBITS</th><th>BUILD PROFILE</th><th>SERIALIZE JSON</th><th>SPARSE 2-OP COMPILE</th><th>PROFILE JSON</th><th>PEAK PYTHON ALLOCATION</th></tr></thead>
-                <tbody>
-                  <tr><td>1,000</td><td>1.443 ms</td><td>1.568 ms</td><td>0.336 ms</td><td>122.2 KiB</td><td>0.78 MiB</td></tr>
-                  <tr><td>3,000</td><td>4.159 ms</td><td>4.732 ms</td><td>0.926 ms</td><td>366.3 KiB</td><td>2.37 MiB</td></tr>
-                  <tr><td>10,000</td><td>13.391 ms</td><td>16.660 ms</td><td>3.492 ms</td><td>1.20 MiB</td><td>7.83 MiB</td></tr>
-                </tbody>
-              </table>
-            </div>
-            <div class="scale-workload" aria-label="Compiler operation scaling at 1000 registered qubits">
-              <div class="scale-workload-row"><span>100 OPS</span><div class="scale-workload-bar"><i style="width:1.8%"></i></div><output>0.814 ms</output></div>
-              <div class="scale-workload-row"><span>1,000 OPS</span><div class="scale-workload-bar"><i style="width:20.7%"></i></div><output>9.450 ms</output></div>
-              <div class="scale-workload-row"><span>5,000 OPS</span><div class="scale-workload-bar"><i style="width:100%"></i></div><output>45.555 ms</output></div>
-            </div>
-          </div>
-
-          <p class="scale-envelope-boundary"><strong>Claim boundary:</strong> this demonstrates that the current Python data model can construct and serialize a 10,000-qubit profile and that tested host-side compilation grows approximately linearly with sparse addresses and operation count. It does <strong>not</strong> prove 10,000 simultaneous control channels, real-time scheduling, calibration convergence, readout bandwidth or physical-ion operation. Those require backend-specific load tests and measured electrical evidence.</p>
         </section>
 
-        <div class="growth-path" aria-label="Qubit scaling strategy">
-          <div><span>CURRENT CONTROL MODEL</span><strong>Single control region</strong><small>Registry-driven qubit, pair, PMT and calibration contracts.</small></div>
-          <div><span>EXTENSION TARGET</span><strong>Multi-zone shuttling</strong><small>Transport plan becomes a scheduled adapter with explicit timing and hand-off evidence.</small></div>
-          <div><span>EXTENSION TARGET</span><strong>Photonic module link</strong><small>Remote entanglement becomes another typed execution/readout lane with heralding provenance.</small></div>
-        </div>
+        <section class="coordination-case" aria-labelledby="coordination-case-title">
+          <div class="coordination-case-head">
+            <div>
+              <p class="coordination-case-kicker">WORKED COORDINATION CASE · MULTI-ZONE HAND-OFF · ARCHITECTURE TARGET</p>
+              <h3 id="coordination-case-title">One shuttle request, two defensible terminal states.</h3>
+            </div>
+            <p>The experiment asks for a gate in Zone B after transport from Zone A. The scheduler owns the dependency; the transport controller owns deterministic motion; the destination controller cannot proceed until arrival and calibration evidence are accepted.</p>
+          </div>
 
-        <p class="scale-envelope-boundary"><strong>Scale-up rule:</strong> add modules by registering topology, capabilities and hand-off evidence; keep the active shot set bounded by measured controller, transport and readout limits. A large registry is software evidence—not a claim of simultaneous physical control.</p>
+          <div class="coordination-contracts" aria-label="Required hand-off contract fields">
+            <div class="coordination-contract"><span>IDENTITY</span><strong>Run ID · operation ID · reservation ID</strong></div>
+            <div class="coordination-contract"><span>ROUTE</span><strong>Source A → destination B · topology revision</strong></div>
+            <div class="coordination-contract"><span>DEADLINE</span><strong>Start window · arrival timeout · clock epoch</strong></div>
+            <div class="coordination-contract"><span>ACCEPTANCE</span><strong>Arrival evidence · destination health · calibration revision</strong></div>
+          </div>
+
+          <div class="coordination-flow" aria-label="Shared steps before the hand-off resolves">
+            <article class="coordination-step"><span>01 · RESERVE</span><strong>Own the shared route before motion begins.</strong><p>The scheduler atomically reserves source, path and destination resources for one operation identity.</p></article>
+            <article class="coordination-step"><span>02 · DISPATCH</span><strong>Send bounded work to the transport controller.</strong><p>The local controller receives an admitted plan, deadline and expected topology—not a global experiment script.</p></article>
+            <article class="coordination-step"><span>03 · OBSERVE</span><strong>Resolve the hand-off from evidence.</strong><p>Arrival, controller health, timing and calibration freshness decide which terminal path is legal.</p></article>
+          </div>
+
+          <div class="coordination-outcomes">
+            <article class="coordination-outcome accepted">
+              <span>ACCEPTED PATH · ARRIVAL MATCHES CONTRACT</span>
+              <h4>Rebind ownership, then admit the next operation.</h4>
+              <p>Success is a reviewed state transition—not the absence of an error.</p>
+              <ol>
+                <li>Arrival evidence names Zone B and matches the reserved operation before its deadline.</li>
+                <li>Zone B reports ready with the required destination-calibration revision.</li>
+                <li>The scheduler transfers ownership, releases the route and admits the dependent gate.</li>
+                <li>The evidence bundle records the complete hand-off chain under one run identity.</li>
+              </ol>
+              <span class="coordination-terminal">TERMINAL · READY_IN_ZONE_B · NEXT_GATE_ADMITTED</span>
+            </article>
+
+            <article class="coordination-outcome rejected">
+              <span>FAIL-CLOSED PATH · TIMEOUT, MISMATCH OR STALE STATE</span>
+              <h4>Block downstream work and preserve why it stopped.</h4>
+              <p>A plausible partial result cannot silently become permission to continue.</p>
+              <ol>
+                <li>Timeout, wrong destination, stale calibration or missing health rejects the acknowledgement.</li>
+                <li>Controllers enter safe-off; the dependent gate remains blocked and no success state is inferred.</li>
+                <li>The scheduler releases reservations only through an explicit recovery transition.</li>
+                <li>Failure code, last known location, timestamps and evidence gaps remain traceable for review.</li>
+              </ol>
+              <span class="coordination-terminal">TERMINAL · HANDOFF_REJECTED · DOWNSTREAM_BLOCKED</span>
+            </article>
+          </div>
+
+          <p class="coordination-case-boundary"><strong>Claim boundary:</strong> this is a software coordination contract for a future transport backend. It demonstrates requirement reasoning, ownership, timeout and evidence semantics—not physical shuttling, transport fidelity or automatic physical recovery.</p>
+        </section>
+
+        <section class="coordination-principles" aria-labelledby="coordination-principles-title">
+          <h3 id="coordination-principles-title">Four methods keep complexity from leaking into every experiment script</h3>
+          <div class="coordination-method-grid">
+            <article class="coordination-method"><span>01 · PARTITION</span><strong>Bound ownership by zone, module and failure domain.</strong><p>Stable identities and capability registries replace qubit-count branches. Each controller owns a measurable slice of timing, calibration and recovery.</p></article>
+            <article class="coordination-method"><span>02 · HIERARCHY</span><strong>Separate the global plan from local real-time execution.</strong><p>A resource-aware scheduler resolves dependencies first; local FPGA/AWG controllers execute only admitted deterministic work.</p></article>
+            <article class="coordination-method"><span>03 · HAND-OFF</span><strong>Version every boundary that transfers control.</strong><p>Shuttle completion, clock epoch, calibration revision or photon herald becomes a typed event with timeout, acknowledgement and owner.</p></article>
+            <article class="coordination-method"><span>04 · EVIDENCE</span><strong>Correlate partial results and fail closed on drift.</strong><p>Run IDs, configuration hashes, health state and readout provenance distinguish a local fault from a valid system result.</p></article>
+          </div>
+
+          <div class="scale-transition-table-wrap">
+            <table class="scale-transition-table">
+              <thead><tr><th>SYSTEM LEVEL</th><th>NEW COMPLEXITY</th><th>COORDINATION METHOD</th><th>ACCEPTANCE EVIDENCE</th></tr></thead>
+              <tbody>
+                <tr><td>Single region</td><td>More channels, parameters and calibration records.</td><td>Typed registry, adapter-owned I/O and one deterministic timeline.</td><td>Configuration hash, channel readback and timing capture.</td></tr>
+                <tr><td>Multi-zone</td><td>Transport contention, changing ownership and destination-dependent calibration.</td><td>Resource reservation plus an explicit shuttle hand-off state machine.</td><td>Departure, arrival, timeout and destination-readiness records.</td></tr>
+                <tr><td>Multi-controller</td><td>Clock skew, distributed state, partial failure and bounded concurrency.</td><td>Hierarchical scheduler, synchronized epochs and local failure domains.</td><td>Per-controller health, correlated timestamps and terminal state.</td></tr>
+                <tr><td>Networked modules</td><td>Asynchronous heralding, link variability, retry policy and cross-module provenance.</td><td>Event-driven orchestration with idempotent retry and versioned link contracts.</td><td>Herald event, attempt identity, endpoint state and accepted entanglement record.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <details class="scale-evidence-details">
+          <summary>Supporting software evidence and current limits</summary>
+          <div class="scale-evidence-grid">
+            <article class="scale-evidence-card"><span>IMPLEMENTED</span><strong>Registry and adapter extension seams</strong><p>Profiles, capabilities and hardware I/O can grow without adding device-specific branches to experiment orchestration.</p></article>
+            <article class="scale-evidence-card"><span>HOST-SIDE TEST</span><strong>1K / 3K / 10K profile construction</strong><p>The Python data model was constructed and serialized at these sizes. This supports configuration-model scalability only.</p></article>
+            <article class="scale-evidence-card"><span>NOT REPORTED</span><strong>Physical controller and QPU throughput</strong><p>Controller fan-out, clock skew, calibration convergence, detector bandwidth and simultaneous physical-ion operation require measured backend evidence.</p></article>
+          </div>
+        </details>
+
+        <p class="scale-coordination-boundary"><strong>Scale-up rule:</strong> keep real-time work local and bounded; coordinate ownership, dependencies and evidence globally. The complexity bars are a qualitative design model, not a performance benchmark. Multi-zone, multi-controller and photonic-network operation remain architecture targets until backend-specific load tests and physical measurements exist.</p>
       </div>
     </section>
 
@@ -3637,6 +4001,104 @@
 
     renderScopeCursor(0);
     selectScopeCell("gate", "mw1");
+
+    const scaleComplexityModel = document.getElementById("scale-complexity-model");
+    if (scaleComplexityModel) {
+      const scaleComplexityData = {
+        single: {
+          boundary: "One apparatus + one controller",
+          timing: "One deterministic timeline",
+          state: "One configuration + calibration snapshot",
+          failure: "One shot or hardware chain",
+          copy: "Complexity is mostly vertical: more channels, parameters and calibration records still share one owner and one deterministic execution timeline.",
+          handoffLabel: "PRIMARY COORDINATION CONTRACT",
+          handoffTitle: "Intent → validate → execute → read back",
+          handoffCopy: "One admission boundary can bind the pulse plan, calibration snapshot, device readback and terminal result to the same run identity.",
+          axes: {
+            topology: [1, "Static channel-to-device ownership."],
+            scheduling: [1, "One sequence owns the local resources."],
+            timing: [2, "Alignment spans several channels on one clock domain."],
+            calibration: [2, "More parameters, but one local scope."],
+            failure: [2, "A fault can still invalidate the whole shot."],
+          },
+        },
+        zones: {
+          boundary: "Zones + shared transport resources",
+          timing: "Zone controllers + transport scheduler",
+          state: "Versioned topology and calibration scope",
+          failure: "One shuttle or destination zone",
+          copy: "A shared transport resource introduces dependencies between otherwise local pulse plans. The software must reserve the path, verify arrival and bind the destination calibration before execution continues.",
+          handoffLabel: "REQUIRED HAND-OFF CONTRACT",
+          handoffTitle: "Reserve → move → acknowledge → rebind",
+          handoffCopy: "The destination zone cannot execute until transport completion, arrival evidence and the destination calibration snapshot are accepted.",
+          axes: {
+            topology: [3, "Qubits move between zones and owners."],
+            scheduling: [4, "Transport, cooling and detection become shared resources."],
+            timing: [3, "Local deterministic lanes require explicit hand-off windows."],
+            calibration: [3, "Source, transport and destination revisions must agree."],
+            failure: [3, "A failed arrival must not become a valid gate result."],
+          },
+        },
+        modules: {
+          boundary: "Controller shards + shared control services",
+          timing: "Synchronized local timelines",
+          state: "Distributed revisions and ownership",
+          failure: "One controller, module or dependency",
+          copy: "Adding controllers creates distributed state and clock boundaries. Global orchestration must resolve resources and epochs while each controller retains a bounded deterministic plan and local recovery policy.",
+          handoffLabel: "REQUIRED CONTROLLER CONTRACT",
+          handoffTitle: "Plan → reserve → synchronize → commit",
+          handoffCopy: "Execution starts only when every participating controller accepts the same plan identity, clock epoch, calibration versions and terminal-state policy.",
+          axes: {
+            topology: [4, "Ownership spans controllers and shared services."],
+            scheduling: [4, "Parallel plans contend for bounded controller capacity."],
+            timing: [5, "Clock epoch, skew budget and trigger ownership become explicit."],
+            calibration: [4, "Revisions must be compatible across participating modules."],
+            failure: [4, "Partial completion and module-local faults must be attributable."],
+          },
+        },
+        network: {
+          boundary: "Remote modules + probabilistic links",
+          timing: "Local clocks + asynchronous herald events",
+          state: "Attempt-scoped distributed state",
+          failure: "One link attempt, endpoint or dependency",
+          copy: "A photonic link makes success asynchronous and probabilistic. Coordination moves from a shared shot timeline to attempt identities, heralded events, timeout policy and evidence-preserving retry.",
+          handoffLabel: "REQUIRED LINK CONTRACT",
+          handoffTitle: "Prepare → attempt → herald → accept / retry",
+          handoffCopy: "A remote operation is accepted only when both endpoints, the herald event, calibration revisions and attempt identity agree; retries remain idempotent and separately evidenced.",
+          axes: {
+            topology: [5, "Endpoints, links and routes change independently."],
+            scheduling: [5, "Link attempts, local work and retry budgets interact."],
+            timing: [5, "Local determinism meets asynchronous network events."],
+            calibration: [5, "Endpoint and link calibration validity must overlap."],
+            failure: [5, "Partial failure, timeout and retry provenance are first-class."],
+          },
+        },
+      };
+
+      const scaleSystemButtons = [...document.querySelectorAll("[data-scale-system]")];
+      const renderScaleComplexity = key => {
+        const data = scaleComplexityData[key];
+        document.getElementById("scale-boundary-value").textContent = data.boundary;
+        document.getElementById("scale-timing-value").textContent = data.timing;
+        document.getElementById("scale-state-value").textContent = data.state;
+        document.getElementById("scale-failure-value").textContent = data.failure;
+        document.getElementById("scale-level-copy").textContent = data.copy;
+        document.getElementById("scale-handoff-label").textContent = data.handoffLabel;
+        document.getElementById("scale-handoff-title").textContent = data.handoffTitle;
+        document.getElementById("scale-handoff-copy").textContent = data.handoffCopy;
+        Object.entries(data.axes).forEach(([axis, [score, copy]]) => {
+          const meter = document.querySelector(`[data-complexity-meter="${axis}"]`);
+          meter.setAttribute("aria-valuenow", String(score));
+          meter.querySelector("i").style.width = `${score * 20}%`;
+          document.querySelector(`[data-complexity-copy="${axis}"]`).textContent = copy;
+        });
+        scaleSystemButtons.forEach(button => {
+          button.setAttribute("aria-pressed", button.dataset.scaleSystem === key ? "true" : "false");
+        });
+      };
+      scaleSystemButtons.forEach(button => button.addEventListener("click", () => renderScaleComplexity(button.dataset.scaleSystem)));
+      renderScaleComplexity("zones");
+    }
 
     const scaleEnvelope = document.getElementById("software-scale-envelope");
     if (scaleEnvelope) {
