@@ -299,15 +299,18 @@ class ScanSequenceMixin:
             "Quantum program changed in Fullstack; recompile this sequence."
         )
 
-    def request_sequence_compile(self) -> None:
-        if self._parameter_workspace_saving or self._pending_compile_fingerprint is not None:
-            return
+    def request_sequence_compile(self) -> bool:
+        """Return whether a compile is now on its way; False means no response will come."""
+        if self._pending_compile_fingerprint is not None:
+            return True
+        if self._parameter_workspace_saving:
+            return False
         try:
             document = self._active_sequence_document()
             fingerprint = self._compile_input_fingerprint(document)
         except (TypeError, ValueError) as exc:
             QMessageBox.warning(self, "Invalid sequence", str(exc))
-            return
+            return False
         self.compiled_sequence = None
         self._compiled_fingerprint = None
         self._compiled_revision = None
@@ -321,6 +324,7 @@ class ScanSequenceMixin:
             "sequence": document,
         }
         self.compile_sequence_requested.emit(self._attach_workspace_identity(body))
+        return True
 
     def sequence_compiled(self, result: dict[str, Any]) -> None:
         pending_fingerprint = self._pending_compile_fingerprint

@@ -15,14 +15,73 @@ from ..contracts.workspace_keys import WorkspaceSelection, WorkspaceValue
 
 class ScanWorkspaceMixin:
     """Own Scan input state while leaving widget composition to the layout mixin."""
-    def _is_program_lane(self) -> bool:
-        return "program" in str(
+    def _lane_record(self, backend_id: str) -> dict[str, Any] | None:
+        for lane in self.lanes:
+            if isinstance(lane, dict) and str(lane.get("backend_id")) == backend_id:
+                return lane
+        return None
+
+    def _lane_accepts_program(self, backend_id: str) -> bool:
+        """Read the catalog's declared program kinds; never guess from the id.
+
+        Only ``qasm`` counts: ``installed_script`` and ``backend_ref`` lanes take a
+        different program document and must not receive the Fullstack QASM.
+        """
+        lane = self._lane_record(backend_id)
+        if lane is None:
+            return False
+        kinds = lane.get("accepted_program_kinds")
+        # AdapterCapability defaults to ("none",); an undeclared lane is not one.
+        return isinstance(kinds, list) and any(str(kind) == "qasm" for kind in kinds)
+
+    def _lane_uses_public_run_path(self, backend_id: str) -> bool:
+        """Public RunManager.submit rejects approval-gated and non-synthetic lanes."""
+        lane = self._lane_record(backend_id)
+        if lane is None:
+            return False
+        return bool(lane.get("synthetic")) and not lane.get("requires_human_approval")
+
+    def _active_lane_id(self) -> str:
+        return str(
             self._workspace_value(WorkspaceValue.SCAN_ADAPTER, self.lane.currentData() or "")
         )
+
+    def _is_program_lane(self) -> bool:
+        return self._lane_accepts_program(self._active_lane_id())
 
     def program_lane_selected(self) -> bool:
         """Report whether the active lane carries the Fullstack program document."""
         return self._is_program_lane()
+
+    def program_lane_ready(self) -> bool:
+        """Accept the lane only if it takes QASM *and* the public run path allows it."""
+        lane = self._active_lane_id()
+        return self._lane_accepts_program(lane) and self._lane_uses_public_run_path(lane)
+
+    def select_program_lane(self) -> bool:
+        """Move the Scan lane onto a program-accepting backend; report whether one exists."""
+        if self._is_program_lane() and self._lane_uses_public_run_path(
+            self._active_lane_id()
+        ):
+            return True
+        for lane in self.lanes:
+            backend_id = str(lane.get("backend_id"))
+            if not self._lane_accepts_program(backend_id):
+                continue
+            if not self._lane_uses_public_run_path(backend_id):
+                continue
+            index = self.lane.findData(backend_id)
+            if index >= 0:
+                self.lane.setCurrentIndex(index)
+                return True
+        return False
+
+    def compiled_plan_is_current(self) -> bool:
+        """Report whether the compiled sequence still matches the active inputs."""
+        return self._compiled_plan_is_current()
+
+    def sequence_compile_in_flight(self) -> bool:
+        return self._pending_compile_fingerprint is not None
 
     def _compile_input_fingerprint(self, document: dict[str, Any]) -> str:
         """Hash the exact profile + sequence inputs sent to the compile endpoint."""

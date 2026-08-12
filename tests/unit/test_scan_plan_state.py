@@ -43,12 +43,14 @@ def tab(application: QApplication):
                 "max_claim_level": "software_simulated",
                 "synthetic": True,
                 "summary": "program lane",
+                "accepted_program_kinds": ["qasm"],
             },
             {
                 "backend_id": "sim",
                 "max_claim_level": "software_simulated",
                 "synthetic": True,
                 "summary": "host lane",
+                "accepted_program_kinds": ["none"],
             },
             {
                 "backend_id": "typed_runtime",

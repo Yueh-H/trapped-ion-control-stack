@@ -459,22 +459,22 @@ def test_header_start_presents_and_dispatches_the_active_workspace_action(
         window.scan.submit_requested.disconnect()
         window.scan.submit_requested.connect(runs.append)
 
-        # A non-program lane cannot submit "the circuit": reject instead of silently
-        # rewriting the Scan configuration.
+        # Start from a lane that cannot carry a program and from a stale plan: one
+        # SUBMIT CIRCUIT click has to prepare both before it submits.
         window.scan.lane.setCurrentIndex(window.scan.lane.findData("sim"))
         wait_for_workspace_idle(application, window)
+        window.scan._invalidate_compiled_plan("test: force a recompile")
         assert not window.scan.program_lane_selected()
-        window.tabs.setCurrentWidget(window.fullstack)
-        window.start_button.click()
-        assert runs == []
-        assert "SUBMIT CIRCUIT rejected" in window.statusBar().currentMessage()
+        assert not window.scan.compiled_plan_is_current()
 
-        window.scan.lane.setCurrentIndex(window.scan.lane.findData("artiq_program"))
-        wait_for_workspace_idle(application, window)
-        window.scan.request_sequence_compile()
-        wait_until(application, window.scan.run_button.isEnabled)
         window.tabs.setCurrentWidget(window.fullstack)
+        application.processEvents()
+        assert window.start_button.isEnabled()
         window.start_button.click()
+        wait_until(application, lambda: bool(runs), timeout_s=30)
+
+        assert window.scan.program_lane_selected()
+        assert window.scan.compiled_plan_is_current()
         assert len(runs) == 1
         assert runs[0]["extras"]["qasm"] == window.fullstack.qasm.toPlainText()
         assert window.tabs.currentWidget() is window.fullstack
@@ -528,6 +528,143 @@ def test_header_start_chains_automation_preflight_and_gates_autocal_preview(
         window.start_button.click()
         assert "START AUTOCAL:" in window.statusBar().currentMessage()
         assert previews and previews[0]["run_id"] == "completed-software-run"
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
+def test_only_qasm_capable_public_lanes_count_as_program_lanes(application, api_server):
+    window = ControlStudio(ApiClient(api_server))
+    try:
+        wait_for_workspace(application, window)
+        wait_until(application, lambda: bool(window.scan.lanes))
+
+        catalog = {str(lane["backend_id"]): lane for lane in window.scan.lanes}
+        for backend_id, lane in catalog.items():
+            kinds = lane.get("accepted_program_kinds") or []
+            assert window.scan._lane_accepts_program(backend_id) is ("qasm" in kinds)
+
+        # A script lane declares a program kind that is not QASM: the Fullstack
+        # document must never be injected into it.
+        window.scan.lanes = [
+            {
+                "backend_id": "script_lane",
+                "accepted_program_kinds": ["installed_script"],
+                "synthetic": True,
+                "requires_human_approval": False,
+            },
+            {
+                "backend_id": "approval_qasm",
+                "accepted_program_kinds": ["qasm"],
+                "synthetic": True,
+                "requires_human_approval": True,
+            },
+            {
+                "backend_id": "physical_qasm",
+                "accepted_program_kinds": ["qasm"],
+                "synthetic": False,
+                "requires_human_approval": False,
+            },
+        ]
+        assert not window.scan._lane_accepts_program("script_lane")
+        assert window.scan._lane_accepts_program("approval_qasm")
+        # Approval-gated and non-synthetic lanes are rejected by the public run path,
+        # so automatic selection must not land on them.
+        assert not window.scan._lane_uses_public_run_path("approval_qasm")
+        assert not window.scan._lane_uses_public_run_path("physical_qasm")
+        assert not window.scan.select_program_lane()
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
+def test_circuit_submission_rechecks_the_lane_it_is_about_to_use(
+    application, api_server,
+):
+    window = ControlStudio(ApiClient(api_server))
+    try:
+        wait_for_workspace(application, window)
+        window.scan.request_sequence_compile()
+        wait_until(application, window.scan.run_button.isEnabled)
+
+        runs: list[dict] = []
+        window.scan.submit_requested.disconnect()
+        window.scan.submit_requested.connect(runs.append)
+
+        # Persist a non-program lane first, so the recheck reads it from the workspace
+        # rather than from a widget edit that has not been saved yet.
+        window.scan.lane.setCurrentIndex(window.scan.lane.findData("sim"))
+        wait_for_workspace_idle(application, window)
+        window.scan.request_sequence_compile()
+        wait_until(application, lambda: window.scan.compiled_plan_is_current())
+        assert not window.scan.program_lane_ready()
+
+        # The chain is mid-preparation with a current plan and the wrong lane: it must
+        # reselect before submitting, not post an ordinary lane without the circuit.
+        window._circuit_submit_pending = True
+        window._circuit_compile_attempts = 0
+        window._circuit_lane_fixes = 0
+        window._advance_circuit_submission()
+
+        assert runs == []
+        assert window._circuit_submit_pending
+        assert window._circuit_lane_fixes == 1
+        assert window.scan.lane.currentData() == "artiq_program"
+
+        wait_until(application, lambda: bool(runs), timeout_s=30)
+        assert window.scan.program_lane_ready()
+        assert runs[0]["adapter"] == "artiq_program"
+        assert runs[0]["extras"]["qasm"] == window.fullstack.qasm.toPlainText()
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
+def test_recheck_rejects_a_qasm_lane_the_public_run_path_refuses(
+    application, api_server,
+):
+    window = ControlStudio(ApiClient(api_server))
+    try:
+        wait_for_workspace(application, window)
+        wait_until(application, lambda: bool(window.scan.lanes))
+        assert window.scan.select_program_lane()
+        wait_for_workspace_idle(application, window)
+        window.scan.request_sequence_compile()
+        wait_until(application, lambda: window.scan.compiled_plan_is_current())
+
+        runs: list[dict] = []
+        window.scan.submit_requested.disconnect()
+        window.scan.submit_requested.connect(runs.append)
+
+        # Make every QASM lane approval-gated, which is what RunManager.submit
+        # refuses. The QASM-only predicate still accepts them; only the public-run
+        # predicate catches them, so this locks the branch this commit added.
+        # Gating all of them keeps the test correct when a plugin ships another one.
+        window.scan.lanes = [
+            {**lane, "requires_human_approval": True}
+            if "qasm" in (lane.get("accepted_program_kinds") or [])
+            else lane
+            for lane in window.scan.lanes
+        ]
+        assert any(
+            "qasm" in (lane.get("accepted_program_kinds") or [])
+            for lane in window.scan.lanes
+        )
+        assert window.scan.program_lane_selected()
+        assert not window.scan.program_lane_ready()
+        assert not window.scan.select_program_lane()
+
+        window._circuit_submit_pending = True
+        window._circuit_compile_attempts = 0
+        window._circuit_lane_fixes = 0
+        window._advance_circuit_submission()
+
+        # No usable lane exists, so the chain must cancel instead of posting a run
+        # that /runs would reject.
+        assert runs == []
+        assert not window._circuit_submit_pending
+        assert "SUBMIT CIRCUIT cancelled" in window.statusBar().currentMessage()
+        assert "public run path" in window.statusBar().currentMessage()
     finally:
         window.close()
         window.pool.waitForDone(5000)

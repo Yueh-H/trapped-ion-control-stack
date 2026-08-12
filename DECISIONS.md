@@ -103,7 +103,15 @@
 - 使用者明示推翻 2026-08-07 的「`START` 只提交目前 Scan」。Header START 現在依當前 workspace 改變 label、accessible name、tooltip 與行為：Scan → `START SCAN`（提交 Scan run）；Quantum Fullstack → `SUBMIT CIRCUIT`（以 Scan 的 program lane 提交電路）；Automation → `START AUTOMATION`（必要時先 preflight，通過後自動 execute）；AutoCal → `START AUTOCAL`（preview candidate）；Parameters 沒有可啟動動作，按鈕停用。
 - 呈現與 dispatch key 只有一份真相：`src/tisl/gui/defaults.py` 的 `WORKSPACE_START_ACTIONS`。GUI 與測試都讀它，不各自硬編字串。
 - START 不再切換分頁。舊行為會強制跳回 Scan workspace；現在每個 workspace 就地執行自己的動作，按鈕不把 operator 從當前脈絡拉走。
-- 執行邊界沒有放寬。Run 仍然只從 `POST /api/v1/runs` 產生；`SUBMIT CIRCUIT` 走的是同一條 Scan program-lane 路徑，保留 compile freshness 與 submission lock。lane 不是 program lane 時 fail closed 拒絕，不會替 operator 改寫 Scan 設定。
+- 執行邊界沒有放寬。Run 仍然只從 `POST /api/v1/runs` 產生；`SUBMIT CIRCUIT` 走的是同一條 Scan program-lane 路徑，保留 compile freshness 與 submission lock。~~lane 不是 program lane 時 fail closed 拒絕，不會替 operator 改寫 Scan 設定。~~（此句已由 2026-08-12 決定取代）
 - Automation 的兩段式 preflight → execute 契約不變。自動串接只是把 compile 成功立刻接上 execute，`plan_sha256` 仍必須對應當下參數；期間任何參數變動都會作廢 plan 並取消該次自動執行。
 - AutoCal 仍然只有 preview。`POST /api/v1/autocalibration/commits` 維持 fail-closed（見〈2026-08-06 — AutoCalibration preview 與真實 writeback 分權〉），START 不提供 commit 路徑。
 - `STOP RUN` 維持 Scan-only。它終止的是 run，而 Automation execute 與 AutoCal preview 是單次 compute request，沒有 run id 可終止；不為了對稱而假造一個停止語意。
+
+## 2026-08-12 — SUBMIT CIRCUIT 自備前置，program lane 由 catalog 判定
+
+- 使用者回報「要先去 Scan 設定才能提交電路」很怪。`SUBMIT CIRCUIT` 因此自己負責前置：必要時把 Scan lane 切到接受 QASM 的 backend、必要時 compile sequence，全部就緒才提交。Operator 在 Quantum Fullstack 按一次就會跑，不必先切分頁做設定。
+- 這推翻 2026-08-11 的「lane 不是 program lane 時 fail closed 拒絕，不會替 operator 改寫 Scan 設定」。改寫是刻意的：Scan lane 是共用的 parameter-workspace 狀態，切換會持久化並在 status bar 說明，operator 看得到發生了什麼，而不是被一個永遠拒絕的按鈕擋住。
+- 前置是有界的狀態機而不是重試迴圈：workspace latch 未釋放時不動作，compile 最多重試 `CIRCUIT_COMPILE_ATTEMPTS` 次（workspace revision 會反覆使 plan 失效），compile 被拒或超出次數就取消整次提交並在 status bar 說明原因。提交進行中 START 停用，避免重複送 run。
+- 「哪些 lane 算 program lane」改為讀 lane catalog 的 `accepted_program_kinds`，不再用 adapter id 做 `"program" in id` 子字串比對。未宣告該欄位的 lane 依 `AdapterCapability` 的預設 `("none",)` 視為不接受 program，fail closed。這同時修掉一個真實風險：名字含 program 但不收 QASM、或收 QASM 但名字不含 program 的 plugin 都會被判錯。
+- 執行邊界仍未放寬：run 只從 `POST /api/v1/runs` 產生，compile freshness 與 submission lock 都保留，QASM 仍由 Quantum Fullstack 擁有並在提交時附進 extras。

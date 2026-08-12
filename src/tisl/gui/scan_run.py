@@ -21,7 +21,8 @@ class ScanRunMixin:
             lane = str(
                 self._workspace_value(WorkspaceValue.SCAN_ADAPTER, self.lane.currentData())
             )
-            if "program" in lane and not self._compiled_plan_is_current():
+            program_lane = self._lane_accepts_program(lane)
+            if program_lane and not self._compiled_plan_is_current():
                 raise ValueError(
                     "the compiled sequence is stale; recompile the current profile, program, "
                     "blocks, qubits, and scan axes before running a program lane"
@@ -34,7 +35,7 @@ class ScanRunMixin:
             extras["readout_source"] = self._workspace_value(
                 WorkspaceValue.SCAN_READOUT_SOURCE, self.readout.currentText()
             )
-            if "program" in lane:
+            if program_lane:
                 extras.update(
                     qasm=self.program_qasm, profile=self._active_profile_spec(),
                     sequence=self._active_sequence_document(),

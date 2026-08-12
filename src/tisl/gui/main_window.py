@@ -39,6 +39,8 @@ from .scan_tab import ScanTab
 from .workers import ApiTask, SseTask
 
 
+CIRCUIT_COMPILE_ATTEMPTS = 3
+CIRCUIT_LANE_FIXES = 2
 DEFAULT_WINDOW_WIDTH = 1440
 DEFAULT_WINDOW_HEIGHT = 840
 
@@ -53,6 +55,10 @@ class ControlStudio(QMainWindow):
         self._scan_can_start = False
         self._scan_active = False
         self._automation_executing = False
+        self._circuit_submit_pending = False
+        self._circuit_compile_attempts = 0
+        self._circuit_lane_fixes = 0
+        self._circuit_advancing = False
         self.pool = QThreadPool.globalInstance()
         self._tasks: set[object] = set()
         self._streams: dict[str, SseTask] = {}
@@ -148,7 +154,7 @@ class ControlStudio(QMainWindow):
             lambda body: self._request(
                 lambda: self.client.post("/sequences/compile", body),
                 self.scan.sequence_compiled,
-                self.scan.sequence_rejected,
+                self._sequence_rejected,
             )
         )
         self.scan.submit_requested.connect(self._submit_run)
@@ -441,6 +447,8 @@ class ControlStudio(QMainWindow):
         self.scan.set_parameter_workspace_saving(saving)
         self.fullstack.set_parameter_workspace_saving(saving)
         self._apply_start_action()
+        if not saving:
+            self._advance_circuit_submission()
 
     def _parameter_workspace_validity(
         self, owner: str, valid: bool, message: str,
@@ -544,6 +552,8 @@ class ControlStudio(QMainWindow):
         )
         if spec.requires_automation_idle and self._automation_executing:
             return False
+        if spec.requires_run_idle and (self._scan_active or self._circuit_submit_pending):
+            return False
         if spec.requires_scan_run_gate:
             return ready and self._scan_can_start
         return ready
@@ -584,23 +594,102 @@ class ControlStudio(QMainWindow):
         self.scan.request_run()
 
     def _start_circuit_submission(self) -> None:
-        """Submit the Fullstack program document through the single run path."""
-        if not self.scan.program_lane_selected():
+        """Prepare the Scan program lane, then submit through the single run path."""
+        if self._circuit_submit_pending:
             self.statusBar().showMessage(
-                "SUBMIT CIRCUIT rejected: select a program lane in Scan before "
-                "submitting the circuit.",
-                8000,
+                "SUBMIT CIRCUIT: the previous submission is still being prepared.", 8000,
             )
             return
-        if not self.scan.run_button.isEnabled():
+        if not self.scan.select_program_lane():
             self.statusBar().showMessage(
-                "SUBMIT CIRCUIT rejected: the current Scan is locked or the compiled "
-                "program is stale.",
-                8000,
+                "SUBMIT CIRCUIT rejected: no configured lane accepts a QASM program.",
+                12000,
             )
             return
+        self._circuit_submit_pending = True
+        self._circuit_compile_attempts = 0
+        self._circuit_lane_fixes = 0
+        self._apply_start_action()
+        self.statusBar().showMessage(
+            "SUBMIT CIRCUIT: preparing the Scan program lane…", 8000,
+        )
+        self._advance_circuit_submission()
+
+    def _advance_circuit_submission(self) -> None:
+        """Drive lane change -> sequence compile -> submit as each step settles."""
+        if not self._circuit_submit_pending or self._circuit_advancing:
+            return
+        # Each step emits control_state_changed synchronously, which lands back here;
+        # without this guard one transition would spend the whole retry budget.
+        self._circuit_advancing = True
+        try:
+            self._advance_circuit_step()
+        finally:
+            self._circuit_advancing = False
+
+    def _advance_circuit_step(self) -> None:
+        if (
+            self._workspace_actions_locked
+            or self._workspace_save_in_flight
+            or self._workspace_pending_values
+            or self._workspace_pending_selection
+        ):
+            # Scan refuses compile and run requests while the workspace latch is held;
+            # the next _sync_global_controls after it clears resumes the chain.
+            return
+        if not self.scan.compiled_plan_is_current():
+            if self.scan.sequence_compile_in_flight():
+                return
+            # Applying a new workspace revision can invalidate the plan again, so allow
+            # a bounded number of retries instead of giving up after the first compile.
+            if self._circuit_compile_attempts >= CIRCUIT_COMPILE_ATTEMPTS:
+                self._cancel_circuit_submission(
+                    "the sequence kept going stale before it could be submitted"
+                )
+                return
+            self._circuit_compile_attempts += 1
+            self.statusBar().showMessage(
+                "SUBMIT CIRCUIT: compiling the sequence…", 8000,
+            )
+            if not self.scan.request_sequence_compile():
+                # No compile is on its way, so no later signal would resume the chain.
+                self._cancel_circuit_submission(
+                    "the sequence could not be compiled from the current inputs"
+                )
+            return
+        # Scan stays editable while the chain waits, so the lane it will actually
+        # submit is only known now.
+        if not self.scan.program_lane_ready():
+            if self._circuit_lane_fixes >= CIRCUIT_LANE_FIXES:
+                self._cancel_circuit_submission(
+                    "the Scan lane kept moving off a QASM-capable backend"
+                )
+                return
+            self._circuit_lane_fixes += 1
+            if not self.scan.select_program_lane():
+                self._cancel_circuit_submission(
+                    "no configured lane accepts a QASM program on the public run path"
+                )
+            return
+        self._circuit_submit_pending = False
         self.control_status.setText("SUBMITTING")
         self.scan.request_run()
+        self._apply_start_action()
+
+    def _sequence_rejected(self, message: str) -> None:
+        # Cancel first: sequence_rejected() emits control_state_changed synchronously,
+        # which would otherwise re-enter the chain and start another compile.
+        self._cancel_circuit_submission(f"the sequence was rejected — {message}")
+        self.scan.sequence_rejected(message)
+
+    def _cancel_circuit_submission(self, reason: str) -> None:
+        if not self._circuit_submit_pending:
+            return
+        self._circuit_submit_pending = False
+        self._circuit_compile_attempts = 0
+        self._circuit_lane_fixes = 0
+        self._apply_start_action()
+        self.statusBar().showMessage(f"SUBMIT CIRCUIT cancelled: {reason}", 12000)
 
     def _automation_busy_changed(self, executing: bool) -> None:
         self._automation_executing = executing
@@ -648,6 +737,7 @@ class ControlStudio(QMainWindow):
         self._scan_active = active
         self._apply_start_action()
         self.stop_run_button.setEnabled(connected)
+        self._advance_circuit_submission()
         if self._stop_run_latched:
             self.control_status.setText("STOP REQUESTED")
         elif active:

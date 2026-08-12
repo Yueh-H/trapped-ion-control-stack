@@ -23,6 +23,7 @@ class WorkspaceStartAction:
     tooltip: str
     requires_scan_run_gate: bool = False
     requires_automation_idle: bool = False
+    requires_run_idle: bool = False
 
 
 PARAMETERS_WORKSPACE = "parameters"
@@ -74,10 +75,10 @@ WORKSPACE_START_ACTIONS: dict[str, WorkspaceStartAction] = {
         label="SUBMIT CIRCUIT",
         accessible_name="Submit the current quantum circuit",
         tooltip=(
-            "Submit the Fullstack circuit document through the Scan program lane and "
-            "the API run path."
+            "Select a program lane in Scan if needed, compile the sequence, and submit "
+            "the Fullstack circuit through the API run path."
         ),
-        requires_scan_run_gate=True,
+        requires_run_idle=True,
     ),
 }
 
