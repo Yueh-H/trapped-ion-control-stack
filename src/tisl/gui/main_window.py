@@ -24,6 +24,15 @@ from ..contracts import (
     ParameterWorkspaceContractError,
 )
 from .api_client import PARAMETER_WORKSPACE_PATH, ApiClient
+from .defaults import (
+    AUTOCAL_WORKSPACE,
+    AUTOMATION_WORKSPACE,
+    FULLSTACK_WORKSPACE,
+    PARAMETERS_WORKSPACE,
+    SCAN_WORKSPACE,
+    WORKSPACE_START_ACTIONS,
+    WorkspaceStartAction,
+)
 from .fullstack_tab import FullstackTab
 from .parameter_manager import ParameterManagerTab
 from .scan_tab import ScanTab
@@ -41,6 +50,9 @@ class ControlStudio(QMainWindow):
         super().__init__()
         self.client = client
         self._stop_run_latched = False
+        self._scan_can_start = False
+        self._scan_active = False
+        self._automation_executing = False
         self.pool = QThreadPool.globalInstance()
         self._tasks: set[object] = set()
         self._streams: dict[str, SseTask] = {}
@@ -50,6 +62,7 @@ class ControlStudio(QMainWindow):
         self._workspace_in_flight_values: dict[str, Any] = {}
         self._workspace_in_flight_selection: dict[str, Any] = {}
         self._workspace_save_in_flight = False
+        self._workspace_actions_locked = True
         self._applying_parameter_workspace = False
         self._workspace_inputs_valid = {"scan": True, "fullstack": True}
         self._workspace_timer = QTimer(self)
@@ -72,12 +85,10 @@ class ControlStudio(QMainWindow):
         subtitle.setObjectName("appSubtitle")
         title_box = QVBoxLayout(); title_box.addWidget(title); title_box.addWidget(subtitle)
         header.addLayout(title_box); header.addStretch()
-        self.start_button = QPushButton("START")
+        self.start_button = QPushButton()
         self.start_button.setObjectName("globalStartButton")
-        self.start_button.setAccessibleName("Start current Scan")
-        self.start_button.setToolTip("Submit the current Scan configuration through the API.")
         self.start_button.setEnabled(False)
-        self.start_button.clicked.connect(self._start_current_scan)
+        self.start_button.clicked.connect(self._start_current_workspace)
         self.stop_run_button = QPushButton("STOP RUN")
         self.stop_run_button.setObjectName("gracefulStopButton")
         self.stop_run_button.setAccessibleName("Gracefully stop the active Scan after its current point")
@@ -114,8 +125,10 @@ class ControlStudio(QMainWindow):
         self.tabs.addTab(self.automation, "Automation · device plans")
         self.tabs.addTab(self.autocal, "AutoCal · calibration previews")
         self.tabs.addTab(self.fullstack, "Quantum Fullstack · circuit && optimization")
+        self.tabs.currentChanged.connect(lambda _index: self._apply_start_action())
         root.addWidget(self.tabs)
         self.setCentralWidget(central)
+        self._apply_start_action()
         self.statusBar().showMessage("Loading API contracts…")
 
     def _wire(self) -> None:
@@ -205,6 +218,7 @@ class ControlStudio(QMainWindow):
         self.fullstack.preview_autocalibration_requested.connect(
             self._preview_autocalibration
         )
+        self.fullstack.automation_busy_changed.connect(self._automation_busy_changed)
 
     def _request(self, operation, success, error=None) -> None:
         task = ApiTask(operation)
@@ -294,7 +308,6 @@ class ControlStudio(QMainWindow):
         self._workspace_save_in_flight = True
         self._set_parameter_actions_saving(True)
         self.parameter_manager.set_saving()
-        self.start_button.setEnabled(False)
         self._request(
             lambda: self.client.put(PARAMETER_WORKSPACE_PATH, body),
             self._parameter_workspace_saved,
@@ -310,7 +323,6 @@ class ControlStudio(QMainWindow):
         self._workspace_pending_values.update(copy.deepcopy(values))
         self._workspace_pending_selection.update(copy.deepcopy(selection))
         self._set_parameter_actions_saving(True)
-        self.start_button.setEnabled(False)
         self.parameter_manager.status.setText("Saving editor changes to the central workspace…")
         self._workspace_timer.start()
 
@@ -384,7 +396,6 @@ class ControlStudio(QMainWindow):
             active, values=values, selection=selection,
         )
         self._set_parameter_actions_saving(True)
-        self.start_button.setEnabled(False)
 
     def _reload_parameter_workspace(self) -> None:
         if self._workspace_save_in_flight:
@@ -404,7 +415,6 @@ class ControlStudio(QMainWindow):
                 f"Invalid or unsupported server workspace: {exc}"
             )
             self._set_parameter_actions_saving(True)
-            self.start_button.setEnabled(False)
             return
         self._parameter_workspace = copy.deepcopy(active)
         self._applying_parameter_workspace = True
@@ -416,7 +426,6 @@ class ControlStudio(QMainWindow):
             self._parameter_workspace = None
             self.parameter_manager.set_error(str(exc))
             self._set_parameter_actions_saving(True)
-            self.start_button.setEnabled(False)
             return
         finally:
             self._applying_parameter_workspace = False
@@ -427,8 +436,11 @@ class ControlStudio(QMainWindow):
         )
 
     def _set_parameter_actions_saving(self, saving: bool) -> None:
+        """Latch every workspace action, including header START, from one place."""
+        self._workspace_actions_locked = saving
         self.scan.set_parameter_workspace_saving(saving)
         self.fullstack.set_parameter_workspace_saving(saving)
+        self._apply_start_action()
 
     def _parameter_workspace_validity(
         self, owner: str, valid: bool, message: str,
@@ -504,15 +516,105 @@ class ControlStudio(QMainWindow):
             self._submission_rejected,
         )
 
+    # -------------------------------------------------------------- header START
+
+    def _active_workspace(self) -> str:
+        current = self.tabs.currentWidget()
+        if current is self.scan:
+            return SCAN_WORKSPACE
+        if current is self.automation:
+            return AUTOMATION_WORKSPACE
+        if current is self.autocal:
+            return AUTOCAL_WORKSPACE
+        if current is self.fullstack:
+            return FULLSTACK_WORKSPACE
+        return PARAMETERS_WORKSPACE
+
+    def _start_action_allowed(self, spec: WorkspaceStartAction) -> bool:
+        """Gate START on the shared workspace contract, not on the visible tab."""
+        ready = (
+            self.api_status.text() == "Connected"
+            and self._parameter_workspace is not None
+            and not self._workspace_actions_locked
+            and not self._workspace_save_in_flight
+            and not self._workspace_pending_values
+            and not self._workspace_pending_selection
+            and all(self._workspace_inputs_valid.values())
+            and not self._stop_run_latched
+        )
+        if spec.requires_automation_idle and self._automation_executing:
+            return False
+        if spec.requires_scan_run_gate:
+            return ready and self._scan_can_start
+        return ready
+
+    def _apply_start_action(self) -> None:
+        spec = WORKSPACE_START_ACTIONS[self._active_workspace()]
+        self.start_button.setText(spec.label)
+        self.start_button.setAccessibleName(spec.accessible_name)
+        self.start_button.setToolTip(spec.tooltip)
+        self.start_button.setEnabled(
+            bool(spec.action) and self._start_action_allowed(spec)
+        )
+
+    def _start_current_workspace(self) -> None:
+        spec = WORKSPACE_START_ACTIONS[self._active_workspace()]
+        handlers = {
+            "scan": self._start_current_scan,
+            "automation": self._start_automation_workspace,
+            "autocal": self._start_autocal_workspace,
+            "circuit": self._start_circuit_submission,
+        }
+        handler = handlers.get(spec.action)
+        if handler is None:
+            self.statusBar().showMessage(
+                "This workspace has no startable action.", 8000,
+            )
+            return
+        handler()
+
     def _start_current_scan(self) -> None:
-        self.tabs.setCurrentWidget(self.scan)
         if not self.scan.run_button.isEnabled():
             self.statusBar().showMessage(
-                "START rejected: the current Scan is locked or requires compilation.", 8000,
+                "START SCAN rejected: the current Scan is locked or requires compilation.",
+                8000,
             )
             return
         self.control_status.setText("SUBMITTING")
         self.scan.request_run()
+
+    def _start_circuit_submission(self) -> None:
+        """Submit the Fullstack program document through the single run path."""
+        if not self.scan.program_lane_selected():
+            self.statusBar().showMessage(
+                "SUBMIT CIRCUIT rejected: select a program lane in Scan before "
+                "submitting the circuit.",
+                8000,
+            )
+            return
+        if not self.scan.run_button.isEnabled():
+            self.statusBar().showMessage(
+                "SUBMIT CIRCUIT rejected: the current Scan is locked or the compiled "
+                "program is stale.",
+                8000,
+            )
+            return
+        self.control_status.setText("SUBMITTING")
+        self.scan.request_run()
+
+    def _automation_busy_changed(self, executing: bool) -> None:
+        self._automation_executing = executing
+        self._apply_start_action()
+
+    def _start_automation_workspace(self) -> None:
+        started, message = self.fullstack.start_automation()
+        prefix = "START AUTOMATION" if started else "START AUTOMATION rejected"
+        self.statusBar().showMessage(f"{prefix}: {message}", 8000)
+
+    def _start_autocal_workspace(self) -> None:
+        started, message = self.fullstack.start_autocalibration()
+        prefix = "START AUTOCAL" if started else "START AUTOCAL rejected"
+        self.statusBar().showMessage(f"{prefix}: {message}", 8000)
 
     def _stop_run(self) -> None:
         disposition = self.scan.request_emergency_stop()
@@ -542,16 +644,9 @@ class ControlStudio(QMainWindow):
 
     def _sync_global_controls(self, can_start: bool, active: bool) -> None:
         connected = self.api_status.text() == "Connected"
-        self.start_button.setEnabled(
-            connected
-            and can_start
-            and self._parameter_workspace is not None
-            and not self._workspace_save_in_flight
-            and not self._workspace_pending_values
-            and not self._workspace_pending_selection
-            and all(self._workspace_inputs_valid.values())
-            and not self._stop_run_latched
-        )
+        self._scan_can_start = can_start
+        self._scan_active = active
+        self._apply_start_action()
         self.stop_run_button.setEnabled(connected)
         if self._stop_run_latched:
             self.control_status.setText("STOP REQUESTED")
@@ -561,8 +656,10 @@ class ControlStudio(QMainWindow):
             self.control_status.setText("READY")
 
     def _submission_rejected(self, message: str) -> None:
+        """Surface the rejection where the operator is, not only inside Scan."""
         self._stop_run_latched = False
         self.scan.submission_rejected(message)
+        self.statusBar().showMessage(f"Run submission rejected: {message}", 12000)
 
     def _set_program(self, qasm: str) -> None:
         """Keep Quantum Fullstack as the sole owner of the program document."""

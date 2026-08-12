@@ -15,6 +15,14 @@ from PyQt6.QtWidgets import QApplication, QCheckBox, QComboBox, QDoubleSpinBox, 
 from tisl.contracts import PARAMETER_WORKSPACE_REFERENCE_FIELD
 from tisl.contracts.workspace_keys import WorkspaceSelection as S, WorkspaceValue as V
 from tisl.gui.api_client import ApiClient
+from tisl.gui.defaults import (
+    AUTOCAL_WORKSPACE,
+    AUTOMATION_WORKSPACE,
+    FULLSTACK_WORKSPACE,
+    PARAMETERS_WORKSPACE,
+    SCAN_WORKSPACE,
+    WORKSPACE_START_ACTIONS,
+)
 from tisl.gui.main_window import (
     DEFAULT_WINDOW_HEIGHT,
     DEFAULT_WINDOW_WIDTH,
@@ -50,6 +58,18 @@ def wait_until(application: QApplication, condition, *, timeout_s: float = 15.0)
     raise AssertionError("condition did not become true before timeout")
 
 
+def wait_for_workspace_idle(application: QApplication, window: ControlStudio) -> None:
+    """Block until no workspace patch is queued or in flight."""
+    wait_until(
+        application,
+        lambda: (
+            not window._workspace_save_in_flight
+            and not window._workspace_pending_values
+            and not window._workspace_pending_selection
+        ),
+    )
+
+
 def wait_for_workspace(application: QApplication, window: ControlStudio) -> None:
     wait_until(
         application,
@@ -68,6 +88,7 @@ def test_desktop_bootstraps_both_native_workspaces_from_the_api(application, api
     try:
         window.show()
         wait_for_workspace(application, window)
+        window.tabs.setCurrentWidget(window.scan)
         wait_until(application, window.start_button.isEnabled)
         assert window.width() == DEFAULT_WINDOW_WIDTH
         assert window.height() == DEFAULT_WINDOW_HEIGHT
@@ -76,7 +97,7 @@ def test_desktop_bootstraps_both_native_workspaces_from_the_api(application, api
             application.processEvents()
             assert window.height() == DEFAULT_WINDOW_HEIGHT
         window.tabs.setCurrentWidget(window.scan)
-        assert window.start_button.text() == "START"
+        assert window.start_button.text() == WORKSPACE_START_ACTIONS[SCAN_WORKSPACE].label
         assert window.start_button.objectName() == "globalStartButton"
         assert window.start_button.isEnabled()
         assert window.stop_run_button.text() == "STOP RUN"
@@ -369,9 +390,8 @@ def test_scan_workspace_compiles_a_sequence_and_streams_evidence(application, ap
 
         sim = window.scan.lane.findData("sim")
         window.scan.lane.setCurrentIndex(sim)
-        window.tabs.setCurrentWidget(window.fullstack)
+        window.tabs.setCurrentWidget(window.scan)
         window.start_button.click()
-        assert window.tabs.currentWidget() is window.scan
         window.start_button.click()  # locked submission: must not create a second run
         wait_until(application, lambda: window.scan.current_run_id is not None)
         wait_until(
@@ -405,6 +425,191 @@ def test_scan_workspace_compiles_a_sequence_and_streams_evidence(application, ap
         point_count = len(window.scan.points)
         window.scan.handle_stream_event("stale-run", "point", {"x": 99, "y": 99})
         assert len(window.scan.points) == point_count
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
+def test_header_start_presents_and_dispatches_the_active_workspace_action(
+    application, api_server,
+):
+    window = ControlStudio(ApiClient(api_server))
+    try:
+        wait_for_workspace(application, window)
+        window.scan.request_sequence_compile()
+        wait_until(application, lambda: window.scan.compiled_sequence is not None)
+        wait_until(application, window.scan.run_button.isEnabled)
+
+        for workspace, widget in (
+            (PARAMETERS_WORKSPACE, window.parameter_manager),
+            (SCAN_WORKSPACE, window.scan),
+            (AUTOMATION_WORKSPACE, window.automation),
+            (AUTOCAL_WORKSPACE, window.autocal),
+            (FULLSTACK_WORKSPACE, window.fullstack),
+        ):
+            window.tabs.setCurrentWidget(widget)
+            application.processEvents()
+            spec = WORKSPACE_START_ACTIONS[workspace]
+            assert window.start_button.text() == spec.label
+            assert window.start_button.accessibleName() == spec.accessible_name
+            assert window.start_button.toolTip() == spec.tooltip
+            assert window.start_button.isEnabled() is bool(spec.action)
+
+        runs: list[dict] = []
+        window.scan.submit_requested.disconnect()
+        window.scan.submit_requested.connect(runs.append)
+
+        # A non-program lane cannot submit "the circuit": reject instead of silently
+        # rewriting the Scan configuration.
+        window.scan.lane.setCurrentIndex(window.scan.lane.findData("sim"))
+        wait_for_workspace_idle(application, window)
+        assert not window.scan.program_lane_selected()
+        window.tabs.setCurrentWidget(window.fullstack)
+        window.start_button.click()
+        assert runs == []
+        assert "SUBMIT CIRCUIT rejected" in window.statusBar().currentMessage()
+
+        window.scan.lane.setCurrentIndex(window.scan.lane.findData("artiq_program"))
+        wait_for_workspace_idle(application, window)
+        window.scan.request_sequence_compile()
+        wait_until(application, window.scan.run_button.isEnabled)
+        window.tabs.setCurrentWidget(window.fullstack)
+        window.start_button.click()
+        assert len(runs) == 1
+        assert runs[0]["extras"]["qasm"] == window.fullstack.qasm.toPlainText()
+        assert window.tabs.currentWidget() is window.fullstack
+
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
+def test_header_start_chains_automation_preflight_and_gates_autocal_preview(
+    application, api_server,
+):
+    window = ControlStudio(ApiClient(api_server))
+    try:
+        wait_for_workspace(application, window)
+        wait_until(application, lambda: bool(window.fullstack.automation_profiles))
+
+        executed: list[dict] = []
+        window.fullstack.execute_automation_requested.disconnect()
+        window.fullstack.execute_automation_requested.connect(executed.append)
+        assert window.fullstack._automation_plan_sha256 is None
+
+        window.tabs.setCurrentWidget(window.automation)
+        application.processEvents()
+        assert window.start_button.isEnabled()
+        window.start_button.click()
+        assert "START AUTOMATION:" in window.statusBar().currentMessage()
+        wait_until(application, lambda: bool(executed), timeout_s=30)
+        assert executed[0]["plan_sha256"] == window.fullstack._automation_plan_sha256
+
+        previews: list[dict] = []
+        window.fullstack.preview_autocalibration_requested.disconnect()
+        window.fullstack.preview_autocalibration_requested.connect(previews.append)
+
+        window.tabs.setCurrentWidget(window.autocal)
+        application.processEvents()
+        assert not window.fullstack.autocal_run_id.text().strip()
+        window.start_button.click()
+        assert previews == []
+        assert "START AUTOCAL rejected" in window.statusBar().currentMessage()
+
+        window.fullstack.autocal_run_id.setText("completed-software-run")
+        wait_until(
+            application,
+            lambda: (
+                not window._workspace_save_in_flight
+                and not window._workspace_pending_values
+                and window.start_button.isEnabled()
+            ),
+        )
+        window.start_button.click()
+        assert "START AUTOCAL:" in window.statusBar().currentMessage()
+        assert previews and previews[0]["run_id"] == "completed-software-run"
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
+def test_repeated_start_cannot_execute_one_automation_plan_twice(
+    application, api_server,
+):
+    window = ControlStudio(ApiClient(api_server))
+    try:
+        wait_for_workspace(application, window)
+        wait_until(application, lambda: bool(window.fullstack.automation_profiles))
+
+        executed: list[dict] = []
+        window.fullstack.execute_automation_requested.disconnect()
+        window.fullstack.execute_automation_requested.connect(executed.append)
+
+        window.tabs.setCurrentWidget(window.automation)
+        application.processEvents()
+        window.start_button.click()
+        wait_until(application, lambda: bool(executed), timeout_s=30)
+
+        # The execute request is outstanding: the action must be latched everywhere.
+        assert window._automation_executing
+        assert not window.start_button.isEnabled()
+        assert not window.fullstack.execute_automation.isEnabled()
+        window.fullstack.start_automation()
+        window.fullstack._execute_automation()
+        assert len(executed) == 1
+
+        window.fullstack.show_automation_result({"executed": True, "status": "completed"})
+        application.processEvents()
+        assert not window._automation_executing
+        assert window.fullstack.execute_automation.isEnabled()
+        assert window.start_button.isEnabled()
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
+def test_start_stays_locked_across_tabs_until_a_workspace_conflict_resolves(
+    application, api_server,
+):
+    window = ControlStudio(ApiClient(api_server))
+    try:
+        wait_for_workspace(application, window)
+        window.tabs.setCurrentWidget(window.scan)
+        wait_until(application, window.start_button.isEnabled)
+
+        active = window.parameter_manager.snapshot
+        assert active is not None
+        window._parameter_workspace_conflict_loaded(active, values={}, selection={})
+        assert not window.start_button.isEnabled()
+
+        # Switching workspaces must not recompute the lock away.
+        for widget in (window.automation, window.autocal, window.fullstack, window.scan):
+            window.tabs.setCurrentWidget(widget)
+            application.processEvents()
+            assert not window.start_button.isEnabled()
+
+        window._set_parameter_actions_saving(False)
+        window.tabs.setCurrentWidget(window.scan)
+        application.processEvents()
+        assert window.start_button.isEnabled()
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
+def test_async_run_rejection_reaches_the_shared_status_bar(application, api_server):
+    window = ControlStudio(ApiClient(api_server))
+    try:
+        wait_for_workspace(application, window)
+        window.tabs.setCurrentWidget(window.fullstack)
+        application.processEvents()
+
+        window._submission_rejected("server admission failed")
+
+        assert window.tabs.currentWidget() is window.fullstack
+        message = window.statusBar().currentMessage()
+        assert "Run submission rejected" in message
+        assert "server admission failed" in message
     finally:
         window.close()
         window.pool.waitForDone(5000)

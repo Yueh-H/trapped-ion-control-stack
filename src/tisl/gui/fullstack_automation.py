@@ -138,6 +138,7 @@ class FullstackAutomationMixin:
         self._automation_plan_sha256 = None
         self._pending_automation_fingerprint = None
         self._pending_automation_request_id = None
+        self._automation_autostart = False
         if hasattr(self, "execute_automation"):
             self.execute_automation.setEnabled(False)
             self.execute_automation.setText("Execute simulated plan · preflight required")
@@ -157,14 +158,40 @@ class FullstackAutomationMixin:
             self.automation_state.setText("Preflighting")
             self.compile_automation_requested.emit(body, fingerprint, request_id)
 
+    def _set_automation_executing(self, executing: bool) -> None:
+        """Latch the automation action while one execute request is outstanding."""
+        self._automation_execute_in_flight = executing
+        self.execute_automation.setEnabled(
+            not executing and self._automation_plan_sha256 is not None
+        )
+        self.automation_busy_changed.emit(executing)
+
     def _execute_automation(self) -> None:
-        if self._parameter_workspace_saving:
+        if self._parameter_workspace_saving or self._automation_execute_in_flight:
             return
         body = self._automation_body()
         if body is not None and self._automation_plan_sha256 is not None:
             body["plan_sha256"] = self._automation_plan_sha256
             self.automation_state.setText("Executing")
+            self._set_automation_executing(True)
             self.execute_automation_requested.emit(body)
+
+    def start_automation(self) -> tuple[bool, str]:
+        """Run the header START action for Automation: preflight if needed, then execute."""
+        if self._parameter_workspace_saving:
+            return False, "the parameter workspace is still saving"
+        if self._automation_execute_in_flight:
+            return False, "an automation plan is already executing"
+        if self._selected_automation_profile() is None:
+            return False, "select an Automation profile first"
+        if self._automation_body() is None:
+            return False, "the Automation parameters are incomplete or invalid"
+        if self._automation_plan_sha256 is not None:
+            self._execute_automation()
+            return True, "executing the preflighted plan"
+        self._automation_autostart = True
+        self._compile_automation()
+        return True, "preflighting the plan; execution follows automatically"
 
     def show_automation_result(
         self,
@@ -174,11 +201,16 @@ class FullstackAutomationMixin:
         request_id: int | None = None,
         request_workspace: dict[str, Any] | None = None,
     ) -> None:
+        # An execute response settles the in-flight latch even when a later workspace
+        # or draft change makes the payload itself unusable.
+        if result.get("executed") is not False:
+            self._set_automation_executing(False)
         if (
             request_workspace is not None
             and request_workspace != self._workspace_identity()
         ):
             return
+        chain_start = False
         if result.get("executed") is False:
             if (
                 request_id != self._pending_automation_request_id
@@ -201,10 +233,14 @@ class FullstackAutomationMixin:
             self._pending_automation_request_id = None
             self.execute_automation.setEnabled(True)
             self.execute_automation.setText("Execute simulated plan")
+            chain_start = self._automation_autostart
+            self._automation_autostart = False
         self.automation_state.setText(
             "Compiled" if result.get("executed") is False else str(result.get("status", "Complete")).title()
         )
         self.automation_result.set_result(result)
+        if chain_start:
+            self._execute_automation()
 
     def show_automation_error(
         self,
@@ -214,6 +250,10 @@ class FullstackAutomationMixin:
         request_id: int | None = None,
         request_workspace: dict[str, Any] | None = None,
     ) -> None:
+        # Compile errors carry a fingerprint; execute errors do not, and they settle
+        # the in-flight latch regardless of which response is still relevant.
+        if request_fingerprint is None:
+            self._set_automation_executing(False)
         if (
             request_workspace is not None
             and request_workspace != self._workspace_identity()
@@ -249,6 +289,25 @@ class FullstackAutomationMixin:
             "run_id": run_id,
         }
         self.preview_autocalibration_requested.emit(self._attach_workspace_identity(body))
+
+    def start_autocalibration(self) -> tuple[bool, str]:
+        """Run the header START action for AutoCal; commit stays server-side fail-closed."""
+        if self._parameter_workspace_saving:
+            return False, "the parameter workspace is still saving"
+        if self.autocal_recipe.currentData() is None:
+            return False, "select an AutoCal recipe first"
+        run_id = str(
+            self._workspace_value(
+                WorkspaceValue.AUTOCAL_RUN_ID, self.autocal_run_id.text().strip()
+            )
+        ).strip()
+        if not run_id:
+            return False, "enter the id of a completed run"
+        self._preview_autocalibration()
+        return (
+            True,
+            "previewing the AutoCal candidate; committing calibration stays disabled",
+        )
 
     def show_autocalibration_result(
         self,

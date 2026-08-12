@@ -82,8 +82,10 @@
 
 ## 2026-08-07 — Global START 與 EMERGENCY STOP
 
+> **第二點已於 2026-08-11 被推翻**，見本檔〈2026-08-11 — Header START 依 workspace 分派〉。其餘各點仍然有效。
+
 - PyQt header 提供全域 `START` 與 `EMERGENCY STOP`，操作模型對齊 ARTIQ dashboard 的 submit/schedule/request-termination lifecycle；不 import ARTIQ，也不聲稱 binary、gateware 或 protocol 相容。
-- `START` 只提交目前 Scan 的 API-owned request，並服從既有 compile freshness 與 submission lock。它會切回 Scan workspace，不能繞過 disabled Run scan。
+- ~~`START` 只提交目前 Scan 的 API-owned request，並服從既有 compile freshness 與 submission lock。它會切回 Scan workspace，不能繞過 disabled Run scan。~~（已由 2026-08-11 決定取代）
 - `EMERGENCY STOP` 對 active run 請求 terminate；若 submission 尚未取得 run id，先鎖住 START，等 run id 回來立即 terminate。終止在 point boundary 發生並保留 partial evidence。
 - 這是 software termination，不是實體 interlock、斷電、RF inhibit 或 hardware safe-state 保證；GUI tooltip 與狀態列必須明示此邊界。
 
@@ -95,3 +97,13 @@
 - 已審核的客製 Python 走 `SubprocessScriptAdapter`：argv/cwd/env 由 server 固定、`shell=False`、bounded JSONL、process-group cleanup、silent cancel、side-effect-sensitive no pre-point retry。這是 trusted code boundary，不是 OS sandbox，也不提供任意 code upload。
 - ARTIQ／vendor dependency 走獨立部署的 `RemoteBridgeAdapter`。TISL client 不 import ARTIQ/DAX/vendor runtime；gateway 擁有 allowlist、scheduler/device admission、credential、TLS、interlock 與 physical acceptance。client integration success 不提升成 ARTIQ compiler、RTIO、gateware 或 physical-ion evidence。
 - 現有 dense result 仍受 12-qubit admission boundary；更多 qubits 必須先採 sparse/marginal/chunked artifact 與 streaming analysis，不得只提高 `2**n` 常數。
+
+## 2026-08-11 — Header START 依 workspace 分派
+
+- 使用者明示推翻 2026-08-07 的「`START` 只提交目前 Scan」。Header START 現在依當前 workspace 改變 label、accessible name、tooltip 與行為：Scan → `START SCAN`（提交 Scan run）；Quantum Fullstack → `SUBMIT CIRCUIT`（以 Scan 的 program lane 提交電路）；Automation → `START AUTOMATION`（必要時先 preflight，通過後自動 execute）；AutoCal → `START AUTOCAL`（preview candidate）；Parameters 沒有可啟動動作，按鈕停用。
+- 呈現與 dispatch key 只有一份真相：`src/tisl/gui/defaults.py` 的 `WORKSPACE_START_ACTIONS`。GUI 與測試都讀它，不各自硬編字串。
+- START 不再切換分頁。舊行為會強制跳回 Scan workspace；現在每個 workspace 就地執行自己的動作，按鈕不把 operator 從當前脈絡拉走。
+- 執行邊界沒有放寬。Run 仍然只從 `POST /api/v1/runs` 產生；`SUBMIT CIRCUIT` 走的是同一條 Scan program-lane 路徑，保留 compile freshness 與 submission lock。lane 不是 program lane 時 fail closed 拒絕，不會替 operator 改寫 Scan 設定。
+- Automation 的兩段式 preflight → execute 契約不變。自動串接只是把 compile 成功立刻接上 execute，`plan_sha256` 仍必須對應當下參數；期間任何參數變動都會作廢 plan 並取消該次自動執行。
+- AutoCal 仍然只有 preview。`POST /api/v1/autocalibration/commits` 維持 fail-closed（見〈2026-08-06 — AutoCalibration preview 與真實 writeback 分權〉），START 不提供 commit 路徑。
+- `STOP RUN` 維持 Scan-only。它終止的是 run，而 Automation execute 與 AutoCal preview 是單次 compute request，沒有 run id 可終止；不為了對稱而假造一個停止語意。

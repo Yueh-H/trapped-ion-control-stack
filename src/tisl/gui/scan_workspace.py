@@ -20,6 +20,10 @@ class ScanWorkspaceMixin:
             self._workspace_value(WorkspaceValue.SCAN_ADAPTER, self.lane.currentData() or "")
         )
 
+    def program_lane_selected(self) -> bool:
+        """Report whether the active lane carries the Fullstack program document."""
+        return self._is_program_lane()
+
     def _compile_input_fingerprint(self, document: dict[str, Any]) -> str:
         """Hash the exact profile + sequence inputs sent to the compile endpoint."""
         canonical: dict[str, Any] = {
