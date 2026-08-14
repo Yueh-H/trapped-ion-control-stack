@@ -130,3 +130,17 @@
 - 決定：**暫不新增**。目前 catalog 的 6 條 lane 全為 synthetic 且無 approval gate，推論結果與明示宣告等價；新增欄位要同時動 capability 契約、API schema catalog、plugin SDK、conformance test 與 GUI，屬於為尚未存在的問題預先建設。
 - 翻案觸發條件：一旦出現「技術上能跑、但不該提供給操作者選取」的 lane（例如 harness/dev 專用、或 readback 契約不同的 kernel），推論就會把它暴露出去，屆時必須改成明示欄位。這是有先例的失敗模式，不是假想。
 - 本條在使用者的指示句被截斷、無法取得其明示限制的情況下依保守預設作成，記錄於此供翻案。
+
+## 2026-08-12 — 完成的 run 一律聲明證據等級，不得只回報終態
+
+- 使用者對 backend 選擇功能的限制是：**模擬不能冒充真結果**。原本從 Quantum Fullstack 送出的電路完成後，header 只顯示 `READY · COMPLETED`，claim level 與 `does_not_prove` 都在 Scan 的 Evidence pane —— 而操作者不在那一頁。一個綠色終態徽章配上沒有等級脈絡的結果，正是「software green 冒充 physical evidence」的入口。
+- 因此 header 徽章與共用 status bar 都必須附上該次 run 的 claim level，成功與失敗一視同仁。文字直接引用 server evidence 的 `claim_level` 與第一條 `does_not_prove`，GUI 不改寫也不弱化。
+- Evidence 缺失或沒有 `claim_level` 時，徽章顯示 `NO EVIDENCE`、status bar 明說「evidence contract violation：沒有回報 claim level，此結果不證明任何事」。fail closed 到「不證明任何事」，不是靜默省略等級。
+- 這條與既有 evidence 不變式一致，並把它延伸到「操作者實際在看的那一頁」，而不只是 Evidence pane。
+
+## 2026-08-12 — Header START 的擁有權從 window 拆成 cohesive owner
+
+- `main_window.py` 的宣告職責是 composition root 與 presentation-layer API orchestration。但 header START 的 workspace 分派、gate、以及 `SUBMIT CIRCUIT` 背後的 lane→compile→submit 有界狀態機累積下來，讓它從 634 行長到 861 行，成為 GUI 最大的模組並同時擁有三種職責。
+- 這與 repo 既有的拆法不一致：`scan_tab.py`／`fullstack_tab.py` 是薄 facade（各 <100 行），職責拆進 `scan_{layout,workspace,sequence,run}.py` 與 `fullstack_{layout,workspace,circuit,automation,control}.py` 這些 cohesive owner mixin。
+- 因此新增 `gui/window_start_actions.py`／`WindowStartActionMixin`，由 `ControlStudio` 以相同方式組合。`main_window.py` 回到 640 行，只留 composition、API wiring、parameter-workspace 與 run lifecycle。
+- `tests/architecture/test_gui_modularity.py` 原本只釘 tab facade，window 完全沒被涵蓋 —— 這正是漂移沒被發現的原因。現在補上 window 的行數上限（700，因為它比 tab facade 合理地大）與擁有權不重疊斷言；還原拆分會使該測試失敗。

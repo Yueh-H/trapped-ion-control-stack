@@ -53,6 +53,36 @@ def test_tab_facades_remain_small_composition_roots():
         assert expected_mixins <= bases
 
 
+def test_the_window_delegates_header_action_ownership_like_the_tabs():
+    """The anti-monolith rule that guards the tabs has to guard the window too.
+
+    `main_window.py` is the composition root and API orchestrator, so it is
+    legitimately larger than a tab facade — but the header action it dispatches
+    grew a workspace table, a gate, and a bounded lane/compile/submit chain, and
+    nothing here noticed. The ceiling and the ownership split below are what make
+    that visible next time.
+    """
+    window = GUI / "main_window.py"
+    owner = GUI / "window_start_actions.py"
+    assert len(window.read_text(encoding="utf-8").splitlines()) <= 700
+
+    bases = {ast.unparse(base) for base in _class(window, "ControlStudio").bases}
+    assert "WindowStartActionMixin" in bases
+
+    owned = set(_methods(owner, "WindowStartActionMixin"))
+    assert {
+        "_active_workspace",
+        "_start_action_allowed",
+        "_apply_start_action",
+        "_start_current_workspace",
+        "_start_circuit_submission",
+        "_advance_circuit_step",
+        "_cancel_circuit_submission",
+        "_claim_summary",
+    } <= owned
+    assert owned.isdisjoint(set(_methods(window, "ControlStudio")))
+
+
 def test_scan_method_ownership_is_cohesive():
     owners = {
         "scan_layout.py": ("ScanLayoutMixin", {"_build", "toggle_profile_pane"}),

@@ -922,6 +922,87 @@ def test_a_lane_whose_plugin_schema_is_incomplete_fails_closed(application, api_
         window.pool.waitForDone(5000)
 
 
+def test_adding_a_sequence_block_survives_the_row_inserted_signal(
+    application, api_server,
+):
+    window = ControlStudio(ApiClient(api_server))
+    try:
+        wait_for_workspace(application, window)
+        wait_until(application, lambda: bool(window.scan.blocks))
+        wait_for_workspace_idle(application, window)
+
+        # rowsInserted publishes the workspace before add_sequence_block has filled
+        # the row's cells. Reading a half-built row raised AttributeError inside the
+        # Qt slot, which takes the application down rather than failing closed.
+        block_id = str(window.scan.blocks[0]["block_id"])
+        before = window.scan.sequence_table.rowCount()
+        window.scan.add_sequence_block(block_id, f"{block_id}_regression", {}, True)
+        application.processEvents()
+
+        assert window.scan.sequence_table.rowCount() == before + 1
+        instances = [
+            entry["instance_id"] for entry in window.scan.sequence_document()["blocks"]
+        ]
+        assert f"{block_id}_regression" in instances
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
+def test_a_finished_run_always_states_its_evidence_grade(application, api_server):
+    window = ControlStudio(ApiClient(api_server))
+    try:
+        wait_for_workspace(application, window)
+        window.scan.lane.setCurrentIndex(window.scan.lane.findData("sim"))
+        wait_for_workspace_idle(application, window)
+
+        # Watch from Fullstack: the operator who submits a circuit never sees Scan's
+        # Evidence pane, so a bare "COMPLETED" there would read as a real result.
+        window.tabs.setCurrentWidget(window.fullstack)
+        application.processEvents()
+        window.scan.request_run()
+        wait_until(
+            application,
+            lambda: window.control_status.text().startswith("READY ·"),
+            timeout_s=40,
+        )
+
+        assert "software_simulated" in window.control_status.text()
+        message = window.statusBar().currentMessage()
+        assert "claim: software_simulated" in message
+        assert "does not prove" in message
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
+def test_a_run_without_evidence_is_reported_as_proving_nothing(application, api_server):
+    window = ControlStudio(ApiClient(api_server))
+    try:
+        wait_for_workspace(application, window)
+        # Evidence missing entirely: the badge must not imply a graded result.
+        window._run_finished({"terminal_state": "completed", "evidence": None})
+        assert "NO EVIDENCE" in window.control_status.text()
+        assert "proves nothing" in window.statusBar().currentMessage()
+
+        # Evidence present but with no claim level is the same failure.
+        window._run_finished({"terminal_state": "completed", "evidence": {"lane": {}}})
+        assert "NO EVIDENCE" in window.control_status.text()
+        assert "evidence contract violation" in window.statusBar().currentMessage()
+
+        # A claim level without its limitations must not display as a graded result:
+        # a legacy or malformed response could otherwise look safer than it is.
+        for limits in ({}, {"does_not_prove": []}):
+            evidence = {"claim_level": "software_simulated", **limits}
+            window._run_finished({"terminal_state": "completed", "evidence": evidence})
+            assert "NO EVIDENCE" in window.control_status.text()
+            assert "software_simulated" not in window.control_status.text()
+            assert "evidence contract violation" in window.statusBar().currentMessage()
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
 def test_a_failed_run_reports_the_servers_own_reason(application, api_server):
     window = ControlStudio(ApiClient(api_server))
     try:

@@ -75,6 +75,8 @@ trapped-ion-systems-engineering/
 │   │   ├── control_store_validation.py # schema/canonical/cross-binding checks
 │   │   └── control_store_recovery.py   # single-transaction restart recovery
 │   ├── gui/                       # optional PyQt6 client；只透過 versioned API
+│   │   ├── main_window.py         #   composition root + presentation-layer API orchestration
+│   │   ├── window_start_actions.py #  header START ownership + circuit submission chain
 │   │   ├── scan_tab.py            #   scan state/controller facade
 │   │   ├── scan_{layout,workspace,sequence,run}.py # cohesive scan owners
 │   │   ├── scan_sections.py       #   shared scan section/widget construction

@@ -33,3 +33,6 @@ htmlcov/
 *.pfx
 *.secrets
 credentials.json
+
+# Cached interpreter venvs for tools/local_ci.py
+.ci-venvs/

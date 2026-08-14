@@ -159,12 +159,20 @@ class ScanSequenceMixin:
     def sequence_document(self) -> dict[str, Any]:
         blocks = []
         for row in range(self.sequence_table.rowCount()):
-            parameters = self._sequence_parameters(row)
+            cells = [self.sequence_table.item(row, column) for column in range(3)]
+            if any(cell is None for cell in cells):
+                # rowsInserted fires between insertRow() and the last setItem(), so a
+                # row is briefly present with empty cells. Reading it here would raise
+                # inside a Qt slot; the itemChanged that completes the row publishes
+                # the finished document a moment later.
+                continue
+            active, block_id, instance_id = cells
+            assert active is not None and block_id is not None and instance_id is not None
             blocks.append({
-                "block_id": self.sequence_table.item(row, 1).text(),
-                "instance_id": self.sequence_table.item(row, 2).text(),
-                "enabled": self.sequence_table.item(row, 0).checkState() == Qt.CheckState.Checked,
-                "parameters": parameters,
+                "block_id": block_id.text(),
+                "instance_id": instance_id.text(),
+                "enabled": active.checkState() == Qt.CheckState.Checked,
+                "parameters": self._sequence_parameters(row),
             })
         return {"qasm": self.program_qasm, "qubits": self.read_qubits(), "blocks": blocks}
 
