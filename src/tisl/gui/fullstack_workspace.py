@@ -23,6 +23,9 @@ class FullstackWorkspaceMixin:
     """Own server-catalog projection and editable profile/workspace state."""
     def _profile_changed(self) -> None:
         self._load_profile_inputs()
+        self.invalidate_hardware_plan(
+            "Device profile changed; PREPARE a new exact hardware plan."
+        )
         self._invalidate_compile_preview("Profile changed; auto compile queued.")
         self._schedule_auto_compile()
         self._invalidate_control_request()
@@ -69,13 +72,20 @@ class FullstackWorkspaceMixin:
 
     @staticmethod
     def _backend_unavailable_reason(lane: dict[str, Any]) -> str:
-        """Why the public run path refuses this lane; empty when it accepts it."""
-        reasons = []
-        if not lane.get("synthetic"):
-            reasons.append("not synthetic")
+        """Why neither supported circuit submission path can accept this lane."""
+
+        submission = str(lane.get("submission_path") or "")
+        public = bool(lane.get("synthetic")) and not lane.get(
+            "requires_human_approval"
+        ) and (not submission or submission.endswith("/runs"))
+        physical = submission.endswith("/hardware/runs/prepare") and (
+            not lane.get("synthetic") or bool(lane.get("requires_human_approval"))
+        )
+        if public or physical:
+            return ""
         if lane.get("requires_human_approval"):
-            reasons.append("requires human approval")
-        return " and ".join(reasons)
+            return "requires human approval but exposes no supported PREPARE path"
+        return "unsupported submission policy"
 
     @classmethod
     def _backend_is_selectable(cls, lane: dict[str, Any]) -> bool:
@@ -99,12 +109,15 @@ class FullstackWorkspaceMixin:
             self.backend_notice.setText(
                 "No execution backend accepts a QASM program on the public run path."
             )
+            self._hardware_backend_changed()
             return
+        physical = self.backend_uses_hardware_control()
         self.backend_notice.setText(
             f"{lane.get('summary', '')} · highest claim: "
             f"{lane.get('max_claim_level', 'unknown')} · "
-            f"{'synthetic' if lane.get('synthetic') else 'NOT synthetic'}"
+            f"{'PREPARE + one-time approval' if physical else 'synthetic public run'}"
         )
+        self._hardware_backend_changed()
 
     def set_catalog(self, payload: dict[str, Any]) -> None:
         self._catalog_ready = False
@@ -227,6 +240,7 @@ class FullstackWorkspaceMixin:
                 WorkspaceSelection.AUTOCAL_RECIPE: str(self.autocal_recipe.currentData() or ""),
             },
             "values": {
+                WorkspaceValue.CIRCUIT_SHOTS: self.circuit_shots.value(),
                 WorkspaceValue.DEVICE_PROFILE: copy.deepcopy(profile_spec),
                 WorkspaceValue.AUTOMATION_PARAMETERS: automation_parameters,
                 WorkspaceValue.OPTIMIZATION_PARAMETERS: optimizer_parameters,
@@ -327,6 +341,12 @@ class FullstackWorkspaceMixin:
                 selected_passes = set(passes)
                 for checkbox in self.pass_checks:
                     checkbox.setChecked(str(checkbox.property("pass_id")) in selected_passes)
+            circuit_shots = values.get(
+                WorkspaceValue.CIRCUIT_SHOTS,
+                values.get(WorkspaceValue.SCAN_SHOTS),
+            )
+            if type(circuit_shots) is int and 1 <= circuit_shots <= 10_000_000:
+                self.circuit_shots.setValue(circuit_shots)
         finally:
             self._applying_parameter_workspace = False
 
@@ -337,6 +357,9 @@ class FullstackWorkspaceMixin:
         self._invalidate_program_request()
         self._invalidate_control_request()
         self._invalidate_automation_plan()
+        self.invalidate_hardware_plan(
+            "Central parameters changed; PREPARE a new exact hardware plan."
+        )
         self.autocal_result.candidate.setPlainText(
             "Central parameters changed; preview this candidate again."
         )
@@ -525,6 +548,9 @@ class FullstackWorkspaceMixin:
         )
         self.reset_profile_inputs.setEnabled(True)
         self._update_profile_notice()
+        self.invalidate_hardware_plan(
+            "Profile input changed; PREPARE a new exact hardware plan."
+        )
         self._invalidate_compile_preview("Input parameters changed; auto compile queued.")
         self._schedule_auto_compile()
         self._invalidate_control_request()
@@ -541,6 +567,9 @@ class FullstackWorkspaceMixin:
         self.profile_inputs_changed.emit(profile_id, None)
         self._load_profile_inputs()
         self._update_profile_notice()
+        self.invalidate_hardware_plan(
+            "Registered profile inputs restored; PREPARE a new exact hardware plan."
+        )
         self._invalidate_compile_preview("Registered input parameters restored; auto compile queued.")
         self._schedule_auto_compile()
         self._invalidate_control_request()

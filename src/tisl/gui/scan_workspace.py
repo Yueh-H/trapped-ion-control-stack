@@ -21,6 +21,18 @@ class ScanWorkspaceMixin:
                 return lane
         return None
 
+    def select_experiment_profile(self, profile_id: str) -> bool:
+        """Select one server-owned profile even when Quick Open is filtering it."""
+
+        if type(profile_id) is not str or not profile_id.strip():
+            return False
+        if self.profile_search.text():
+            blocked = self.profile_search.blockSignals(True)
+            self.profile_search.clear()
+            self.profile_search.blockSignals(blocked)
+        self._refresh_templates(select_id=profile_id)
+        return self.template.currentData() == profile_id
+
     def _lane_accepts_program(self, backend_id: str) -> bool:
         """Read the catalog's declared program kinds; never guess from the id.
 
@@ -40,6 +52,18 @@ class ScanWorkspaceMixin:
         if lane is None:
             return False
         return bool(lane.get("synthetic")) and not lane.get("requires_human_approval")
+
+    def _lane_uses_hardware_control(self, backend_id: str) -> bool:
+        """Return whether the catalog routes this lane through PREPARE/START."""
+
+        lane = self._lane_record(backend_id)
+        if lane is None:
+            return False
+        submission = str(lane.get("submission_path") or "")
+        return submission.endswith("/hardware/runs/prepare") and (
+            not lane.get("synthetic")
+            or bool(lane.get("requires_human_approval"))
+        )
 
     def active_lane_id(self) -> str:
         """The backend id a run submitted right now would carry."""
@@ -61,6 +85,12 @@ class ScanWorkspaceMixin:
         """Accept the lane only if it takes QASM *and* the public run path allows it."""
         lane = self._active_lane_id()
         return self._lane_accepts_program(lane) and self._lane_uses_public_run_path(lane)
+
+    def hardware_program_lane_ready(self) -> bool:
+        """Accept a QASM lane only through the approval-gated hardware boundary."""
+
+        lane = self._active_lane_id()
+        return self._lane_accepts_program(lane) and self._lane_uses_hardware_control(lane)
 
     def select_lane(self, backend_id: str) -> bool:
         """Move Scan onto a named backend; refuse ids the public run path cannot use."""
@@ -93,6 +123,21 @@ class ScanWorkspaceMixin:
                 self.lane.setCurrentIndex(index)
                 return True
         return False
+
+    def select_hardware_program_lane(self, backend_id: str) -> bool:
+        """Select one explicit physical QASM lane without enabling public submit."""
+
+        if not self._lane_accepts_program(backend_id):
+            return False
+        if not self._lane_uses_hardware_control(backend_id):
+            return False
+        if self._active_lane_id() == backend_id:
+            return True
+        index = self.lane.findData(backend_id)
+        if index < 0:
+            return False
+        self.lane.setCurrentIndex(index)
+        return True
 
     def compiled_plan_is_current(self) -> bool:
         """Report whether the compiled sequence still matches the active inputs."""
@@ -136,7 +181,12 @@ class ScanWorkspaceMixin:
         if not hasattr(self, "run_button"):
             return
         locked = self._submission_in_progress or self.stop_button.isEnabled()
-        enabled = not locked and (not self._is_program_lane() or self._compiled_plan_is_current())
+        enabled = (
+            self._parameter_workspace_valid
+            and not locked
+            and self._lane_uses_public_run_path(self._active_lane_id())
+            and (not self._is_program_lane() or self._compiled_plan_is_current())
+        )
         self.run_button.setEnabled(enabled)
         self.control_state_changed.emit(enabled, locked)
 
@@ -298,6 +348,12 @@ class ScanWorkspaceMixin:
 
         self._capture_plugin_arguments()
         axes = self.read_axes()
+        draft_lane = str(self.lane.currentData() or "")
+        if not axes and not self._lane_accepts_program(draft_lane):
+            raise ValueError(
+                "a normal Scan requires at least one axis; zero axes are reserved "
+                "for a compiled QASM circuit one-shot"
+            )
         qubits = self.read_qubits()
         sequence = self.sequence_document()
         sequence.pop("qasm", None)  # Quantum Fullstack remains the program-document owner.
@@ -320,7 +376,7 @@ class ScanWorkspaceMixin:
         }
 
     def _publish_active_parameters(self) -> None:
-        if self._applying_parameter_workspace or not self.remote_scans:
+        if self._applying_parameter_workspace:
             return
         try:
             patch = self.parameter_workspace_patch()
@@ -331,6 +387,9 @@ class ScanWorkspaceMixin:
             return
         self._parameter_workspace_valid = True
         self.parameter_workspace_valid_changed.emit(True, "")
+        self._refresh_run_button_state()
+        if not self.remote_scans:
+            return
         self.active_parameters_changed.emit(patch)
 
     def apply_parameter_workspace(self, snapshot: dict[str, Any]) -> None:
@@ -403,7 +462,7 @@ class ScanWorkspaceMixin:
                             bool(block.get("enabled", True)),
                         )
             axes = values.get(WorkspaceValue.SCAN_AXES)
-            if isinstance(axes, list) and axes:
+            if isinstance(axes, list):
                 self.axes_table.setRowCount(0)
                 for axis in axes:
                     if isinstance(axis, dict):
@@ -547,6 +606,10 @@ class ScanWorkspaceMixin:
             self.program_requested.emit(str(selected["qasm"]))
         if selected.get("analysis"):
             self.analysis.setCurrentText(selected["analysis"])
+            if selected["analysis"] == "parity_phase":
+                self.livepoint.tabs.setCurrentWidget(
+                    self.livepoint.view("parity")
+                )
         if selected.get("shots"):
             self.shots.setValue(int(selected["shots"]))
         if selected.get("seed") is not None:

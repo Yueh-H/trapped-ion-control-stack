@@ -9,6 +9,7 @@ import json
 import pytest
 
 from tisl.compiler import profile_store
+from tisl.compiler import compile_qasm
 from tisl.compiler.profiles import REFERENCE_PROFILES
 from tisl.contracts.device import DeviceProfile
 
@@ -34,13 +35,29 @@ def make_user_profile(device_id: str = "my-lab-trap") -> DeviceProfile:
 def test_builtin_profiles_are_keyed_by_device_id():
     """``magic`` 是給人打字的捷徑，``magic-reference`` 才是進證據的東西。"""
     profiles = profile_store.builtin()
-    assert set(profiles) == {"magic-reference", "raman-reference"}
+    assert set(profiles) == {
+        "magic-reference", "raman-reference", "software-reference-8q",
+    }
 
 
 def test_builtin_profiles_are_available_without_any_files():
     """pip 安裝的環境沒有 repo 的 profiles/ 目錄，但參考值必須還在。"""
     assert profile_store.load("magic-reference").modality == "microwave_nearfield"
     assert profile_store.load("raman").device_id == "raman-reference"
+
+
+def test_software_reference_8q_is_an_explicit_synthetic_extrapolation():
+    profile = profile_store.load("software-reference-8q")
+
+    assert profile_store.load("software-8q") == profile
+    assert profile.n_qubits == 8
+    assert [entry.qubit for entry in profile.qubits] == list(range(8))
+    assert any("synthetic extrapolation" in note for note in profile.notes)
+    assert any("not evidence" in note for note in profile.notes)
+
+    qasm = "qubit[8] q; x q[7]; measure q[0]; measure q[7];"
+    schedule = compile_qasm(qasm, profile)
+    assert schedule.readout_qubits == (0, 7)
 
 
 def test_the_generated_files_match_the_builtin_profiles():

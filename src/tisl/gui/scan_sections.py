@@ -352,7 +352,7 @@ class ScanSectionBuilder:
 
     def _build_axes(self, configure_layout: QVBoxLayout) -> None:
         tab = self.host
-        axes = QGroupBox("Scan axes")
+        axes = QGroupBox("Scan axes (optional for a circuit one-shot)")
         axes_layout = QVBoxLayout(axes)
         tab.axes_table = QTableWidget(0, 5)
         tab.axes_table.setHorizontalHeaderLabels(

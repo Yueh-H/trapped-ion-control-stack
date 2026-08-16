@@ -3,10 +3,14 @@ import math
 import pytest
 
 from tisl.analysis import get, names
+from tisl.contracts import LivePoint, RunId
 
 
 def test_registry_lists_known_fitters():
-    assert set(names()) >= {"rabi", "exponential_decay", "linear", "ramsey", "lorentzian"}
+    assert set(names()) >= {
+        "rabi", "exponential_decay", "linear", "ramsey", "lorentzian",
+        "parity_phase",
+    }
 
 
 def test_unknown_fitter_fails_loudly():
@@ -63,3 +67,51 @@ def test_fits_are_deterministic():
 def test_too_few_points_is_an_error_not_a_guess():
     with pytest.raises(ValueError, match="at least 3"):
         get("rabi")([0.0, 1.0], [0.0, 1.0])
+
+
+def test_parity_phase_projects_typed_joint_counts_instead_of_livepoint_y():
+    points: list[LivePoint] = []
+    shots = 2_000
+    run_id = RunId("20260815-000000-parity-a1b2")
+    for index in range(33):
+        phase_turns = index / 32
+        target_parity = math.cos(2 * math.pi * phase_turns)
+        odd = round((1.0 - target_parity) * shots / 2.0)
+        even = shots - odd
+        counts = (even, odd, 0, 0)
+        points.append(LivePoint(
+            run_id=run_id,
+            index=index,
+            x=phase_turns,
+            y=0.5,  # deliberately flat: this must not be the fitted observable
+            shots=shots,
+            counts=counts,
+            readout_qubits=(0, 1),
+            per_qubit_counts=((even, odd), (shots, 0)),
+            coordinates=(phase_turns,),
+            axis_addresses=("gate:rz.phase_turns",),
+        ))
+
+    fit = get("parity_phase").analyze_points(points)
+
+    assert fit["amplitude"] == pytest.approx(1.0, abs=0.001)
+    assert fit["r_squared"] > 0.999999
+    assert fit["closure_error"] == 0.0
+    assert fit["displayed_points"] == 33.0
+    assert fit["fitted_points"] == 32.0
+
+
+def test_parity_phase_fails_closed_without_exactly_two_qubit_joint_counts():
+    point = LivePoint(
+        run_id=RunId("20260815-000000-parity-a1b2"),
+        index=0,
+        x=0.0,
+        y=0.0,
+        shots=10,
+        counts=(10, 0),
+        readout_qubits=(0,),
+        per_qubit_counts=((10, 0),),
+    )
+
+    with pytest.raises(ValueError, match="exactly two qubits"):
+        get("parity_phase").analyze_points([point] * 5)

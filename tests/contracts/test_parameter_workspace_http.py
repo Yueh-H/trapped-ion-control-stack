@@ -287,6 +287,48 @@ def test_program_run_binds_profile_and_sequence_to_the_active_workspace(server):
     assert accepted["run_id"]
 
 
+def test_zero_axis_qasm_run_binds_independent_circuit_shots(server):
+    base, _path = server
+    initial = request(base, "GET")[1]
+    active = request(base, "PATCH", command(
+        initial,
+        values={
+            WorkspaceValue.SCAN_SHOTS: 10,
+            WorkspaceValue.CIRCUIT_SHOTS: 37,
+        },
+    ))[1]
+    identity = {
+        "schema_version": active["schema_version"],
+        "revision": active["revision"],
+        "sha256": active["sha256"],
+    }
+    body = {
+        "profile_id": "circuit-one-shot",
+        "adapter": "artiq_program",
+        "analysis": "snapshot",
+        "shots": 10,
+        "seed": 7,
+        "qubits": [0],
+        "axes": [],
+        "extras": {
+            "qasm": "qubit[1] q;\nmeasure q[0];\n",
+            "profile": "magic-reference",
+            "sequence": {"qubits": [0], "blocks": []},
+        },
+        PARAMETER_WORKSPACE_REFERENCE_FIELD: identity,
+    }
+
+    with pytest.raises(urllib.error.HTTPError) as caught:
+        post_api(base, "/runs", body)
+    with closing(caught.value) as response:
+        assert response.code == 409
+        assert "circuit.shots" in response.read().decode()
+
+    status, accepted = post_api(base, "/runs", {**body, "shots": 37})
+    assert status == 202
+    assert accepted["run_id"]
+
+
 @pytest.mark.parametrize(
     "method,payload",
     [

@@ -56,6 +56,7 @@ jobs:
               "tisl/gui/fullstack_automation.py",
               "tisl/gui/fullstack_circuit.py",
               "tisl/gui/fullstack_control.py",
+              "tisl/gui/fullstack_hardware.py",
               "tisl/gui/fullstack_layout.py",
               "tisl/gui/fullstack_sections.py",
               "tisl/gui/fullstack_tab.py",

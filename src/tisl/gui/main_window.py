@@ -49,6 +49,9 @@ class ControlStudio(WindowStartActionMixin, QMainWindow):
         self._circuit_compile_attempts = 0
         self._circuit_lane_fixes = 0
         self._circuit_advancing = False
+        self._circuit_submission_mode: str | None = None
+        self._next_submission_origin: str | None = None
+        self._circuit_run_ids: set[str] = set()
         self.pool = QThreadPool.globalInstance()
         self._tasks: set[object] = set()
         self._streams: dict[str, SseTask] = {}
@@ -117,10 +120,10 @@ class ControlStudio(WindowStartActionMixin, QMainWindow):
         self.automation = self.fullstack.automation_page
         self.autocal = self.fullstack.autocal_page
         self.tabs.addTab(self.parameter_manager, "Parameters · active workspace")
+        self.tabs.addTab(self.fullstack, "Quantum Fullstack · circuit && optimization")
         self.tabs.addTab(self.scan, "Scan · parameter sweeps && evidence")
         self.tabs.addTab(self.automation, "Automation · device plans")
         self.tabs.addTab(self.autocal, "AutoCal · calibration previews")
-        self.tabs.addTab(self.fullstack, "Quantum Fullstack · circuit && optimization")
         self.tabs.currentChanged.connect(lambda _index: self._apply_start_action())
         root.addWidget(self.tabs)
         self.setCentralWidget(central)
@@ -215,6 +218,18 @@ class ControlStudio(WindowStartActionMixin, QMainWindow):
             self._preview_autocalibration
         )
         self.fullstack.automation_busy_changed.connect(self._automation_busy_changed)
+        self.fullstack.circuit_compile_ready_changed.connect(
+            lambda _ready: self._apply_start_action()
+        )
+        self.fullstack.run_circuit_requested.connect(
+            self._start_circuit_submission
+        )
+        self.fullstack.parity_phase_scan_requested.connect(
+            self._open_parity_phase_scan
+        )
+        self.fullstack.hardware_status_requested.connect(self._refresh_hardware_status)
+        self.fullstack.hardware_start_requested.connect(self._start_hardware_circuit)
+        self.fullstack.hardware_state_changed.connect(self._apply_start_action)
 
     def _request(self, operation, success, error=None) -> None:
         task = ApiTask(operation)
@@ -453,7 +468,7 @@ class ControlStudio(WindowStartActionMixin, QMainWindow):
 
     def _bootstrap_failed(self, message: str) -> None:
         self.api_status.setText("Unavailable")
-        self.start_button.setEnabled(False)
+        self._apply_start_action()
         self.stop_run_button.setEnabled(False)
         self.control_status.setText("CONTROL OFFLINE")
         self.statusBar().showMessage(message)
@@ -508,10 +523,16 @@ class ControlStudio(WindowStartActionMixin, QMainWindow):
         )
 
     def _submit_run(self, body: dict[str, Any]) -> None:
+        origin = self._next_submission_origin or "scan"
+        self._next_submission_origin = None
         self._request(
             lambda: self.client.post("/runs", body),
-            lambda result: self._run_submitted(str(result["run_id"])),
-            self._submission_rejected,
+            lambda result, origin=origin: self._run_submitted(
+                str(result["run_id"]), origin=origin,
+            ),
+            lambda message, origin=origin: self._submission_rejected(
+                message, origin=origin,
+            ),
         )
 
     # -------------------------------------------------------------- header START
@@ -523,7 +544,7 @@ class ControlStudio(WindowStartActionMixin, QMainWindow):
             self.statusBar().showMessage("No active Scan run to stop.", 6000)
             return
         self._stop_run_latched = True
-        self.start_button.setEnabled(False)
+        self._apply_start_action()
         self.control_status.setText("STOP REQUESTED")
         if disposition == "awaiting_run_id":
             self.scan.run_state.setText(
@@ -556,10 +577,12 @@ class ControlStudio(WindowStartActionMixin, QMainWindow):
         elif connected:
             self.control_status.setText("READY")
 
-    def _submission_rejected(self, message: str) -> None:
+    def _submission_rejected(self, message: str, *, origin: str = "scan") -> None:
         """Surface the rejection where the operator is, not only inside Scan."""
         self._stop_run_latched = False
         self.scan.submission_rejected(message)
+        if origin == "circuit":
+            self.fullstack.circuit_run_rejected(message)
         self.statusBar().showMessage(f"Run submission rejected: {message}", 12000)
 
     def _set_program(self, qasm: str) -> None:
@@ -578,12 +601,15 @@ class ControlStudio(WindowStartActionMixin, QMainWindow):
         self.tabs.setCurrentWidget(self.scan)
         self.statusBar().showMessage(message, 12000)
 
-    def _run_submitted(self, run_id: str) -> None:
+    def _run_submitted(self, run_id: str, *, origin: str = "scan") -> None:
         self.scan.run_submitted(run_id)
+        if origin == "circuit":
+            self._circuit_run_ids.add(run_id)
+            self.fullstack.circuit_run_submitted(run_id)
         stream = SseTask(lambda stop: self.client.stream_run(run_id, stop))
         self._tasks.add(stream); self._streams[run_id] = stream
         stream.signals.event.connect(
-            lambda event, payload, run_id=run_id: self.scan.handle_stream_event(
+            lambda event, payload, run_id=run_id: self._handle_stream_event(
                 run_id, event, payload,
             )
         )
@@ -598,6 +624,16 @@ class ControlStudio(WindowStartActionMixin, QMainWindow):
                 "STOP RUN requested · graceful stop after the current point boundary · "
                 "partial evidence retained"
             )
+
+    def _handle_stream_event(
+        self,
+        run_id: str,
+        event: str,
+        payload: dict[str, Any],
+    ) -> None:
+        self.scan.handle_stream_event(run_id, event, payload)
+        if run_id in self._circuit_run_ids:
+            self.fullstack.handle_circuit_stream_event(event, payload)
 
     def _stream_finished(self, run_id: str, task: SseTask) -> None:
         self._tasks.discard(task)
@@ -614,11 +650,22 @@ class ControlStudio(WindowStartActionMixin, QMainWindow):
 
     def _finish_run(self, run_id: str) -> None:
         quoted = self.client.encode_segment(run_id)
-        self._request(lambda: self.client.get(f"/runs/{quoted}"), self._run_finished)
+        self._request(
+            lambda: self.client.get(f"/runs/{quoted}"),
+            lambda info, run_id=run_id: self._run_finished(info, run_id=run_id),
+        )
 
-    def _run_finished(self, info: dict[str, Any]) -> None:
+    def _run_finished(
+        self,
+        info: dict[str, Any],
+        *,
+        run_id: str | None = None,
+    ) -> None:
         self._stop_run_latched = False
         self.scan.finish_run(info)
+        if run_id is not None and run_id in self._circuit_run_ids:
+            self._circuit_run_ids.discard(run_id)
+            self.fullstack.finish_circuit_result(info)
         terminal = str(info.get("terminal_state") or "done").upper()
         self.control_status.setText(f"READY · {terminal} · {self._claim_badge(info)}")
         # The operator may have submitted from another workspace, so both the reason

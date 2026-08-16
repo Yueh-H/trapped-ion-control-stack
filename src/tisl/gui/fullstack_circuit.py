@@ -11,6 +11,10 @@ from PyQt6.QtWidgets import QTableWidget, QTableWidgetItem
 from ..contracts import PARAMETER_WORKSPACE_REFERENCE_FIELD
 from ..contracts.workspace_keys import WorkspaceValue
 from .circuit_svg import CircuitDiagramError
+from .defaults import CIRCUIT_PRESETS
+
+
+_SOFTWARE_REFERENCE_8Q_PROFILE_ID = "software-reference-8q"
 
 
 class FullstackCircuitMixin:
@@ -49,10 +53,276 @@ class FullstackCircuitMixin:
         """Qubits the compiled circuit measures; empty until a compile succeeds."""
         return list(self._compiled_readout_qubits)
 
+    def circuit_compile_is_current(self) -> bool:
+        """Return whether the visible QASM/profile exactly matches an accepted compile."""
+
+        if self._compiled_circuit_fingerprint is None:
+            return False
+        try:
+            return (
+                bool(self._compiled_readout_qubits)
+                and self._compiled_circuit_fingerprint
+                == self._request_fingerprint(self._compile_body())
+            )
+        except (TypeError, ValueError):
+            return False
+
+    def _load_circuit_preset(self, index: int) -> None:
+        """Load one bounded example without pretending an RB sample is a campaign."""
+
+        preset_id = self.circuit_preset.itemData(index)
+        preset = next(
+            (item for item in CIRCUIT_PRESETS if item.preset_id == preset_id),
+            None,
+        )
+        if preset is None:
+            self.circuit_preset_note.setText(
+                "Custom QASM. State counts follow the circuit's measured qubits."
+            )
+            self._sync_parity_phase_scan_action()
+            return
+        if self.circuit_preset.currentIndex() != index:
+            blocked = self.circuit_preset.blockSignals(True)
+            self.circuit_preset.setCurrentIndex(index)
+            self.circuit_preset.blockSignals(blocked)
+        auto_selection_note = self._auto_select_catalog_profile(preset.n_qubits)
+        self._loading_circuit_preset = True
+        try:
+            self.qasm.setPlainText(preset.qasm)
+        finally:
+            self._loading_circuit_preset = False
+        self.circuit_preset_note.setText(
+            " ".join(part for part in (preset.note, auto_selection_note) if part)
+        )
+        self._sync_parity_phase_scan_action()
+
+    def _auto_select_catalog_profile(self, required_qubits: int) -> str:
+        """Select the synthetic 8Q context only when the active profile is too small."""
+
+        if required_qubits <= 0:
+            return ""
+        current = self._selected_profile()
+        current_capacity = None if current is None else current.get("n_qubits")
+        if type(current_capacity) is not int or current_capacity >= required_qubits:
+            return ""
+
+        target = next(
+            (
+                profile for profile in self.profiles
+                if profile.get("device_id") == _SOFTWARE_REFERENCE_8Q_PROFILE_ID
+            ),
+            None,
+        )
+        target_capacity = None if target is None else target.get("n_qubits")
+        if type(target_capacity) is not int or target_capacity < required_qubits:
+            return ""
+
+        previous_profile_id = str(current.get("device_id") or "")
+        self.select_profile(_SOFTWARE_REFERENCE_8Q_PROFILE_ID)
+        if self.profile.currentData() != _SOFTWARE_REFERENCE_8Q_PROFILE_ID:
+            return ""
+        return (
+            "Synthetic auto-selection: "
+            f"{required_qubits}-qubit catalog circuit exceeds "
+            f"{previous_profile_id}'s {current_capacity}-qubit capacity, so "
+            f"{_SOFTWARE_REFERENCE_8Q_PROFILE_ID} was selected for software "
+            "compilation/simulation only; this does not claim hardware capacity."
+        )
+
+    def _sync_circuit_preset(self) -> None:
+        if self._loading_circuit_preset or not hasattr(self, "circuit_preset"):
+            return
+        qasm = self.qasm.toPlainText()
+        matching = next(
+            (item for item in CIRCUIT_PRESETS if item.qasm == qasm),
+            None,
+        )
+        index = self.circuit_preset.findData(
+            matching.preset_id if matching is not None else None
+        )
+        blocked = self.circuit_preset.blockSignals(True)
+        self.circuit_preset.setCurrentIndex(max(0, index))
+        self.circuit_preset.blockSignals(blocked)
+        self.circuit_preset_note.setText(
+            matching.note
+            if matching is not None
+            else "Custom QASM. State counts follow the circuit's measured qubits."
+        )
+        self._sync_parity_phase_scan_action()
+
+    def circuit_results_expanded(self) -> bool:
+        """Return the explicit accessible state of the embedded result pane."""
+
+        return bool(getattr(self, "_circuit_results_panel_expanded", False))
+
+    def _current_circuit_experiment_kind(self) -> str:
+        """Return the selected bounded example kind without inferring from QASM."""
+
+        preset_id = self.circuit_preset.currentData()
+        preset = next(
+            (item for item in CIRCUIT_PRESETS if item.preset_id == preset_id),
+            None,
+        )
+        return preset.experiment_kind if preset is not None else "circuit"
+
+    def _sync_parity_phase_scan_action(self) -> None:
+        """Offer the phase scan only for an explicitly registered parity profile."""
+
+        if not hasattr(self, "parity_phase_scan_button"):
+            return
+        available = self._current_circuit_experiment_kind() == "parity_check"
+        self.parity_phase_scan_button.setVisible(available)
+        self.parity_phase_scan_button.setEnabled(available)
+
+    def _sync_circuit_results_toggle(self) -> None:
+        expanded = self.circuit_results_expanded()
+        state = "expanded" if expanded else "collapsed"
+        action = "Hide" if expanded else "Show"
+        self.circuit_results_toggle.setChecked(expanded)
+        self.circuit_results_toggle.setText(f"{action} Results")
+        self.circuit_results_toggle.setAccessibleName(
+            f"{action} circuit results panel; currently {state}"
+        )
+        self.circuit_results_toggle.setAccessibleDescription(
+            f"Circuit results panel is {state}. Activate to "
+            f"{'collapse' if expanded else 'expand'} it on the right."
+        )
+        self.circuit_results_toggle.setProperty("panelState", state)
+
+    def _set_circuit_results_expanded(self, expanded: bool) -> None:
+        """Expand or collapse Results without changing the active Fullstack page."""
+
+        sizes = self.circuit_splitter.sizes()
+        if len(sizes) != 2:
+            sizes = [900, self._last_circuit_results_width if expanded else 0]
+        if sizes[1] > 0:
+            self._last_circuit_results_width = sizes[1]
+
+        self._circuit_results_panel_expanded = bool(expanded)
+        blocked = self.circuit_splitter.blockSignals(True)
+        try:
+            if expanded:
+                self.circuit_results_panel.show()
+                target = max(360, self._last_circuit_results_width)
+                left = max(520, sizes[0])
+                self.circuit_splitter.setSizes([left, target])
+            else:
+                total = max(900, sum(sizes))
+                self.circuit_splitter.setSizes([total, 0])
+                self.circuit_results_panel.hide()
+        finally:
+            self.circuit_splitter.blockSignals(blocked)
+        self._sync_circuit_results_toggle()
+
+    def _circuit_splitter_moved(self, _position: int, _index: int) -> None:
+        """Reflect a manual splitter collapse in the button's accessible state."""
+
+        sizes = self.circuit_splitter.sizes()
+        if len(sizes) != 2:
+            return
+        if sizes[1] > 0:
+            self._last_circuit_results_width = sizes[1]
+        self._circuit_results_panel_expanded = sizes[1] > 0
+        self._sync_circuit_results_toggle()
+
+    def toggle_circuit_results_panel(self, _checked: bool = False) -> None:
+        """Toggle the Circuit page's right-hand result pane."""
+
+        self._set_circuit_results_expanded(not self.circuit_results_expanded())
+
+    def prepare_circuit_result(self, *, hardware: bool = False) -> None:
+        """Reset and reveal the result pane before a circuit submission begins."""
+
+        # SUBMIT CIRCUIT is available from every Fullstack subpage.  Keep the
+        # operator with the action they just started by taking them directly to
+        # the circuit/result workspace instead of revealing a panel on a hidden
+        # page and making a completed run look like it did nothing.
+        self.sections.setCurrentWidget(self.circuit_page)
+        self.circuit_livepoint.reset()
+        self.circuit_result_run_id.setText("—")
+        self.circuit_result_status.setText(
+            "Starting the exact approved hardware plan through the protected "
+            "control path…"
+            if hardware
+            else "Preparing a one-shot circuit run through the typed public run path…"
+        )
+        self.circuit_result_evidence.setPlainText(
+            "Evidence will appear after the circuit run settles."
+        )
+        self._circuit_result_experiment_kind = (
+            self._current_circuit_experiment_kind()
+        )
+        self.circuit_result_views.setCurrentWidget(self.circuit_livepoint)
+        preferred_view = (
+            "parity"
+            if self._circuit_result_experiment_kind == "parity_check"
+            else "state_counts"
+        )
+        self.circuit_livepoint.tabs.setCurrentWidget(
+            self.circuit_livepoint.view(preferred_view)
+        )
+        self._set_circuit_results_expanded(True)
+
+    def circuit_run_submitted(self, run_id: str) -> None:
+        """Bind the public run identity to the visible Fullstack result pane."""
+
+        self._set_circuit_results_expanded(True)
+        self.circuit_result_run_id.setText(run_id)
+        self.circuit_result_status.setText("Running · waiting for typed state counts")
+
+    def handle_circuit_stream_event(
+        self,
+        event: str,
+        payload: dict[str, Any],
+    ) -> None:
+        """Project the same validated stream used by Scan into Fullstack Results."""
+
+        if event != "point":
+            return
+        self.circuit_livepoint.add_point(payload)
+        point_count = len(self.circuit_livepoint.snapshot().state_counts)
+        self.circuit_result_status.setText(
+            f"Running · {point_count} typed result point"
+            f"{'s' if point_count != 1 else ''} received"
+        )
+
+    def circuit_run_rejected(self, message: str) -> None:
+        self.circuit_result_status.setText(f"Rejected · {message}")
+
+    def finish_circuit_result(self, info: dict[str, Any]) -> None:
+        """Show terminal state and the server's evidence without upgrading claims."""
+
+        terminal = str(info.get("terminal_state") or "done").upper()
+        evidence = info.get("evidence")
+        claim = (
+            str(evidence.get("claim_level"))
+            if isinstance(evidence, dict) and evidence.get("claim_level")
+            else "NO EVIDENCE"
+        )
+        snapshot = self.circuit_livepoint.snapshot()
+        shots = sum(point.shots for point in snapshot.state_counts)
+        status = f"{terminal} · {claim} · {shots} displayed shots"
+        if (
+            self._circuit_result_experiment_kind == "parity_check"
+            and len(snapshot.parities) == 1
+            and snapshot.parities[0].points
+        ):
+            parity = snapshot.parities[0].points[-1][1]
+            status = f"{status} · parity {parity:+.6f}"
+        self.circuit_result_status.setText(status)
+        if isinstance(evidence, dict):
+            self.circuit_result_evidence.set_payload(evidence)
+        else:
+            self.circuit_result_evidence.setPlainText(
+                "Evidence unavailable — this result proves nothing."
+            )
+
     def _invalidate_compile_preview(self, message: str) -> None:
         self._pending_compile_fingerprint = None
         self._pending_compile_request_id = None
         self._compiled_readout_qubits = []
+        self._compiled_circuit_fingerprint = None
+        self.circuit_compile_ready_changed.emit(False)
         if not hasattr(self, "compile_summary"):
             return
         self.compile_summary.setText(message)
@@ -64,6 +334,10 @@ class FullstackCircuitMixin:
         self.compile_details.setPlainText("Compile the current circuit to inspect its three representations.")
 
     def _compile_input_changed(self) -> None:
+        self._sync_circuit_preset()
+        self.invalidate_hardware_plan(
+            "Circuit changed; PREPARE a new exact hardware plan."
+        )
         self._invalidate_compile_preview("Circuit changed; auto compile of current QASM queued.")
         self._schedule_auto_compile()
         self._invalidate_program_request()
@@ -158,6 +432,8 @@ class FullstackCircuitMixin:
         self._compiled_readout_qubits = [
             int(qubit) for qubit in result.get("readout_qubits", []) or []
         ]
+        self._compiled_circuit_fingerprint = request_fingerprint
+        self.circuit_compile_ready_changed.emit(self.circuit_compile_is_current())
         abstract = result.get("abstract_circuit", {})
         primitive = result.get("primitive_circuit", {})
         self.compile_summary.setText(
@@ -231,6 +507,9 @@ class FullstackCircuitMixin:
             return
         self._pending_compile_fingerprint = None
         self._pending_compile_request_id = None
+        self._compiled_readout_qubits = []
+        self._compiled_circuit_fingerprint = None
+        self.circuit_compile_ready_changed.emit(False)
         self.compile_summary.setText(f"Rejected · {message}")
         self.abstract_circuit.setRowCount(0)
         self.primitive_circuit.setRowCount(0)

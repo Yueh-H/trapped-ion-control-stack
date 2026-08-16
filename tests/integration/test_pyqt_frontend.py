@@ -2,17 +2,34 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import threading
 import time
+from pathlib import Path
+from typing import Any
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QImage
+from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QLineEdit
 
-from tisl.contracts import PARAMETER_WORKSPACE_REFERENCE_FIELD
+from tisl import registry
+from tisl.contracts import (
+    PARAMETER_WORKSPACE_REFERENCE_FIELD,
+    AdapterCapability,
+    ClaimLevel,
+    DeviceCapabilities,
+    HardwareReadiness,
+    HardwareSafetyDocuments,
+    HardwareStopReport,
+    LivePoint,
+    PluginDescriptor,
+)
 from tisl.contracts.workspace_keys import WorkspaceSelection as S, WorkspaceValue as V
 from tisl.gui.api_client import ApiClient
 from tisl.gui.defaults import (
@@ -21,6 +38,7 @@ from tisl.gui.defaults import (
     FULLSTACK_WORKSPACE,
     PARAMETERS_WORKSPACE,
     SCAN_WORKSPACE,
+    CIRCUIT_PRESETS,
     WORKSPACE_START_ACTIONS,
 )
 from tisl.gui.main_window import (
@@ -28,7 +46,16 @@ from tisl.gui.main_window import (
     DEFAULT_WINDOW_WIDTH,
     ControlStudio,
 )
-from tisl.service import RunManager, make_server
+from tisl.scan_store import PARITY_PHASE_SCAN_ID, PARITY_PHASE_POINT_COUNT
+from tisl.service import (
+    HardwareControlPlane,
+    InMemoryOneShotApprovalProvider,
+    Principal,
+    RunManager,
+    SqliteControlStore,
+    StaticBearerAuthenticator,
+    make_server,
+)
 
 
 @pytest.fixture(scope="module")
@@ -46,6 +73,203 @@ def api_server():
         yield f"http://127.0.0.1:{server.server_address[1]}"
     finally:
         server.shutdown(); server.server_close(); thread.join(timeout=2)
+
+
+class _GuiPhysicalQasmAdapter:
+    """Physical-shaped test adapter that performs no external I/O."""
+
+    name = "gui-physical-qasm-test"
+    resource_ids = ("gui-test-controller",)
+
+    def __init__(self, clock) -> None:
+        self.clock = clock
+        self.execute_calls = 0
+
+    @property
+    def capability(self) -> AdapterCapability:
+        return AdapterCapability(
+            adapter=self.name,
+            max_claim_level=ClaimLevel.ELECTRICALLY_VERIFIED,
+            requires_human_approval=True,
+            synthetic=False,
+            extra_limits=("test-only adapter; no external instrument is contacted",),
+            accepted_program_kinds=("qasm",),
+            min_dimensions=0,
+            max_dimensions=0,
+        )
+
+    @property
+    def device_capabilities(self) -> DeviceCapabilities:
+        return DeviceCapabilities(
+            device_id="gui-test-controller",
+            addressable_qubits=frozenset({0}),
+            measurable_qubits=frozenset({0}),
+            features=frozenset({"qasm_test"}),
+            notes="local GUI E2E fixture; never a real hardware claim",
+        )
+
+    def hardware_safety_documents(self, cfg) -> HardwareSafetyDocuments:
+        return HardwareSafetyDocuments(
+            device_id="gui-test-controller",
+            config_sha256=cfg.sha256(),
+            limits={"shots_max": 10_000_000, "external_io": False},
+            calibration={"revision": "gui-e2e-test-only"},
+            command_manifest={"commands": ["consume_qasm", "emit_test_counts"]},
+        )
+
+    def hardware_preflight(self, cfg) -> HardwareReadiness:
+        documents = self.hardware_safety_documents(cfg)
+        return HardwareReadiness(
+            adapter=self.name,
+            device_id="gui-test-controller",
+            device_serial="NO-DEVICE-GUI-E2E",
+            firmware_version="test-only-1",
+            state_revision=1,
+            acquired_at_s=self.clock(),
+            max_age_s=60.0,
+            capability_sha256=self.device_capabilities.sha256(),
+            limits_sha256=documents.limits_sha256,
+            calibration_sha256=documents.calibration_sha256,
+            command_manifest_sha256=documents.command_manifest_sha256,
+            interlock_ok=True,
+            safe_state_ok=True,
+            readback_ok=True,
+        )
+
+    def execution_timeout_s(self, _cfg) -> float:
+        return 10.0
+
+    def execute(self, cfg, run_id, sink) -> None:
+        qasm = cfg.extras.get("qasm")
+        if type(qasm) is not str or "measure q[0]" not in qasm:
+            raise RuntimeError("test adapter did not receive the expected QASM")
+        if cfg.axes or cfg.qubits != (0,):
+            raise RuntimeError("test adapter received a non-one-shot configuration")
+        self.execute_calls += 1
+        counts = (0, cfg.shots) if "x q[0]" in qasm else (cfg.shots, 0)
+        sink(LivePoint(
+            run_id=run_id,
+            index=0,
+            x=0.0,
+            y=counts[1] / cfg.shots,
+            shots=cfg.shots,
+            counts=counts,
+            readout_qubits=(0,),
+            per_qubit_counts=(counts,),
+        ))
+
+    def safe_state(self, _reason: str) -> HardwareStopReport:
+        return self._stop_report("test fixture returned to its no-I/O safe state")
+
+    def emergency_stop(self, _reason: str) -> HardwareStopReport:
+        return self._stop_report("test fixture inhibit acknowledged")
+
+    def _stop_report(self, detail: str) -> HardwareStopReport:
+        return HardwareStopReport(
+            adapter=self.name,
+            device_id="gui-test-controller",
+            inhibited=True,
+            safe_state_confirmed=True,
+            completed_at_s=self.clock(),
+            detail=detail,
+        )
+
+
+@pytest.fixture()
+def physical_gui_server(tmp_path: Path, monkeypatch):
+    """Real loopback HTTP/SSE + control plane around a no-I/O adapter."""
+
+    token = "test-gui-e2e-physical-operator-token"
+    principal = Principal("gui-e2e-operator", {"physical_operator"})
+    def clock() -> float:
+        return 1_000.0
+    adapter = _GuiPhysicalQasmAdapter(clock)
+    catalog_descriptor = registry.AdapterDescriptor(
+        backend_id=adapter.name,
+        capability=adapter.capability,
+        make=lambda: adapter,
+        summary="No-I/O physical-shaped QASM lane for GUI E2E only",
+    )
+    plugin_descriptor = PluginDescriptor(
+        plugin_id=adapter.name,
+        capability=adapter.capability,
+        make=lambda: adapter,
+        implementation_version="gui-e2e-test-only",
+        summary=catalog_descriptor.summary,
+    )
+    original_all_descriptors = registry.all_descriptors
+    original_plugin_catalog = registry.plugin_catalog
+
+    def all_descriptors(*, refresh: bool = False):
+        return {
+            **original_all_descriptors(refresh=refresh),
+            adapter.name: catalog_descriptor,
+        }
+
+    def plugin_catalog(*, refresh: bool = False):
+        payload = copy.deepcopy(original_plugin_catalog(refresh=refresh))
+        payload["plugins"].append(plugin_descriptor.to_catalog_dict())
+        payload["plugins"].sort(key=lambda item: str(item["plugin_id"]))
+        return payload
+
+    monkeypatch.setattr(registry, "all_descriptors", all_descriptors)
+    monkeypatch.setattr(registry, "plugin_catalog", plugin_catalog)
+    store = SqliteControlStore(tmp_path / "gui-physical.sqlite3", now=clock)
+
+    def resolve_adapter(adapter_id: str):
+        return adapter if adapter_id == adapter.name else registry.get(adapter_id)
+
+    def resolve_descriptor(adapter_id: str):
+        if adapter_id == adapter.name:
+            return plugin_descriptor
+        try:
+            return registry.plugin_descriptor(adapter_id)
+        except registry.UnknownPluginError:
+            return None
+
+    manager = RunManager(
+        source_commit="gui-physical-e2e",
+        adapter_resolver=resolve_adapter,
+        plugin_descriptor_resolver=resolve_descriptor,
+        store=store,
+        wall_clock=clock,
+        recover_incomplete=False,
+    )
+    approvals = InMemoryOneShotApprovalProvider(clock=clock)
+    control = HardwareControlPlane(
+        manager,
+        store=store,
+        authenticator=StaticBearerAuthenticator(token, principal),
+        approvals=approvals,
+        lease_path=tmp_path / "gui-physical-controller.lease",
+        clock=clock,
+    )
+    server = make_server(
+        manager,
+        host="127.0.0.1",
+        port=0,
+        hardware_control=control,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield {
+            "base": f"http://127.0.0.1:{server.server_address[1]}",
+            "token": token,
+            "principal": principal,
+            "clock": clock,
+            "adapter": adapter,
+            "approvals": approvals,
+        }
+    finally:
+        for item in manager.list_runs():
+            handle = manager.get(str(item["run_id"]))
+            if handle is not None and handle.thread is not None:
+                handle.thread.join(timeout=5)
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+        control.close()
 
 
 def wait_until(application: QApplication, condition, *, timeout_s: float = 15.0) -> None:
@@ -80,6 +304,129 @@ def wait_for_workspace(application: QApplication, window: ControlStudio) -> None
             and not window._workspace_save_in_flight
         ),
     )
+
+
+def test_physical_circuit_gui_prepares_reviews_approves_starts_and_shows_results(
+    application: QApplication,
+    physical_gui_server: dict[str, Any],
+) -> None:
+    """Exercise the complete GUI boundary without contacting an external device."""
+
+    client = ApiClient(
+        physical_gui_server["base"],
+        bearer_token=physical_gui_server["token"],
+    )
+    window = ControlStudio(client)
+    try:
+        window.show()
+        wait_for_workspace(application, window)
+        preset_index = window.fullstack.circuit_preset.findData("single_x")
+        assert preset_index >= 0
+        window.fullstack._load_circuit_preset(preset_index)
+        wait_until(
+            application,
+            lambda: (
+                window.fullstack.circuit_readout_qubits() == [0]
+                and window.fullstack.circuit_compile_is_current()
+            ),
+            timeout_s=30,
+        )
+        window.fullstack.circuit_shots.setValue(73)
+        wait_for_workspace_idle(application, window)
+        assert window.scan.shots.value() != 73
+
+        backend_id = physical_gui_server["adapter"].name
+        backend_index = window.fullstack.backend.findData(backend_id)
+        assert backend_index >= 0
+        window.fullstack.backend.setCurrentIndex(backend_index)
+        wait_until(
+            application,
+            lambda: (
+                window.fullstack.backend_uses_hardware_control()
+                and window.fullstack.hardware_can_prepare()
+            ),
+        )
+        assert not window.fullstack.hardware_execution_panel.isHidden()
+        assert "Status alone does not authorize output" in (
+            window.fullstack.hardware_status_summary.text()
+        )
+
+        window.tabs.setCurrentWidget(window.fullstack)
+        window.fullstack.sections.setCurrentWidget(window.fullstack.circuit_page)
+        wait_until(application, window.fullstack.circuit_run_button.isEnabled)
+        assert window.start_button.text() == "PREPARE HARDWARE"
+        assert window.fullstack.circuit_run_button.text() == "Prepare exact hardware plan"
+        assert physical_gui_server["adapter"].execute_calls == 0
+        window.fullstack.circuit_run_button.click()
+
+        try:
+            wait_until(
+                application,
+                lambda: window.fullstack.hardware_plan_sha.text() != "—",
+                timeout_s=30,
+            )
+        except AssertionError as exc:
+            raise AssertionError(
+                "hardware PREPARE did not settle: "
+                f"status={window.statusBar().currentMessage()!r}; "
+                f"control={window.control_status.text()!r}; "
+                f"plan={window.fullstack.hardware_plan_state.text()!r}; "
+                f"scan={window.scan.run_state.text()!r}; "
+                f"sequence={window.scan.sequence_status.text()!r}; "
+                f"workspace_locked={window._workspace_actions_locked!r}"
+            ) from exc
+        plan = window.fullstack.hardware_plan_view.payload
+        assert isinstance(plan, dict)
+        plan_sha = window.fullstack.hardware_plan_sha.text()
+        assert plan["plan_sha256"] == plan_sha
+        assert plan["config"]["adapter"] == backend_id
+        assert plan["config"]["shots"] == 73
+        assert plan["config"]["axes"] == []
+        assert plan["config"]["analysis"] == "snapshot"
+        assert plan["config"]["extras"]["qasm"] == window.fullstack.qasm.toPlainText()
+        assert plan["safety_documents"]["limits"]["external_io"] is False
+        assert physical_gui_server["adapter"].execute_calls == 0
+        assert not window.fullstack.hardware_start_button.isEnabled()
+
+        approval_id = physical_gui_server["approvals"].grant(
+            plan_sha256=plan_sha,
+            principal=physical_gui_server["principal"],
+            expires_at=physical_gui_server["clock"]() + 30.0,
+        )
+        window.fullstack.hardware_plan_reviewed.setChecked(True)
+        assert not window.fullstack.hardware_start_button.isEnabled()
+        window.fullstack.hardware_plan_confirmation.setText(plan_sha)
+        assert not window.fullstack.hardware_start_button.isEnabled()
+        window.fullstack.hardware_approval_id.setText(approval_id)
+        assert window.fullstack.hardware_start_button.isEnabled()
+        window.fullstack.hardware_start_button.click()
+
+        wait_until(
+            application,
+            lambda: (
+                window.fullstack.circuit_result_status.text().startswith("COMPLETED")
+                and "claim_level:" in window.fullstack.circuit_result_evidence.toPlainText()
+            ),
+            timeout_s=30,
+        )
+        assert physical_gui_server["adapter"].execute_calls == 1
+        assert "implemented" in window.fullstack.circuit_result_status.text()
+        assert "73 displayed shots" in window.fullstack.circuit_result_status.text()
+        result = window.fullstack.circuit_livepoint.snapshot().state_counts
+        assert len(result) == 1
+        assert result[0].readout_qubits == (0,)
+        assert result[0].counts == (("0", 0), ("1", 73))
+        assert not window.fullstack.hardware_start_button.isEnabled()
+        assert not window.fullstack.hardware_approval_id.text()
+
+        run_id = window.fullstack.circuit_result_run_id.text()
+        server_run = client.get(f"/runs/{client.encode_segment(run_id)}")
+        assert server_run["terminal_state"] == "completed"
+        assert server_run["evidence"]["claim_level"] == "implemented"
+        assert server_run["evidence"]["synthetic"] is False
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
 
 
 def test_desktop_bootstraps_both_native_workspaces_from_the_api(application, api_server):
@@ -118,19 +465,39 @@ def test_desktop_bootstraps_both_native_workspaces_from_the_api(application, api
         assert window.control_status.text() == "READY"
         assert window.tabs.count() == 5
         assert [window.tabs.tabText(index).split(" · ", 1)[0] for index in range(5)] == [
-            "Parameters", "Scan", "Automation", "AutoCal", "Quantum Fullstack",
+            "Parameters", "Quantum Fullstack", "Scan", "Automation", "AutoCal",
         ]
         assert window.tabs.widget(0) is window.parameter_manager
-        assert window.tabs.widget(2) is window.fullstack.automation_page
-        assert window.tabs.widget(3) is window.fullstack.autocal_page
+        assert window.tabs.widget(1) is window.fullstack
+        assert window.tabs.widget(2) is window.scan
+        assert window.tabs.widget(3) is window.fullstack.automation_page
+        assert window.tabs.widget(4) is window.fullstack.autocal_page
         assert window.parameter_manager.identity.text().startswith("schema tisl.parameter-workspace/v1")
         assert window.fullstack.sections.count() == 4
         assert window.fullstack.sections_scroll.widget() is window.fullstack.sections
         assert window.fullstack.sections_scroll.widgetResizable()
         assert [
             window.fullstack.sections.tabText(index) for index in range(4)
-        ] == ["Input Parameters", "Circuit", "Optimization", "Device registry"]
-        assert window.fullstack.sections.currentWidget() is window.fullstack.input_parameters_page
+        ] == [
+            "Circuit", "Input Parameters", "Optimization", "Device registry",
+        ]
+        assert window.fullstack.sections.currentWidget() is window.fullstack.circuit_page
+        assert window.fullstack.circuit_preset.accessibleName() == "Quantum circuit profile"
+        assert window.fullstack.compile_button.text() == "Compile preview"
+        assert window.fullstack.circuit_run_button.text() == (
+            "Run circuit → show results"
+        )
+        assert window.fullstack.circuit_page.isAncestorOf(
+            window.fullstack.circuit_input_group
+        )
+        assert not window.fullstack.input_parameters_page.isAncestorOf(
+            window.fullstack.circuit_input_group
+        )
+        assert window.fullstack.circuit_splitter.count() == 2
+        assert window.fullstack.circuit_splitter.widget(0) is window.fullstack.circuit_editor_panel
+        assert window.fullstack.circuit_splitter.widget(1) is window.fullstack.circuit_results_panel
+        assert not window.fullstack.circuit_results_expanded()
+        assert "collapsed" in window.fullstack.circuit_results_toggle.accessibleName()
         assert [
             window.scan.sections.tabText(index) for index in range(window.scan.sections.count())
         ] == ["Input / Run / LivePoint", "Evidence"]
@@ -169,7 +536,7 @@ def test_desktop_bootstraps_both_native_workspaces_from_the_api(application, api
         assert window.scan.setup_pane.isAncestorOf(window.scan.template)
         assert window.scan.setup_pane.isAncestorOf(window.scan.profile)
         assert window.scan.sequence_table.rowCount() >= 5
-        assert window.fullstack.profile.count() == 2
+        assert window.fullstack.profile.count() == 3
         assert window.fullstack.optimizer.count() == 2
         assert window.fullstack.device.count() >= 3
         assert window.scan.workspace_splitter.count() == 3
@@ -182,6 +549,7 @@ def test_desktop_bootstraps_both_native_workspaces_from_the_api(application, api
             window.scan.livepoint.tabs.tabText(index)
             for index in range(window.scan.livepoint.tabs.count())
         ] == [
+            "State counts",
             "Probability per qubit",
             "Mean count per qubit",
             "Photon histogram",
@@ -190,7 +558,7 @@ def test_desktop_bootstraps_both_native_workspaces_from_the_api(application, api
         ]
         assert (
             window.scan.livepoint.tabs.currentWidget()
-            is window.scan.livepoint.view("probability")
+            is window.scan.livepoint.view("state_counts")
         )
         assert window.scan.profile_details.topLevelItem(0).text(1) == "magic-reference"
         assert window.fullstack.profile_parameter_table.rowCount() > 20
@@ -403,9 +771,9 @@ def test_scan_workspace_compiles_a_sequence_and_streams_evidence(application, ap
             timeout_s=20,
         )
         assert window.scan.points
-        assert window.scan.livepoint.tabs.count() == 5
+        assert window.scan.livepoint.tabs.count() == 6
         assert window.scan.livepoint.tabs.widget(0) is window.scan.livepoint.view(
-            "probability"
+            "state_counts"
         )
         assert set(window.scan.livepoint.statistics()) == {0, 1}
         assert set(window.scan.livepoint.mean_count_chart._series) == {"q0", "q1"}
@@ -430,6 +798,474 @@ def test_scan_workspace_compiles_a_sequence_and_streams_evidence(application, ap
         window.pool.waitForDone(5000)
 
 
+def test_fullstack_circuits_and_rb_sample_display_raw_state_counts(
+    application,
+    api_server,
+):
+    window = ControlStudio(ApiClient(api_server))
+    submitted: list[dict] = []
+    window.scan.submit_requested.connect(submitted.append)
+    try:
+        wait_for_workspace(application, window)
+        scan_shots = window.scan.shots.value()
+        window.fullstack.circuit_shots.setValue(321)
+        wait_for_workspace_idle(application, window)
+        assert window.scan.shots.value() == scan_shots
+        assert (
+            window.parameter_manager.snapshot["values"][V.CIRCUIT_SHOTS]
+            == 321
+        )
+        bell = next(
+            preset for preset in CIRCUIT_PRESETS
+            if preset.preset_id == "bell_phi_plus"
+        )
+        window.fullstack._load_circuit_preset(
+            window.fullstack.circuit_preset.findData(bell.preset_id)
+        )
+        wait_until(
+            application,
+            lambda: window.fullstack.circuit_readout_qubits() == [0, 1],
+            timeout_s=30,
+        )
+        wait_for_workspace_idle(application, window)
+
+        window.tabs.setCurrentWidget(window.fullstack)
+        window.fullstack.sections.setCurrentWidget(
+            window.fullstack.input_parameters_page
+        )
+        application.processEvents()
+        assert (
+            window.fullstack.sections.currentWidget()
+            is window.fullstack.input_parameters_page
+        )
+        assert window.start_button.isEnabled()
+        assert window.fullstack.circuit_run_button.isEnabled()
+        window.start_button.click()
+
+        wait_until(
+            application,
+            lambda: (
+                window.fullstack.circuit_result_status.text().startswith("COMPLETED")
+                and "claim_level:" in window.fullstack.circuit_result_evidence.toPlainText()
+            ),
+            timeout_s=40,
+        )
+        assert len(submitted) == 1
+        assert submitted[0]["axes"] == []
+        assert submitted[0]["qubits"] == [0, 1]
+        assert submitted[0]["analysis"] == "snapshot"
+        assert submitted[0]["shots"] == 321
+        assert window._next_submission_origin is None
+        assert (
+            window.fullstack.sections.currentWidget()
+            is window.fullstack.circuit_page
+        )
+        assert window.fullstack.circuit_results_expanded()
+        assert "expanded" in window.fullstack.circuit_results_toggle.accessibleName()
+        assert window.fullstack.circuit_result_views.currentWidget() is window.fullstack.circuit_livepoint
+        assert window.fullstack.circuit_livepoint.tabs.currentWidget() is (
+            window.fullstack.circuit_livepoint.view("parity")
+        )
+
+        snapshot = window.fullstack.circuit_livepoint.snapshot()
+        assert len(snapshot.state_counts) == 1
+        point = snapshot.state_counts[0]
+        assert point.coordinates == ()
+        assert point.readout_qubits == (0, 1)
+        assert point.shots == submitted[0]["shots"]
+        assert sum(count for _state, count in point.counts) == point.shots
+        assert [state for state, _count in point.counts] == ["00", "10", "01", "11"]
+        assert point.counts[0][1] > 0
+        assert point.counts[3][1] > 0
+        assert point.counts[1][1] == point.counts[2][1] == 0
+        assert len(snapshot.parities) == 1
+        assert snapshot.parities[0].points[-1][1] == 1.0
+        assert window.fullstack.circuit_livepoint.state_counts_table.rowCount() == 4
+        assert "software_simulated" in window.fullstack.circuit_result_status.text()
+        assert "displayed shots" in window.fullstack.circuit_result_status.text()
+        assert "parity +1.000000" in window.fullstack.circuit_result_status.text()
+        assert "Does not prove" in window.fullstack.circuit_result_evidence.section_names
+
+        first_run_id = window.fullstack.circuit_result_run_id.text()
+        odd_parity = next(
+            preset for preset in CIRCUIT_PRESETS
+            if preset.preset_id == "bell_psi_plus"
+        )
+        window.fullstack._load_circuit_preset(
+            window.fullstack.circuit_preset.findData(odd_parity.preset_id)
+        )
+        wait_until(
+            application,
+            lambda: window.fullstack.circuit_readout_qubits() == [0, 1],
+            timeout_s=30,
+        )
+        wait_for_workspace_idle(application, window)
+        window.fullstack.circuit_run_button.click()
+        wait_until(
+            application,
+            lambda: (
+                window.fullstack.circuit_result_run_id.text() != first_run_id
+                and window.fullstack.circuit_result_status.text().startswith("COMPLETED")
+            ),
+            timeout_s=40,
+        )
+
+        assert len(submitted) == 2
+        assert submitted[1]["axes"] == []
+        assert submitted[1]["qubits"] == [0, 1]
+        odd_snapshot = window.fullstack.circuit_livepoint.snapshot()
+        odd_point = odd_snapshot.state_counts[0]
+        assert odd_point.counts[0][1] == odd_point.counts[3][1] == 0
+        assert odd_point.counts[1][1] + odd_point.counts[2][1] == odd_point.shots
+        assert odd_snapshot.parities[0].points[-1][1] == -1.0
+        assert "parity -1.000000" in window.fullstack.circuit_result_status.text()
+        assert window.fullstack.circuit_livepoint.tabs.currentWidget() is (
+            window.fullstack.circuit_livepoint.view("parity")
+        )
+
+        first_run_id = window.fullstack.circuit_result_run_id.text()
+        rb = next(
+            preset for preset in CIRCUIT_PRESETS
+            if preset.experiment_kind == "rb_sample"
+        )
+        window.fullstack._load_circuit_preset(
+            window.fullstack.circuit_preset.findData(rb.preset_id)
+        )
+        wait_until(
+            application,
+            lambda: window.fullstack.circuit_readout_qubits() == [0],
+            timeout_s=30,
+        )
+        wait_for_workspace_idle(application, window)
+        assert window.fullstack.circuit_run_button.isEnabled()
+        window.fullstack.circuit_run_button.click()
+        wait_until(
+            application,
+            lambda: (
+                window.fullstack.circuit_result_run_id.text() != first_run_id
+                and window.fullstack.circuit_result_status.text().startswith("COMPLETED")
+            ),
+            timeout_s=40,
+        )
+
+        assert len(submitted) == 3
+        assert submitted[2]["axes"] == []
+        assert submitted[2]["qubits"] == [0]
+        rb_point = window.fullstack.circuit_livepoint.snapshot().state_counts[0]
+        assert rb_point.readout_qubits == (0,)
+        assert rb_point.counts == (("0", rb_point.shots), ("1", 0))
+        assert window.fullstack.circuit_livepoint.tabs.currentWidget() is (
+            window.fullstack.circuit_livepoint.view("state_counts")
+        )
+        assert "not a uniformly sampled RB" in window.fullstack.circuit_preset_note.text()
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
+def test_fullstack_parity_profile_hands_off_to_a_true_33_point_scan(
+    application,
+    api_server,
+):
+    """Select in Fullstack, then compile/run the backend-owned Scan workflow."""
+
+    window = ControlStudio(ApiClient(api_server))
+    try:
+        window.show()
+        wait_for_workspace(application, window)
+        bell = next(
+            preset for preset in CIRCUIT_PRESETS
+            if preset.preset_id == "bell_phi_plus"
+        )
+        window.fullstack._load_circuit_preset(
+            window.fullstack.circuit_preset.findData(bell.preset_id)
+        )
+        wait_until(
+            application,
+            lambda: window.fullstack.circuit_compile_is_current(),
+            timeout_s=30,
+        )
+        window.tabs.setCurrentWidget(window.fullstack)
+        application.processEvents()
+        assert window.fullstack.parity_phase_scan_button.isVisible()
+
+        QTest.mouseClick(
+            window.fullstack.parity_phase_scan_button,
+            Qt.MouseButton.LeftButton,
+        )
+        wait_until(
+            application,
+            lambda: (
+                window.tabs.currentWidget() is window.scan
+                and window.scan.template.currentData() == PARITY_PHASE_SCAN_ID
+            ),
+        )
+        wait_for_workspace_idle(application, window)
+
+        assert window.scan.analysis.currentText() == "parity_phase"
+        assert window.scan.shots.value() == 400
+        assert window.scan.read_qubits() == [0, 1]
+        assert window.scan.read_axes() == [{
+            "block": "gate:rz",
+            "param": "phase_turns",
+            "start": 0.0,
+            "stop": 1.0,
+            "points": PARITY_PHASE_POINT_COUNT,
+        }]
+        assert window.scan.livepoint.tabs.currentWidget() is (
+            window.scan.livepoint.view("parity")
+        )
+        assert "33 displayed points" in window.statusBar().currentMessage()
+
+        window.scan.request_sequence_compile()
+        wait_until(
+            application,
+            lambda: window.scan.compiled_sequence is not None,
+            timeout_s=30,
+        )
+        wait_until(application, window.scan.run_button.isEnabled)
+        assert "gate:rz.phase_turns" in window.scan._compiled_addresses
+
+        QTest.mouseClick(window.scan.run_button, Qt.MouseButton.LeftButton)
+        wait_until(application, lambda: window.scan.run_id.text() != "—")
+        wait_until(
+            application,
+            lambda: (
+                window.scan.run_button.isEnabled()
+                and "claim_level:" in window.scan.evidence.toPlainText()
+            ),
+            timeout_s=40,
+        )
+
+        snapshot = window.scan.livepoint.snapshot()
+        assert len(snapshot.state_counts) == PARITY_PHASE_POINT_COUNT
+        assert len(snapshot.parities) == 1
+        parity_points = snapshot.parities[0].points
+        assert len(parity_points) == PARITY_PHASE_POINT_COUNT
+        assert parity_points[0][0] == 0.0
+        assert parity_points[-1][0] == 1.0
+        assert parity_points[0][1] > 0.95
+        assert abs(parity_points[8][1]) < 0.2
+        assert parity_points[16][1] < -0.95
+        assert parity_points[-1][1] > 0.95
+        assert max(point["y"] for point in window.scan.points) - min(
+            point["y"] for point in window.scan.points
+        ) < 0.15, "the fit must not silently use first-qubit probability"
+        assert "displayed_points=33" in window.scan.fit.text()
+        assert "fitted_points=32" in window.scan.fit.text()
+
+        run = ApiClient(api_server).get(
+            f"/runs/{ApiClient.encode_segment(window.scan.run_id.text())}"
+        )
+        assert run["terminal_state"] == "completed"
+        assert run["total_points"] == run["completed_points"] == 33
+        assert run["fit"]["amplitude"] > 0.95
+        assert run["fit"]["r_squared"] > 0.98
+        assert run["fit"]["closure_error"] == 0.0
+        assert run["evidence"]["claim_level"] == "software_simulated"
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
+def test_qtest_mouse_keyboard_and_screenshot_drive_fullstack_result_e2e(
+    application,
+    api_server,
+    tmp_path,
+):
+    """Drive a circuit with input events, then verify a stable rendered result."""
+
+    window = ControlStudio(ApiClient(api_server))
+    try:
+        window.show()
+        wait_for_workspace(application, window)
+
+        fullstack_index = window.tabs.indexOf(window.fullstack)
+        assert fullstack_index == 1
+        fullstack_tab = window.tabs.tabBar()
+        QTest.mouseClick(
+            fullstack_tab,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            fullstack_tab.tabRect(fullstack_index).center(),
+        )
+        wait_until(
+            application,
+            lambda: window.tabs.currentWidget() is window.fullstack,
+        )
+
+        preset = window.fullstack.circuit_preset
+        target_index = preset.findData("single_x")
+        assert target_index > 0
+        preset.setFocus()
+        QTest.keyClick(preset, Qt.Key.Key_Home)
+        for _index in range(target_index):
+            QTest.keyClick(preset, Qt.Key.Key_Down)
+        assert preset.currentIndex() == target_index
+        wait_until(
+            application,
+            lambda: (
+                window.fullstack.circuit_readout_qubits() == [0]
+                and window.fullstack.circuit_compile_is_current()
+            ),
+            timeout_s=30,
+        )
+
+        shots_editor = window.fullstack.circuit_shots.lineEdit()
+        assert shots_editor is not None
+        QTest.mouseClick(shots_editor, Qt.MouseButton.LeftButton)
+        QTest.keyClick(
+            shots_editor,
+            Qt.Key.Key_A,
+            Qt.KeyboardModifier.ControlModifier,
+        )
+        QTest.keyClicks(shots_editor, "73")
+        QTest.keyClick(shots_editor, Qt.Key.Key_Return)
+        wait_until(application, lambda: window.fullstack.circuit_shots.value() == 73)
+        wait_for_workspace_idle(application, window)
+
+        run_button = window.fullstack.circuit_run_button
+        wait_until(application, run_button.isEnabled)
+        run_button.setFocus()
+        QTest.keyClick(run_button, Qt.Key.Key_Space)
+        wait_until(
+            application,
+            lambda: (
+                window.fullstack.circuit_result_status.text().startswith("COMPLETED")
+                and window.fullstack.circuit_results_expanded()
+            ),
+            timeout_s=40,
+        )
+        wait_for_workspace_idle(application, window)
+        wait_until(
+            application,
+            lambda: (
+                window.fullstack.circuit_compile_is_current()
+                and window.fullstack.abstract_circuit.rowCount() > 0
+            ),
+            timeout_s=30,
+        )
+        assert "queued" not in window.fullstack.compile_summary.text().lower()
+
+        point = window.fullstack.circuit_livepoint.snapshot().state_counts[0]
+        assert point.shots == 73
+        assert point.counts == (("0", 0), ("1", 73))
+        assert window.fullstack.circuit_result_views.currentWidget() is (
+            window.fullstack.circuit_livepoint
+        )
+
+        # Remove the text cursor before comparing renders; cursor blinking is not
+        # application content and would make a screenshot assertion flaky.
+        fullstack_tab.setFocus()
+        QTest.qWait(50)
+        application.processEvents()
+        first_image = window.grab().toImage()
+        assert not first_image.isNull()
+
+        screenshot = tmp_path / "fullstack-qtest-e2e.png"
+        assert first_image.save(str(screenshot), "PNG")
+        assert screenshot.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+        reloaded = QImage(str(screenshot))
+        assert not reloaded.isNull()
+        assert reloaded.size() == first_image.size()
+        assert reloaded.width() >= window.width()
+        assert reloaded.height() >= window.height()
+
+        x_step = max(1, reloaded.width() // 32)
+        y_step = max(1, reloaded.height() // 24)
+        sampled_colours = {
+            reloaded.pixelColor(x, y).rgba()
+            for x in range(0, reloaded.width(), x_step)
+            for y in range(0, reloaded.height(), y_step)
+        }
+        assert len(sampled_colours) >= 12, "rendered GUI screenshot is blank or flat"
+
+        QTest.qWait(50)
+        application.processEvents()
+        second_image = window.grab().toImage()
+        assert second_image == first_image, "settled GUI did not redraw deterministically"
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
+def test_every_circuit_profile_compiles_and_selector_loads_exact_qasm(
+    application,
+    api_server,
+):
+    window = ControlStudio(ApiClient(api_server))
+    try:
+        wait_for_workspace(application, window)
+        client = ApiClient(api_server)
+        window.fullstack.select_profile("software-reference-8q")
+        wait_for_workspace_idle(application, window)
+        wait_until(
+            application,
+            lambda: window.fullstack.profile.currentData() == "software-reference-8q",
+        )
+        workspace_identity = window.fullstack._workspace_identity()
+        assert workspace_identity is not None
+        active_profile = window.fullstack._active_profile_spec()
+        assert isinstance(active_profile, dict)
+        assert active_profile["device_id"] == "software-reference-8q"
+        for preset in CIRCUIT_PRESETS:
+            compiled = client.post("/programs/compile", {
+                "qasm": preset.qasm,
+                "profile": active_profile,
+                PARAMETER_WORKSPACE_REFERENCE_FIELD: workspace_identity,
+            })
+            assert compiled["readout_qubits"]
+            assert len(compiled["readout_qubits"]) == len(preset.expected_states[0])
+            assert compiled["native_ops"] >= len(compiled["readout_qubits"])
+
+        target = next(
+            preset for preset in CIRCUIT_PRESETS
+            if preset.preset_id == "cnot_swap_2q"
+        )
+        window.tabs.setCurrentWidget(window.fullstack)
+        target_index = window.fullstack.circuit_preset.findData(target.preset_id)
+        window.fullstack.circuit_preset.setCurrentIndex(target_index)
+        window.fullstack.circuit_preset.activated.emit(target_index)
+        wait_until(application, window.fullstack.circuit_compile_is_current, timeout_s=30)
+
+        assert window.fullstack.sections.currentWidget() is window.fullstack.circuit_page
+        assert window.fullstack.circuit_preset.currentData() == target.preset_id
+        assert window.fullstack.qasm.toPlainText() == target.qasm
+        assert window.fullstack.circuit_readout_qubits() == [0, 1]
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
+def test_cancelled_circuit_request_cannot_relabel_the_next_scan(
+    application,
+    api_server,
+    monkeypatch,
+):
+    window = ControlStudio(ApiClient(api_server))
+    try:
+        wait_for_workspace(application, window)
+        wait_for_workspace_idle(application, window)
+        monkeypatch.setattr(window.scan, "compiled_plan_is_current", lambda: True)
+        monkeypatch.setattr(window.scan, "program_lane_ready", lambda: True)
+        monkeypatch.setattr(window.scan, "active_lane_id", lambda: "")
+        monkeypatch.setattr(window.fullstack, "selected_backend", lambda: "")
+        monkeypatch.setattr(
+            window.scan, "request_run", lambda **_kwargs: False,
+        )
+        window._circuit_submit_pending = True
+
+        window._advance_circuit_step()
+
+        assert window._next_submission_origin is None
+        assert not window._circuit_submit_pending
+        assert "Rejected" in window.fullstack.circuit_result_status.text()
+        assert "stale before submission" in window.fullstack.circuit_result_status.text()
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
 def test_header_start_presents_and_dispatches_the_active_workspace_action(
     application, api_server,
 ):
@@ -439,6 +1275,7 @@ def test_header_start_presents_and_dispatches_the_active_workspace_action(
         window.scan.request_sequence_compile()
         wait_until(application, lambda: window.scan.compiled_sequence is not None)
         wait_until(application, window.scan.run_button.isEnabled)
+        wait_until(application, window.fullstack.circuit_compile_is_current)
 
         for workspace, widget in (
             (PARAMETERS_WORKSPACE, window.parameter_manager),
@@ -454,6 +1291,15 @@ def test_header_start_presents_and_dispatches_the_active_workspace_action(
             assert window.start_button.accessibleName() == spec.accessible_name
             assert window.start_button.toolTip() == spec.tooltip
             assert window.start_button.isEnabled() is bool(spec.action)
+
+        window.tabs.setCurrentWidget(window.fullstack)
+        window.fullstack.qasm.setPlainText(
+            window.fullstack.qasm.toPlainText() + "\n// compile-readiness regression"
+        )
+        application.processEvents()
+        assert not window.start_button.isEnabled()
+        wait_until(application, window.fullstack.circuit_compile_is_current)
+        wait_until(application, window.start_button.isEnabled)
 
         runs: list[dict] = []
         window.scan.submit_requested.disconnect()
@@ -759,6 +1605,7 @@ def test_fullstack_lists_qasm_backends_from_the_catalog_and_submits_the_choice(
     try:
         wait_for_workspace(application, window)
         wait_until(application, lambda: window.fullstack.backend.count() > 0)
+        wait_until(application, window.fullstack.circuit_compile_is_current)
 
         # Every listed backend is a QASM lane the server declared; none is invented.
         listed = [
@@ -1007,13 +1854,18 @@ def test_a_failed_run_reports_the_servers_own_reason(application, api_server):
     window = ControlStudio(ApiClient(api_server))
     try:
         wait_for_workspace(application, window)
-        # This template scans one qubit while the default circuit measures two, so the
-        # compiler fails the run deterministically.
-        window.scan.template.setCurrentIndex(
-            window.scan.template.findData("13_carrier_spectroscopy_sim")
+        wait_until(
+            application,
+            lambda: window.fullstack.circuit_readout_qubits() == [0, 1],
+            timeout_s=30,
         )
+        # The circuit one-shot now correctly synchronizes measured qubits. Keep a
+        # deterministic server-owned rejection by selecting a one-qubit readout for
+        # the two-qubit Bell/reference circuit.
+        window.scan.readout.setCurrentText("edge_counter")
         wait_for_workspace_idle(application, window)
-        assert window.scan.read_qubits() == [0]
+        wait_until(application, window.fullstack.circuit_compile_is_current)
+        assert window.scan.readout.currentText() == "edge_counter"
 
         window.tabs.setCurrentWidget(window.fullstack)
         application.processEvents()
@@ -1026,7 +1878,7 @@ def test_a_failed_run_reports_the_servers_own_reason(application, api_server):
 
         # The GUI must not restate the rule; it must show what the server said.
         for surface in (window.scan.run_state.text(), window.statusBar().currentMessage()):
-            assert "measured qubits [0, 1]" in surface
+            assert "edge_counter readout supports exactly one QASM-measured qubit" in surface
             assert "Nothing was executed" in surface
     finally:
         window.close()

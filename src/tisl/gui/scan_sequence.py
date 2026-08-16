@@ -442,6 +442,47 @@ class ScanSequenceMixin:
         if row >= 0:
             self.axes_table.removeRow(row)
 
+    def prepare_circuit_one_shot(self, readout_qubits: list[int]) -> None:
+        """Project a compiled circuit's readout into a genuine one-point run.
+
+        The Fullstack compiler is the authority for which qubits are measured.
+        This method only projects that validated result into Scan-owned inputs; it
+        deliberately does not parse QASM or invent a dummy sweep coordinate.
+        """
+
+        if (
+            not isinstance(readout_qubits, list)
+            or not readout_qubits
+            or any(type(qubit) is not int or qubit < 0 for qubit in readout_qubits)
+            or len(set(readout_qubits)) != len(readout_qubits)
+        ):
+            raise ValueError(
+                "a circuit one-shot requires unique, non-negative measured qubits"
+            )
+        snapshot_index = self.analysis.findText("snapshot")
+        if snapshot_index < 0:
+            raise ValueError("the active catalog does not provide snapshot analysis")
+
+        axes_model = self.axes_table.model()
+        previous_qubit_block = self.qubits.blockSignals(True)
+        previous_analysis_block = self.analysis.blockSignals(True)
+        previous_table_block = self.axes_table.blockSignals(True)
+        previous_model_block = axes_model.blockSignals(True)
+        try:
+            self.qubits.setText(",".join(str(qubit) for qubit in readout_qubits))
+            self.analysis.setCurrentIndex(snapshot_index)
+            self.axes_table.setRowCount(0)
+        finally:
+            axes_model.blockSignals(previous_model_block)
+            self.axes_table.blockSignals(previous_table_block)
+            self.analysis.blockSignals(previous_analysis_block)
+            self.qubits.blockSignals(previous_qubit_block)
+
+        self._invalidate_compiled_plan(
+            "Circuit one-shot prepared; compile before submitting."
+        )
+        self._publish_active_parameters()
+
     def read_axes(self) -> list[dict[str, Any]]:
         axes = []
         for row in range(self.axes_table.rowCount()):
@@ -455,8 +496,6 @@ class ScanSequenceMixin:
                 })
             except (AttributeError, ValueError) as exc:
                 raise ValueError(f"axis row {row + 1} contains an invalid value") from exc
-        if not axes:
-            raise ValueError("at least one scan axis is required")
         return axes
 
     def read_qubits(self) -> list[int]:
@@ -470,8 +509,13 @@ class ScanSequenceMixin:
 
     def _active_axes(self) -> list[dict[str, Any]]:
         value = self._workspace_value(WorkspaceValue.SCAN_AXES, self.read_axes())
-        if not isinstance(value, list) or not value:
-            raise ValueError("active parameter workspace has no scan axes")
+        if not isinstance(value, list):
+            raise ValueError("active parameter workspace has invalid scan axes")
+        if not value and not self._is_program_lane():
+            raise ValueError(
+                "a normal Scan requires at least one axis; zero axes are reserved "
+                "for a compiled QASM circuit one-shot"
+            )
         return copy.deepcopy(value)
 
     def _active_qubits(self) -> list[int]:

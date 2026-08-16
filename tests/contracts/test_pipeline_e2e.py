@@ -3,7 +3,7 @@
 import json
 
 
-from tisl import records, registry
+from tisl import records, registry, scan_store
 from tisl.analysis import get as get_fitter
 from tisl.contracts import RunConfig, ScanAxis, TerminalState, sha256_of
 from tisl.core import Pipeline
@@ -50,6 +50,41 @@ def test_simulator_recovers_its_own_ground_truth():
     result = pipeline(c).run(c)
     assert result.fit["r_squared"] > 0.98
     assert abs(result.fit["t_pi"] - GROUND_TRUTH_T_PI_US) < 0.3
+
+
+def test_program_lane_parity_scan_fits_joint_counts_across_all_33_points():
+    profile = scan_store.load(scan_store.PARITY_PHASE_SCAN_ID)
+    config = RunConfig(
+        profile_id=profile["id"],
+        adapter=profile["adapter"],
+        axes=tuple(ScanAxis.from_dict(axis) for axis in profile["axes"]),
+        shots=profile["shots"],
+        seed=profile["seed"],
+        qubits=tuple(profile["qubits"]),
+        analysis=profile["analysis"],
+        label="parity-phase-e2e",
+        extras={
+            "qasm": profile["qasm"],
+            "profile": profile["profile"],
+            "control_program_kind": "qasm",
+        },
+    )
+    points = []
+
+    result = pipeline(config, on_point=points.append).run(config)
+
+    assert result.terminal_state is TerminalState.COMPLETED
+    assert result.completed_points == 33
+    assert len(points) == 33
+    assert all(point.readout_qubits == (0, 1) for point in points)
+    assert all(len(point.counts) == 4 for point in points)
+    assert max(point.y for point in points) - min(point.y for point in points) < 0.12
+    assert result.fit["amplitude"] > 0.95
+    assert result.fit["r_squared"] > 0.98
+    assert result.fit["closure_error"] == 0.0
+    assert result.fit["displayed_points"] == 33.0
+    assert result.fit["fitted_points"] == 32.0
+    assert result.evidence.claim_level.value == "software_simulated"
 
 
 def test_a_simulated_run_is_never_hardware_claim_eligible():

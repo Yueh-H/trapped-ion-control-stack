@@ -17,6 +17,7 @@ from pathlib import Path, PurePosixPath
 ROOT = Path(__file__).resolve().parents[1]
 ROOT_FILES = {
     ".gitignore", "AGENTS.md", "CHANGELOG.md", "DECISIONS.md", "LICENSE", "NOTICE", "README.md",
+    "README.zh-TW.md",
     "capabilities.yaml", "demos.yaml", "pyproject.toml", "quality_attributes.yaml",
     "start_pyqt.sh",
 }

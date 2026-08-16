@@ -1,4 +1,4 @@
-"""兩份參考裝置設定檔 —— 一份雷射、一份 laser-free。
+"""參考裝置設定檔 —— 雷射、laser-free 與 8-qubit synthetic context。
 
 **這些數字沒有一個是量出來的。** 它們的來源是公開文獻的參考值，
 用途是讓 demo 與測試有一組物理上自洽的輸入。任何用它們跑出來的結果
@@ -18,6 +18,8 @@
 """
 
 from __future__ import annotations
+
+from dataclasses import replace
 
 from ..contracts.device import (
     ADDRESSING_SPATIAL,
@@ -141,7 +143,28 @@ def raman_reference(n_qubits: int = 2) -> DeviceProfile:
     )
 
 
+def software_reference_8q() -> DeviceProfile:
+    """Eight-qubit synthetic compile/simulation context for the circuit catalog.
+
+    This deliberately has a distinct identity from :func:`magic_reference` so
+    selecting a larger software-only context never changes the meaning or hash
+    of the established two-qubit reference profile.
+    """
+
+    base = magic_reference(8)
+    return replace(
+        base,
+        device_id="software-reference-8q",
+        notes=base.notes + (
+            "q0 through q7 are a synthetic extrapolation for software compilation "
+            "and simulation only; this is not evidence of an eight-ion topology, "
+            "calibration, hardware capability, or fidelity",
+        ),
+    )
+
+
 REFERENCE_PROFILES = {
     "magic": magic_reference,
     "raman": raman_reference,
+    "software-8q": software_reference_8q,
 }

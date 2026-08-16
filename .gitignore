@@ -5,6 +5,7 @@ __pycache__/
 build/
 dist/
 .venv/
+.venv-ci-*/
 venv/
 
 # demo 執行產生的證據包（範例證據以 evidence/ 下的 committed 檔案為準）

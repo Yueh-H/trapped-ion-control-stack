@@ -10,16 +10,14 @@ from PyQt6.QtWidgets import QCheckBox, QDoubleSpinBox, QWidget
 from .fullstack_automation import FullstackAutomationMixin
 from .fullstack_circuit import FullstackCircuitMixin
 from .fullstack_control import FullstackControlMixin
+from .fullstack_hardware import FullstackHardwareMixin
 from .fullstack_layout import FullstackLayoutMixin
 from .fullstack_workspace import FullstackWorkspaceMixin
 
 
 class FullstackTab(
-    FullstackLayoutMixin,
-    FullstackWorkspaceMixin,
-    FullstackCircuitMixin,
-    FullstackAutomationMixin,
-    FullstackControlMixin,
+    FullstackLayoutMixin, FullstackWorkspaceMixin, FullstackCircuitMixin,
+    FullstackHardwareMixin, FullstackAutomationMixin, FullstackControlMixin,
     QWidget,
 ):
     """Compose independent controllers behind the historical QWidget API."""
@@ -38,6 +36,12 @@ class FullstackTab(
     profile_inputs_changed = pyqtSignal(str, object)
     active_parameters_changed = pyqtSignal(object)
     parameter_workspace_valid_changed = pyqtSignal(bool, str)
+    circuit_compile_ready_changed = pyqtSignal(bool)
+    run_circuit_requested = pyqtSignal()
+    parity_phase_scan_requested = pyqtSignal()
+    hardware_status_requested = pyqtSignal()
+    hardware_start_requested = pyqtSignal(object)
+    hardware_state_changed = pyqtSignal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -62,6 +66,7 @@ class FullstackTab(
         self._automation_autostart = False
         self._automation_execute_in_flight = False
         self._compiled_readout_qubits: list[int] = []
+        self._compiled_circuit_fingerprint: str | None = None
         self.backend_lanes: list[dict[str, Any]] = []
         self._pending_automation_fingerprint: str | None = None
         self._automation_request_generation = 0
@@ -76,6 +81,9 @@ class FullstackTab(
         self._pending_control_fingerprint: str | None = None
         self._pending_control_request_id: int | None = None
         self._latest_control_result: dict[str, Any] | None = None
+        self._loading_circuit_preset = False
+        self._circuit_result_experiment_kind = "circuit"
+        self._init_hardware_state()
         self._catalog_ready = False
         self._parameter_workspace: dict[str, Any] | None = None
         self._applying_parameter_workspace = False

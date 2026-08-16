@@ -2,190 +2,413 @@
 
 # trapped-ion-systems-engineering
 
-> A reference control & verification platform for trapped-ion experiments —
+**English** | [繁體中文](README.zh-TW.md)
+
+> A reference control and verification platform for trapped-ion experiments —
 > built so that **software green cannot pass for physical evidence**.
 
-離子阱實驗的控制與驗證參考平台。它的主張不是「這是一台高保真度的量子電腦」，
-而是「這是一套能誠實區分證據等級、並在制度上拒絕讓軟體綠燈冒充物理結果的平台」。
+TISL is a trapped-ion experiment control and verification reference platform. It does not
+claim to be a high-fidelity quantum computer. Its claim is narrower and testable: every
+result carries an explicit evidence level and an explicit statement of what it does not prove.
 
-## 核心不變式
+> **Version boundary:** This README describes the current working tree, including unreleased
+> post-v0.3.0 functionality. `shipped`/`current` means that code and its corresponding check
+> exist; it does not mean the feature shipped in v0.3.0 or passed physical-hardware validation.
 
+## What works today
+
+| Area | Current capability | Explicit boundary |
+|---|---|---|
+| Control input | Strict OpenQASM subset and typed N-D scan requests | Unsupported syntax, measurement, or mapping is rejected instead of ignored and reported as successful |
+| Compilation and execution | Circuit IR, native lowering, pulse schedules, sequence blocks, and multiple adapter lanes | Bundled lanes are synthetic/reference software, not RTIO, vendor compiler, or hardware-timing validation |
+| Analysis and telemetry | Typed joint counts, marginals, photon histograms, fitting, and HTTP/SSE lifecycle events | Synthetic statistics do not prove PMT/camera behavior, coherence, tomography, or fidelity |
+| Evidence and replay | Claim levels, limitations, source hashes, raw artifacts, traces, and deterministic replay | Dirty or incomplete provenance is reported as not fully traceable |
+| Operator interfaces | Headless CLI/API plus an optional PyQt6 desktop | The bundled service is a loopback reference server, not a production control plane |
+| Extension | Versioned execution plugins, a trusted subprocess seam, a remote bridge, and reference profiles | Real hardware still needs a deployment-owned gateway, TLS/Auth, interlocks, commissioning, and approvals |
+
+**Laboratory control devices integrated and verified onsite: 0;
+capabilities at `physical_ion_verified`: 0.**
+The current evidence validates control-software behavior, not physical trapped-ion performance.
+
+## Core invariant
+
+```text
+Producing a result without an explicit evidence level is impossible by construction.
 ```
-產出一個沒有標明證據等級的結果，在型別上不可能。
-```
 
-`EvidenceBundle` 的 `claim_level` 與 `does_not_prove` 都是必填，缺一在建構時就拋例外。
-沒有「之後再補」的路徑。這條規則由 `tests/architecture/test_dependency_rules.py::test_a6_*` 強制。
+`EvidenceBundle.claim_level` and `EvidenceBundle.does_not_prove` are required. Construction
+fails if either is missing; there is no path that fills them in later. The invariant is enforced
+by `tests/architecture/test_dependency_rules.py::test_a6_*`.
 
-完整架構、clean-room ARTIQ-like compatibility、device-db schema、擴充指南、安全邊界與已知限制：
-**[Control Stack Guide](docs/CONTROL_STACK.html)**。
-系統使用方式、實際硬體狀態與功能／非功能需求：
-**[System Usage & Requirements](docs/SYSTEM_USAGE_AND_REQUIREMENTS.md)**。
-新增 simulator、客製 Python 或遠端 ARTIQ/vendor runtime：
-**[Plugin Platform](docs/PLUGIN_PLATFORM.html)**（[Markdown](docs/PLUGIN_PLATFORM.md)）。
-實體接線前的軟體／部署邊界與維運演練：
-**[Pre-Hardware Readiness](docs/PRE_HARDWARE_READINESS.md)**、
-**[Operations & Recovery](docs/PRE_HARDWARE_OPERATIONS.md)**。
+For the full architecture, clean-room ARTIQ-like compatibility, device-database schema,
+extension model, safety boundaries, and known limitations, read the
+**[Control Stack Guide](docs/CONTROL_STACK.html)**. For usage, hardware status, and
+functional/non-functional requirements, read
+**[System Usage & Requirements](docs/SYSTEM_USAGE_AND_REQUIREMENTS.md)**. To add a simulator,
+reviewed Python worker, or remote ARTIQ/vendor runtime, start with the
+**[Plugin Platform](docs/PLUGIN_PLATFORM.html)** ([Markdown](docs/PLUGIN_PLATFORM.md)).
+Before physical wiring or power-up, use
+**[Pre-Hardware Readiness](docs/PRE_HARDWARE_READINESS.md)** and
+**[Operations & Recovery](docs/PRE_HARDWARE_OPERATIONS.md)**.
 
-## 三個指令跑起來
+## Quick start
+
+### Requirements
+
+- CPython 3.11–3.14.
+- Ubuntu 24.04 x64 has full-suite CI; macOS 15 arm64 has targeted smoke gates on Python 3.11 and 3.14.
+- Windows, PyPy, Python pre-releases, and unlisted platform combinations are currently unsupported.
+- Core, CLI, HTTP/SSE, and demo runtime paths have zero third-party dependencies; PyQt6, tests, and SSOT tooling are optional extras.
+
+### Run two demos in three commands
 
 ```bash
 git clone https://github.com/Yueh-H/trapped-ion-systems-engineering && cd trapped-ion-systems-engineering
-python demos/d01_live_point/run.py      # live point + 四種故障注入
-python demos/d02_software_sim/run.py    # 確定性、可重播、拒絕污染校正基準
+python demos/d01_live_point/run.py      # live point plus four injected failures
+python demos/d02_software_sim/run.py    # deterministic replay and calibration isolation
 ```
 
-**核心與 demos 的執行期零第三方相依**（HTTP/SSE 用標準函式庫實作）。
-這讓上面那句「三個指令」是可驗證的事實。
+The zero-runtime-dependency statement is an executable property, not an installation shortcut.
+HTTP/SSE uses the Python standard library, so the commands above run without installing the package.
 
-`artiq_sim`、`artiq_program` 與 D13/D14 的舊名稱為 migration compatibility 保留；
-它們現在是獨立實作的 **clean-room ARTIQ-like compatibility lanes**，只對齊公開的
-experiment/device API shape 與遷移工作流，不 import ARTIQ/DAX，也不宣稱 binary、
-compiler、gateware 或任何 vendor-private protocol compatibility。
+The legacy names `artiq_sim`, `artiq_program`, and the D13/D14 paths are retained for migration
+compatibility. They are independent **clean-room ARTIQ-like compatibility lanes** aligned only
+to public experiment/device API shapes and migration workflows. They do not import ARTIQ/DAX or
+claim binary, compiler, gateware, or vendor-private protocol compatibility.
 
 ```bash
 python demos/d13_artiq_daxsim/run.py        # clean-room API-shape compatibility lane
 python demos/d14_laser_free_compiler/run.py # Raman vs MAGIC-inspired reference compiler
 ```
 
-兩支 demo 都在 vanilla Python 上執行 deterministic synthetic reference runtime；
-輸出只能支持 `software_simulated`，不是 ARTIQ compiler 或硬體驗證。
+Both demos run deterministic synthetic reference runtimes on vanilla Python. Their outputs can
+support only `software_simulated`, not ARTIQ compiler or hardware verification.
 
-## 目前的規模（全部由 `tools/render_ssot.py` 實際量出）
+### Install the CLI
 
-| 項目 | 數量 | 怎麼量的 |
-|---|---|---|
-| 執行 lane | 6 | `len(registry.all_descriptors())` |
-| 閘的物理機制（modality） | 2 | `len(compiler.modality_ids())` |
-| 內建裝置設定檔 | 2 | `len(profile_store.builtin())` |
-| HTTP 路由（**自己寫的**） | 42 | `len(service.ROUTES)`——其中 42 個是 API |
-| 故障目錄 | 9 | `len(FAILURE_CATALOG)` |
-| 擬合模型 | 6 | `len(analysis.names())` |
-| 證據等級 | 8 | `len(ClaimLevel)` |
-| 測試函式 | 1053 | AST parse of `tests/**/*.py` |
-| 測試案例（參數化展開後） | 1433 | `pytest --collect-only -q` |
-| 盤點的能力 | 50 | `capabilities.yaml` |
-| 規劃的 demo | 14 | `demos.yaml` |
-| 非功能性需求 | 20 | `quality_attributes.yaml` |
-
-三行值得說明：
-
-* **HTTP 路由**只算自己寫的 handler，框架自動產生的文件頁不計入。
-  把它們算成自己實作的 API 是很常見的灌水，而且差額通常剛好讓數字看起來更好。
-  這個數字現在是 `len(ROUTES)` 量出來的；在此之前它是一個手寫的常數，
-  由一個斷言「常數等於同一個常數」的測試「保護」著——那證明不了伺服器真的有幾個路由。
-* **測試函式 vs 測試案例**是兩件事：前者是寫了幾個測試，後者是參數化展開後實際跑幾次。
-  只報後者會讓工作量看起來比較大。兩個都報，讀者自己判斷。
-* **內建設定檔**是參考值，不是任何機器的校正值。要接自己的機器，
-  複製 `src/tisl/device_db/*.json` 改成自己的，並設 `TISL_PROFILE_DIR`。
-
-## 前後端分離
-
-```
-GET /api/v1          ← API 自我描述，與路由器讀同一張表
-src/tisl/service/api.py  ← 契約（一張表：路由器 + 文件 + 計數）
-src/tisl/gui/            ← optional PyQt6 desktop，只透過 /api/v1 說話
+```bash
+python -m pip install -e .
+tisl devices
+tisl profiles
+tisl run --backend sim --profile raman-reference --points 25 --shots 200 --seed 7
 ```
 
-後端是純 HTTP/SSE API，不掛載 HTML/CSS/JS，也不 import Qt。PyQt6 前端只有
-`gui/api_client.py` 可以開網路連線；screens 不能繞過它。架構測試會在封鎖 PyQt import
-的情況下實際建立 API server，並以 offscreen Qt 啟動 Scan 與 Quantum Fullstack 兩個 workspace。
-安裝 PyQt dependency：`python -m pip install -e '.[gui]'`。之後在 repo 根目錄只需執行
-`./start_pyqt.sh`；腳本固定使用 repo 自己的 `.venv`，不會混用目前啟用的 conda env。
-第一次會自動建立 `.venv` 並安裝 PyQt6；已有 API 就沿用，否則一併啟動。
+Run one QASM program:
 
-## 證據等級
+```bash
+tisl-qasm --adapter artiq_program --shots 100 --output-format result \
+  src/tisl/circuit_catalog/qasm/2q/bell.qasm
+```
 
-| Level | 意義 |
+Save this minimal `tisl.scan-run/v1` request as `scan.json`:
+
+```json
+{
+  "schema": "tisl.scan-run/v1",
+  "profile_id": "raman-reference",
+  "adapter": "artiq_sim",
+  "program": {"kind": "none"},
+  "axes": [
+    {
+      "block": "raman",
+      "param": "time",
+      "linear": {"start": 0.0, "stop": 12.0, "points": 5}
+    }
+  ],
+  "shots": 100,
+  "qubits": [0],
+  "seed": 7,
+  "analysis": "rabi",
+  "label": "rabi-scan",
+  "extras": {}
+}
+```
+
+```bash
+tisl-scan --output-format result scan.json
+```
+
+See [System Usage & Requirements](docs/SYSTEM_USAGE_AND_REQUIREMENTS.md) and
+[Control Scripts & Backends](docs/CONTROL_SCRIPTS_AND_BACKENDS.md) for a complete request,
+result fields, JSONL lifecycle events, and large-run artifact rules.
+
+### Read a result
+
+| Field | Meaning |
 |---|---|
-| `planned_only` | 只有設計 |
-| `implemented` | 程式碼存在 |
-| `unit_tested` | 有測試覆蓋該行為 |
-| `integration_tested` | 跨模組驗證 |
-| `software_simulated` | host-side 模擬跑通 |
-| `photon_simulated` | 真實計數、無離子 |
-| `electrically_verified` | 量到真實電訊號 |
-| `physical_ion_verified` | 真離子物理結果 |
+| `terminal_state` | `completed`, `failed`, `interrupted`, or `rejected` |
+| `points` / `counts` / `per_qubit` | Bounded inline telemetry, joint outcomes, and per-qubit marginals |
+| `preflight` / `delivery` | Pre-execution checks and transport acknowledgement/gap state |
+| `evidence` | Claim level, provenance, acceptance, limitations, and artifact references |
+| `traceable` / `missing_links` | Whether the provenance chain is complete; missing or dirty source state is explicit |
+| `record_path` | Auditable run record created when `--output-dir` is used |
 
-**本平台目前的 `physical_ion_verified` 能力數 = 0。**
+`--output-format jsonl` emits before/during/after lifecycle events; `result` emits one canonical
+result. For more than 16 points, use `--output-dir` to preserve the complete raw-point artifact.
 
-這不是疏漏，是事實，而且是刻意寫在最顯眼的地方的。
-任何 gate/state fidelity 的宣稱都需要這一級的證據；沒有就是沒有。
-詳見 [docs/EVIDENCE_MODEL.md](docs/EVIDENCE_MODEL.md)。
+### Launch the PyQt6 desktop
 
-## Demo
+```bash
+python -m pip install -e '.[gui]'
+./start_pyqt.sh
+```
 
-| ID | 標題 | 展示的非功能性 | 狀態 |
+`start_pyqt.sh` uses the repository's own `.venv`. On first run it creates the environment,
+installs PyQt6, and starts a loopback API when needed. Use `tisl serve` and `tisl gui` when you
+want to run the backend and desktop separately.
+
+## Measured project scope
+
+Every value below is measured by `tools/render_ssot.py`; none is a hand-maintained badge.
+
+| Item | Count | Measurement |
+|---|---|---|
+| Execution lanes | 6 | `len(registry.all_descriptors())` |
+| Gate modalities | 2 | `len(compiler.modality_ids())` |
+| Built-in device profiles | 3 | `len(profile_store.builtin())` |
+| Application-owned HTTP routes | 42 | `len(service.ROUTES)`; 42 are API routes |
+| Failure-catalog entries | 9 | `len(FAILURE_CATALOG)` |
+| Fit models | 7 | `len(analysis.names())` |
+| Circuit-catalog scenarios | 28 | `len(gui.defaults.CATALOG_PRESETS)` |
+| GUI circuit choices | 33 | `len(gui.defaults.CIRCUIT_PRESETS)` |
+| Evidence levels | 8 | `len(ClaimLevel)` |
+| Test functions | 1104 | AST parse of `tests/**/*.py` |
+| Collected test cases | 1535 | `pytest --collect-only -q` |
+| Catalogued capabilities | 50 | `capabilities.yaml` |
+| Planned demos | 14 | `demos.yaml` |
+| Non-functional requirements | 20 | `quality_attributes.yaml` |
+
+Four details matter when reading those numbers:
+
+- **HTTP routes** count only handlers implemented by this project. Framework-generated documentation
+  pages are excluded. The count comes from `len(ROUTES)`, not from a duplicated constant.
+- **Test functions and collected cases are different quantities.** The first counts authored test
+  functions; the second includes parameterized expansion. Both are reported so neither can be used
+  alone to exaggerate the suite.
+- **Circuit-catalog scenarios and GUI choices are different sets.** The first is the package-data
+  manifest of 28 QASM resources. The selector adds
+  5 dedicated reference scenarios for
+  33 total choices.
+- **Built-in profiles are reference values, not machine calibrations.** Copy `profiles/*.json` and set
+  `TISL_PROFILE_DIR` for your deployment. `software-reference-8q` is a software-only synthetic
+  extrapolation; it is not evidence of eight-ion hardware capability.
+
+## Frontend/backend separation
+
+```text
+GET /api/v1              API self-description reads the same table as the router
+src/tisl/service/api.py  one contract table drives routing, documentation, and counts
+src/tisl/gui/            optional PyQt6 desktop; communicates only through /api/v1
+```
+
+The backend is a pure HTTP/SSE API: it mounts no HTML/CSS/JavaScript and does not import Qt.
+Only `gui/api_client.py` may open network connections from the PyQt client; screens cannot bypass
+it. Architecture tests start the API while PyQt imports are blocked and launch the Scan and Quantum
+Fullstack workspaces under offscreen Qt.
+
+Quantum Fullstack opens directly in the Circuit editor. Its profile selector exposes
+33 exact QASM choices and updates Abstract Circuit, Primitive Circuit,
+and Pulse Schedule views on the same page. Expected outcomes describe ideal computational-basis
+support only; they are not full quantum-state reconstruction.
+
+The examples include fixed-inverse 1Q RB-style counts and Bell even/odd 2Q computational-basis
+parity. They are not a complete RB campaign, Bell coherence measurement, tomography, or hardware
+fidelity evidence. `Open 33-point parity phase scan` loads a server-owned Scan profile that prepares
+the Bell state `|Φ+⟩`, scans `gate:rz.phase_turns` from 0 to 1 turn, reads two qubits in the analysis
+basis, and computes
+parity from typed joint counts. The view retains 33 points (32 intervals plus a closure endpoint);
+the fit uses 32 unique phases and reports `closure_error` so phase zero is not double-weighted.
+This entire path remains `software_simulated`.
+
+`Compile preview` updates compilation views only. Circuit has its own 1–10,000,000 Shots input,
+separate from Scan Shots. `Run circuit → show results` performs execution and expands the results
+panel. If the server catalog provides an approval-gated non-synthetic QASM lane, the action changes
+to `PREPARE HARDWARE`: Prepare returns an immutable plan, and the separate START action remains
+disabled until the complete plan SHA, human-review checkbox, and external one-time approval all
+match. This is still not an E-stop, safety interlock, or onsite hardware acceptance.
+
+The quick-start `start_pyqt.sh` command packages the local desktop startup flow; the headless backend
+can still run independently. Remote clients accept only HTTPS or a loopback tunnel. Set the endpoint
+with `TISL_API_URL` and supply the operator credential through `TISL_API_BEARER_TOKEN`. The client
+rejects remote plaintext HTTP before sending a request.
+
+## Repository structure
+
+```text
+src/tisl/contracts/       typed cross-module contracts and evidence levels
+src/tisl/core/            backend-neutral pipeline, lifecycle, and fault policy
+src/tisl/adapters/        synthetic/reference adapters and external execution seams
+src/tisl/compiler/        QASM, IR, native lowering, schedules, and verification
+src/tisl/service/         stdlib HTTP/SSE API, run manager, and persistence
+src/tisl/gui/             optional PyQt6 API client and operator workspaces
+src/tisl/analysis/        fitter registry and typed readout analysis
+src/tisl/simulation/      ideal statevector and synthetic experiment models
+demos/                    executable production-API vertical slices
+profiles/                 copyable synthetic reference device profiles
+tests/                    unit, contract, integration, failure, and architecture gates
+docs/                     architecture, requirements, operations, safety, and extension guides
+tools/                    SSOT, CI, publication, and release tooling
+```
+
+The central dependency rule is that contracts do not depend on execution layers, core does not know
+specific backends, service and GUI orchestrate only through public contracts, and GUI never imports
+an adapter directly. See [Repository Blueprint](docs/REPOSITORY_BLUEPRINT.md) for the complete
+ownership and dependency model.
+
+## Evidence levels
+
+| Level | Meaning |
+|---|---|
+| `planned_only` | Design exists; implementation is not claimed |
+| `implemented` | Code exists |
+| `unit_tested` | Focused tests cover the behavior |
+| `integration_tested` | Cross-module behavior is verified |
+| `software_simulated` | A host-side simulation path executes |
+| `photon_simulated` | Real photon counts without ions |
+| `electrically_verified` | Real electrical signals were measured |
+| `physical_ion_verified` | A physical-ion result was measured |
+
+**Capabilities currently at `physical_ion_verified`: 0.**
+
+That is a deliberate fact, not an omission. Any gate/state fidelity claim requires physical-ion
+evidence; without it, the project makes no such claim. See
+[Evidence Model](docs/EVIDENCE_MODEL.md).
+
+## Demos
+
+| ID | Title | Non-functional properties demonstrated | Status |
 |---|---|---|---|
 | D1 | Live Point End-to-End | observability, correctness, reliability, traceability | ✅ shipped |
-| D2 | Software Simulation — 完全不需實驗室硬體的完整路徑 | reproducibility, testability, fail_closed, safety | ✅ shipped |
+| D2 | Software Simulation — Complete Path Without Laboratory Hardware | reproducibility, testability, fail_closed, safety | ✅ shipped |
 | D3 | Compiler Round-trip Regression — NativeProgram ↔ PulseSchedule | correctness, testability, ci_cd, reproducibility | ✅ shipped |
-| D4 | Scan to AutoCal — 從掃描到 preview 與 fail-closed writeback | automation, reliability, traceability, reproducibility | ✅ shipped |
-| D5 | Extensible Synthetic Adapter — 新增 backend 不動編排核心 | extensibility, maintainability, fail_closed, testability | ✅ shipped |
-| D6 | Synthetic Photon Telemetry — typed outcome 與 photon histograms | fail_closed, correctness, observability | ✅ shipped |
-| D7 | Oscilloscope Evidence Replay — 電氣證據的重播與驗收 | traceability, reproducibility, fail_closed | planned |
+| D4 | Scan to AutoCal — From Scan to Preview and Fail-Closed Writeback | automation, reliability, traceability, reproducibility | ✅ shipped |
+| D5 | Extensible Synthetic Adapter — Add a Backend Without Changing the Orchestration Core | extensibility, maintainability, fail_closed, testability | ✅ shipped |
+| D6 | Synthetic Photon Telemetry — Typed Outcomes and Photon Histograms | fail_closed, correctness, observability | ✅ shipped |
+| D7 | Oscilloscope Evidence Replay — Electrical Evidence Replay and Acceptance | traceability, reproducibility, fail_closed | planned |
 | D8 | Fail-Closed Failure Lab | fail_closed, reliability, observability, operability | ✅ shipped |
-| D9 | Benchmark Campaign — 可公開實作的部分 | correctness, reproducibility, traceability | planned |
-| D10 | Traceable Evidence — persisted run record 追回源頭 | traceability, reproducibility, fail_closed, observability | ✅ shipped |
-| D11 | Maintainability — schema 演進的影響面 | maintainability, extensibility, correctness, documentation_quality | ✅ shipped |
+| D9 | Benchmark Campaign — Publicly Implementable Scope | correctness, reproducibility, traceability | planned |
+| D10 | Traceable Evidence — Trace a Persisted Run Record to Its Sources | traceability, reproducibility, fail_closed, observability | ✅ shipped |
+| D11 | Maintainability — Schema Evolution Impact Surface | maintainability, extensibility, correctness, documentation_quality | ✅ shipped |
 | D12 | Background Automation Agent | automation, safety, security, operability | planned |
-| D13 | Clean-room ARTIQ-like compatibility lane — deterministic reference execution | correctness, testability, fail_closed, reproducibility | ✅ shipped |
-| D14 | Laser-Free Compiler — 同一個電路，兩種物理機制 | extensibility, correctness, fail_closed, documentation_quality | ✅ shipped |
+| D13 | Clean-room ARTIQ-like Compatibility Lane — Deterministic Reference Execution | correctness, testability, fail_closed, reproducibility | ✅ shipped |
+| D14 | Laser-Free Compiler — One Circuit, Two Physical Modalities | extensibility, correctness, fail_closed, documentation_quality | ✅ shipped |
 
-## 非功能性能力
+## Non-functional quality attributes
 
-每一項都有 mechanism、自動化檢查規格、metric 與 acceptance；檢查狀態明分為 current/planned。
-**只有 `current` 且路徑存在，才代表自動化檢查已實作；`planned` 是驗收規格，不是通過證據。**
+Every row has a mechanism, an automated-check specification, a metric, and acceptance criteria.
+Check status is explicitly `current` or `planned`. **Only `current` with an existing path means the
+automated check is implemented; `planned` is an acceptance specification, not passing evidence.**
 
 | Attribute | Check status | Automated check | Metric | Acceptance |
 |---|---|---|---|---|
-| Maintainability | current | render_ssot --check 防止生成物漂移；architecture/focused tests 鎖定 facade 行數、唯一 method/route owner、helper dependency direction 與 delegated execution/admission 行為 | 生成物漂移數；拆分後 facade identity/import-cycle regression 數 | 兩者皆 = 0 |
-| Extensibility | current | 外部 entry point 不改 core 即被 API/PyQt/runtime 使用；conformance kit 跑 production Pipeline；exporter 只注入 ObservationSink 即接收既有 emitters 的事件 | 新增一個 execution plugin 所需修改的既有 core/GUI/API 檔案數；新增 exporter 所需修改的既有 emitter 數 | 兩者皆 = 0（新增檔案與 composition wiring 不限） |
-| Automation | planned | tests/test_agent_policy.py —— 斷言任何輸入都無法讓 agent 繞過 human approval 觸發硬體寫入 | 一次完整例行流程所需的人工介入次數（不含刻意設計的核准點） | <= 1（僅核准點） |
-| Reliability | planned | tests/test_failure_lab.py —— 9 種故障各自斷言 terminal state 與證據完整性 | 故障注入後收斂到 terminal 或明確 indeterminate/unsafe state 的比例 | 100%；未標記 uncertainty 的 silent clean success = 0 |
-| Correctness | planned | tests/test_compiler_equivalence.py（含刻意植入半角 bug 的 negative test） | 等價檢查通過率；雙路比對的 worst-case TV / BH | 等價 100% 通過；TV <= 0.02 且 BH >= 0.999 |
-| Testability | planned | 全套測試在無任何實驗室網路的環境可跑（CI 以 network-block fixture 強制） | 需要真實硬體才能跑的測試比例 | 核心套件 = 0% |
-| Observability | current | 真 socket 提交 run並讀 SSE，斷言 HTTP/Pipeline/Adapter/SQLite/run/SSE 共用 trace，且 hardware watchdog 不掉 trace；另驗證 access coverage、worker hard cap、manager/broker single-owner reservation、global/plugin active+pending capacity、LivePoint/fit/readout work guard，以及 subprocess/bridge timeout、cancel、protocol fault 與有界 cleanup | 重要 execution hop 缺 correlation 的數量；無界 queue/history 數量；server request 缺 structured access event 的比例 | 缺 correlation = 0；無界 growth point = 0；HTTP access event coverage = 100% |
-| Traceability | planned | tests/test_trace_completeness.py —— 對每個 demo 的產出跑 trace，斷言無 MISSING 環節 | 可完整溯源的結果比例 | 100% |
-| Reproducibility | planned | tests/test_replay_determinism.py —— 同 seed 兩次執行的證據包 hash 必須相同 | 重播 hash 相符率 | 100%（模擬 lane） |
-| Safety | planned | tests/test_admission.py —— 斷言四層任一缺失即拒絕 | 繞過 admission 觸發受限動作的已知路徑數 | = 0 |
-| Fail-closed behavior | planned | tests/test_failure_lab.py（9 種故障） | 故障情境中「靜默降級或部分成功而未標記」的數量 | = 0 |
-| Portability | current | architecture gate 斷言原始碼中無硬編 non-loopback address；publication scanner 另拒絕 absolute home path 與 private provenance | 硬編主機/路徑的數量 | = 0 |
-| Scalability | current | 斷言 global/plugin work 與 concurrency 超限在執行前明確拒絕，並驗證 LivePoint、histogram、subprocess、bridge 與 queue 的有界資源 | execution path 無界成長的資料結構數；未被 admission 的宣告 limit 數 | 兩者皆 = 0 |
-| Configuration management | current | schema default/type/bound/step/unknown-field 與 encoded-size fail-closed；GUI 提交同一 canonical plugin_parameters；hardware plan 拒絕 identity/config drift | 未經 schema 驗證即進入執行路徑的設定欄位數 | = 0 |
-| Security | current | CI 建立 fresh-history allowlisted snapshot，對 tree 與每個 Git blob 跑 strict adversarial scanner；另測 physical RBAC、server-owned script/bridge config 與 credential redaction | 公開 snapshot tree 與完整 one-root history 中的敏感 finding 數 | = 0 |
-| CI/CD | current | Ubuntu CPython 3.11–3.14 full suite、3.14 lint/type/coverage、macOS 3.11/3.14 smoke、wheel/plugin conformance、SSOT、strict fresh-history publication gate與 deterministic double-build comparison | 被靜默跳過的測試數 | = 0（所有 skip 必須在摘要中顯示並有理由） |
-| Deployment | current | CI build wheel、乾淨 venv install、pip check、plugin discovery/conformance 並執行所有 demo entry points | 從 clone 到跑出第一個 demo 所需指令數 | <= 3 |
-| Operability | planned | tests/test_error_messages.py —— 斷言每個錯誤類別都有非空的 user_message 與 suggested_action | 只有 stack trace 沒有可讀訊息的失敗路徑數 | = 0 |
-| Documentation quality | planned | python tools/render_ssot.py --check + tests/unit/test_evidence_contract.py（斷言每個 evidence 的 does_not_prove 非空） | 未標 claim level 的宣稱數；does_not_prove 為空的證據數 | 皆 = 0 |
-| Team onboarding | planned | planned：新增正式 OWNERS/CODEOWNERS 後，CI 檢查每個 platform 子模組都有對應 owner；目前尚無此 gate | 新人從 clone 到提交第一個有意義 PR 所需時間 | <= 1 個工作天（以 D5「新增一個 adapter」作為標準入門任務） |
+| Maintainability | current | `render_ssot --check` prevents generated drift; architecture/focused tests lock facade size, single method/route ownership, helper dependency direction, and delegated execution/admission behavior | Generated-file drift; facade identity/import-cycle regressions after decomposition | Both = 0 |
+| Extensibility | current | External entry points work through the API, PyQt, and runtime without core edits; the conformance kit runs the production Pipeline; exporters receive existing emitter events by injecting only an ObservationSink | Existing core/GUI/API files changed for one execution plugin; existing emitters changed for one exporter | Both = 0 (new files and composition wiring are allowed) |
+| Automation | planned | `tests/test_agent_policy.py` will assert that no input lets an agent bypass human approval for a hardware write | Human interventions per routine end-to-end workflow, excluding the intentional approval point | <= 1 (approval only) |
+| Reliability | planned | `tests/test_failure_lab.py` will assert terminal state and evidence completeness for all nine failures | Share of injected failures converging to a terminal or explicit indeterminate/unsafe state | 100%; silent clean success without uncertainty = 0 |
+| Correctness | planned | `tests/test_compiler_equivalence.py`, including a negative test with an intentionally injected half-angle bug | Equivalence pass rate; worst-case TV/BH for dual-path comparison | 100% equivalence; TV <= 0.02 and BH >= 0.999 |
+| Testability | planned | The full suite runs without any laboratory network; CI will enforce this with a network-block fixture | Share of tests requiring real hardware | Core package = 0% |
+| Observability | current | Submit over a real socket and consume SSE; assert one trace across HTTP/Pipeline/Adapter/SQLite/run/SSE and the hardware watchdog; also verify access coverage, worker caps, single-owner reservations, global/plugin capacity, bounded LivePoint/fit/readout work, and bounded subprocess/bridge timeout, cancellation, protocol-fault, and cleanup paths | Critical execution hops without correlation; unbounded queues/histories; server requests without structured access events | Missing correlation = 0; unbounded growth points = 0; HTTP access-event coverage = 100% |
+| Traceability | planned | `tests/test_trace_completeness.py` will trace every demo output and assert that no link is MISSING | Share of results with complete provenance | 100% |
+| Reproducibility | planned | `tests/test_replay_determinism.py` will require equal evidence-bundle hashes for two runs with the same seed | Replay hash match rate | 100% for simulation lanes |
+| Safety | planned | `tests/test_admission.py` will require rejection whenever any of four admission layers is absent | Known paths that bypass admission to trigger a restricted action | = 0 |
+| Fail-closed behavior | planned | `tests/test_failure_lab.py` across nine failure modes | Failures that silently degrade or partially succeed without being marked | = 0 |
+| Portability | current | Architecture gates forbid hard-coded non-loopback addresses; the publication scanner also rejects absolute home paths and private provenance | Hard-coded hosts/paths | = 0 |
+| Scalability | current | Reject global/plugin work and concurrency overages before execution; verify bounded LivePoint, histogram, subprocess, bridge, and queue resources | Unbounded-growth structures on execution paths; declared limits missing admission enforcement | Both = 0 |
+| Configuration management | current | Fail closed on schema defaults/types/bounds/steps/unknown fields and encoded size; GUI submits canonical plugin_parameters; hardware plans reject identity/config drift | Configuration fields entering execution without schema validation | = 0 |
+| Security | current | CI builds a fresh-history allowlisted snapshot and runs an adversarial scanner over the tree and every Git blob; it also tests physical RBAC, server-owned script/bridge configuration, and credential redaction | Sensitive findings in the public snapshot tree and complete one-root history | = 0 |
+| CI/CD | current | Ubuntu CPython 3.11–3.14 full suite; 3.14 lint/type/coverage; macOS 3.11/3.14 smoke; wheel/plugin conformance; SSOT; strict fresh-history publication gate; deterministic double-build comparison | Silently skipped tests | = 0 (every skip must be visible and justified) |
+| Deployment | current | CI builds the wheel, installs into a clean virtual environment, runs pip check and plugin discovery/conformance, and executes every demo entry point | Commands from clone to first demo result | <= 3 |
+| Operability | planned | `tests/test_error_messages.py` will require every error category to provide non-empty user_message and suggested_action fields | Failure paths exposing only a stack trace without a readable message | = 0 |
+| Documentation quality | planned | `python tools/render_ssot.py --check` plus `tests/unit/test_evidence_contract.py`, requiring non-empty does_not_prove for every evidence item | Claims without a claim level; evidence with empty does_not_prove | Both = 0 |
+| Team onboarding | planned | Planned: after formal OWNERS/CODEOWNERS are added, CI will require an owner for every platform submodule; no such gate exists yet | Time from clone to a first meaningful PR | <= 1 working day, using D5 (add one adapter) as the standard onboarding task |
 
-## 文件
+## Development and verification
 
-| 檔案 | 內容 |
+Install the development and GUI extras:
+
+```bash
+python -m pip install -e '.[dev,gui]'
+```
+
+Run the common gates:
+
+```bash
+python -m pytest -ra
+ruff check src tests tools plugins demos benchmarks
+mypy
+python tools/render_ssot.py --check
+python tools/check_publication.py --tree-only
+```
+
+The complete local matrix is exposed through `tools/local_ci.sh`; for example, run
+`tools/local_ci.sh test all`. See [Quality Gates](docs/QUALITY_GATES.md),
+[Local CI](docs/LOCAL_CI.md), and [Support Matrix](docs/SUPPORT_MATRIX.md) for the release gates,
+coverage floor, platform matrix, and zero-skip policy.
+
+## Extension and deployment
+
+- **Custom profiles:** Copy `profiles/*.json`, preserve schema and unit boundaries, and set
+  `TISL_PROFILE_DIR`. Never treat reference values as machine calibrations.
+- **Execution plugins:** Publish a versioned `tisl.execution_adapters` entry point and run the
+  conformance kit. Adding one plugin should not modify existing core, GUI, or API behavior.
+- **Reviewed Python/vendor runtimes:** Use the bounded subprocess or remote-bridge seam. Connections,
+  credentials, executables, device maps, and interlocks belong to the deployment.
+- **Before real hardware:** Supply an inventory, logical-to-physical mapping, pinned SDK/firmware,
+  range/rate limits, safe state, E-stop, independent interlock, commissioning evidence, and an
+  accountable operator owner.
+
+See [Plugin Platform](docs/PLUGIN_PLATFORM.md) for the full onboarding contract and
+[Pre-Hardware Readiness](docs/PRE_HARDWARE_READINESS.md) plus
+[Operations & Recovery](docs/PRE_HARDWARE_OPERATIONS.md) for minimum pre-power gates.
+
+## Contribution principles
+
+1. New features use production contracts and the production Pipeline; demos must not create a
+   parallel hard-coded success path.
+2. Every result retains a `claim_level` and non-empty `does_not_prove` boundary.
+3. Planned acceptance criteria are not described as passed, and synthetic results are never
+   promoted to physical claims.
+4. After changing an SSOT, run the renderer and relevant tests. Install the versioned hook with
+   `sh tools/install_git_hooks.sh` and follow the repository publication gate before committing.
+5. See [Team Building Playbook](docs/TEAM_BUILDING_PLAYBOOK.md) for module ownership, the definition
+   of done, and the review workflow.
+
+## Documentation
+
+| File | Purpose |
 |---|---|
-| [ARCHITECTURE_OPTIONS.md](docs/ARCHITECTURE_OPTIONS.md) | 三個架構方案與選型理由 |
-| [CAPABILITY_MAP.html](docs/CAPABILITY_MAP.html) | 50 項能力總表（由本工具生成） |
-| [CONTROL_SCRIPTS_AND_BACKENDS.md](docs/CONTROL_SCRIPTS_AND_BACKENDS.md) | QASM／scan entry points、event/result contract 與 backend onboarding 清單 |
-| [CONTROL_STACK.html](docs/CONTROL_STACK.html) | 完整架構、clean-room 相容性、安全邊界與已知限制 |
-| [DEMO_CATALOG.md](docs/DEMO_CATALOG.md) | 14 個 demo 的完整規格 |
-| [EVIDENCE_MODEL.md](docs/EVIDENCE_MODEL.md) | 證據等級與十環節溯源鏈 |
-| [IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) | 里程碑與驗收條件 |
-| [OBSERVABILITY_AND_CAPACITY.md](docs/OBSERVABILITY_AND_CAPACITY.md) | 跨層 trace 關聯、metrics 與容量行為契約 |
-| [PLUGIN_PLATFORM.html](docs/PLUGIN_PLATFORM.html) | Execution plugin、客製 script、remote bridge 與多-qubit 擴展指南 |
-| [PLUGIN_PLATFORM.md](docs/PLUGIN_PLATFORM.md) | PLUGIN_PLATFORM.html 的 Markdown 版（給 agent 與離線閱讀） |
-| [PRE_HARDWARE_OPERATIONS.md](docs/PRE_HARDWARE_OPERATIONS.md) | 實體上電前的維運與復原演練 runbook |
-| [PRE_HARDWARE_READINESS.md](docs/PRE_HARDWARE_READINESS.md) | 實體接線前的軟體／部署邊界與 commissioning gates |
-| [PUBLICATION_BOUNDARY.md](docs/PUBLICATION_BOUNDARY.md) | 可以說什麼、不可以說什麼 |
-| [QUALITY_ATTRIBUTES.md](docs/QUALITY_ATTRIBUTES.md) | 20 項非功能性能力 |
-| [QUALITY_GATES.md](docs/QUALITY_GATES.md) | lint、typing、coverage、testing、publication 與 packaging 的可執行基線 |
-| [REPOSITORY_BLUEPRINT.md](docs/REPOSITORY_BLUEPRINT.md) | 模組責任與依賴邊界 |
-| [SCALABILITY_AND_MULTI_QUBIT_EXPANSION.html](docs/SCALABILITY_AND_MULTI_QUBIT_EXPANSION.html) | 可擴展性 vs 規模擴展性稽核與多-qubit roadmap |
-| [SUPPORT_MATRIX.md](docs/SUPPORT_MATRIX.md) | 明確的 Python、OS、GUI、persistence 與 deployment 支援範圍 |
-| [SYSTEM_USAGE_AND_REQUIREMENTS.md](docs/SYSTEM_USAGE_AND_REQUIREMENTS.md) | 系統使用、實際硬體狀態、功能需求與非功能需求入口 |
-| [TEAM_BUILDING_PLAYBOOK.md](docs/TEAM_BUILDING_PLAYBOOK.md) | 模組所有權、DoD、貢獻流程 |
+| [ARCHITECTURE_OPTIONS.md](docs/ARCHITECTURE_OPTIONS.md) | Three architecture options and the selection rationale |
+| [CAPABILITY_MAP.html](docs/CAPABILITY_MAP.html) | Generated map of all 50 capabilities |
+| [CONTROL_SCRIPTS_AND_BACKENDS.md](docs/CONTROL_SCRIPTS_AND_BACKENDS.md) | QASM/scan entry points, event/result contracts, and backend onboarding |
+| [CONTROL_STACK.html](docs/CONTROL_STACK.html) | Full architecture, clean-room compatibility, safety boundaries, and limitations |
+| [DEMO_CATALOG.md](docs/DEMO_CATALOG.md) | Complete specifications for all 14 demos |
+| [EVIDENCE_MODEL.md](docs/EVIDENCE_MODEL.md) | Evidence levels and the ten-link traceability chain |
+| [IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) | Milestones and acceptance criteria |
+| [LOCAL_CI.md](docs/LOCAL_CI.md) | Local CI matrix and release gates when hosted runners are unavailable |
+| [OBSERVABILITY_AND_CAPACITY.md](docs/OBSERVABILITY_AND_CAPACITY.md) | Cross-layer trace correlation, metrics, and capacity contracts |
+| [PLUGIN_PLATFORM.html](docs/PLUGIN_PLATFORM.html) | Execution plugins, custom scripts, remote bridges, and multi-qubit expansion |
+| [PLUGIN_PLATFORM.md](docs/PLUGIN_PLATFORM.md) | Markdown edition of the plugin platform guide |
+| [PRE_HARDWARE_OPERATIONS.md](docs/PRE_HARDWARE_OPERATIONS.md) | Pre-power operations and recovery rehearsal runbook |
+| [PRE_HARDWARE_READINESS.md](docs/PRE_HARDWARE_READINESS.md) | Software/deployment boundary and commissioning gates before wiring hardware |
+| [PUBLICATION_BOUNDARY.md](docs/PUBLICATION_BOUNDARY.md) | What the project may and may not claim |
+| [QUALITY_ATTRIBUTES.md](docs/QUALITY_ATTRIBUTES.md) | All 20 non-functional quality attributes |
+| [QUALITY_GATES.md](docs/QUALITY_GATES.md) | Executable lint, typing, coverage, test, publication, and packaging baseline |
+| [REPOSITORY_BLUEPRINT.md](docs/REPOSITORY_BLUEPRINT.md) | Module ownership and dependency boundaries |
+| [SCALABILITY_AND_MULTI_QUBIT_EXPANSION.html](docs/SCALABILITY_AND_MULTI_QUBIT_EXPANSION.html) | Extensibility/scalability audit and multi-qubit roadmap |
+| [SUPPORT_MATRIX.md](docs/SUPPORT_MATRIX.md) | Explicit Python, OS, GUI, persistence, and deployment support |
+| [SYSTEM_USAGE_AND_REQUIREMENTS.md](docs/SYSTEM_USAGE_AND_REQUIREMENTS.md) | Usage, hardware status, and functional/non-functional requirements |
+| [TEAM_BUILDING_PLAYBOOK.md](docs/TEAM_BUILDING_PLAYBOOK.md) | Module ownership, definition of done, and contribution workflow |
 
-## 授權
+## Version and publication boundary
 
-Apache-2.0。本 repo 是獨立實作，不含任何來自非公開 repository 的原始碼、
-設定、校正數值或量測證據；所有示範資料為合成產生。見 [NOTICE](NOTICE)。
+The package version is `0.3.0` (Synthetic Reference Release); the current working tree also contains
+unreleased functionality. See [CHANGELOG.md](CHANGELOG.md) for version history. Private development
+history is not a release artifact: any externally distributed source or wheel must come from an
+artifact that passed the fresh-history publication scanner and deterministic build gate. Those gates
+reduce sensitive-data and claim-inflation risk; they are not hardware-safety certification.
+
+## License
+
+Apache-2.0. This repository is an independent implementation. It contains no source code,
+configuration, calibration values, or measurement evidence from non-public repositories; all demo
+data is synthetic. See [NOTICE](NOTICE).

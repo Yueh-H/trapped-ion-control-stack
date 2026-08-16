@@ -1,0 +1,137 @@
+{
+  "_generated_by": "tools/render_profiles.py — DO NOT EDIT BY HAND; copy it to make your own",
+  "device_id": "software-reference-8q",
+  "modality": "microwave_nearfield",
+  "addressing": "spectral",
+  "laser_free_scope": "gates",
+  "channels": [
+    {
+      "name": "precooling",
+      "role": "cooling",
+      "carrier_hz": 0.0,
+      "max_amplitude": 1.0,
+      "device": "ttl_cooling"
+    },
+    {
+      "name": "doppler_cooling",
+      "role": "cooling",
+      "carrier_hz": 0.0,
+      "max_amplitude": 1.0,
+      "device": "ttl_cooling"
+    },
+    {
+      "name": "initialization",
+      "role": "preparation",
+      "carrier_hz": 0.0,
+      "max_amplitude": 1.0,
+      "device": "dds_raman"
+    },
+    {
+      "name": "mw_drive",
+      "role": "drive",
+      "carrier_hz": 12600000000.0,
+      "max_amplitude": 1.0,
+      "device": "dds_raman"
+    },
+    {
+      "name": "gradient_coil",
+      "role": "gradient",
+      "carrier_hz": 0.0,
+      "max_amplitude": 1.0,
+      "device": ""
+    },
+    {
+      "name": "detection",
+      "role": "readout",
+      "carrier_hz": 0.0,
+      "max_amplitude": 1.0,
+      "device": "pmt0_counter"
+    }
+  ],
+  "qubits": [
+    {
+      "qubit": 0,
+      "values": {
+        "drive_amplitude": 0.4,
+        "freq_offset_mhz": 0.0,
+        "pm_depth": 0.748945147679325,
+        "rabi_khz": 94.8
+      }
+    },
+    {
+      "qubit": 1,
+      "values": {
+        "drive_amplitude": 0.4,
+        "freq_offset_mhz": 4.342,
+        "pm_depth": 0.748945147679325,
+        "rabi_khz": 94.8
+      }
+    },
+    {
+      "qubit": 2,
+      "values": {
+        "drive_amplitude": 0.4,
+        "freq_offset_mhz": 8.684,
+        "pm_depth": 0.748945147679325,
+        "rabi_khz": 94.8
+      }
+    },
+    {
+      "qubit": 3,
+      "values": {
+        "drive_amplitude": 0.4,
+        "freq_offset_mhz": 13.026,
+        "pm_depth": 0.748945147679325,
+        "rabi_khz": 94.8
+      }
+    },
+    {
+      "qubit": 4,
+      "values": {
+        "drive_amplitude": 0.4,
+        "freq_offset_mhz": 17.368,
+        "pm_depth": 0.748945147679325,
+        "rabi_khz": 94.8
+      }
+    },
+    {
+      "qubit": 5,
+      "values": {
+        "drive_amplitude": 0.4,
+        "freq_offset_mhz": 21.709999999999997,
+        "pm_depth": 0.748945147679325,
+        "rabi_khz": 94.8
+      }
+    },
+    {
+      "qubit": 6,
+      "values": {
+        "drive_amplitude": 0.4,
+        "freq_offset_mhz": 26.052,
+        "pm_depth": 0.748945147679325,
+        "rabi_khz": 94.8
+      }
+    },
+    {
+      "qubit": 7,
+      "values": {
+        "drive_amplitude": 0.4,
+        "freq_offset_mhz": 30.394,
+        "pm_depth": 0.748945147679325,
+        "rabi_khz": 94.8
+      }
+    }
+  ],
+  "globals": {
+    "com_mode_khz": 98.08,
+    "cool_us": 200.0,
+    "detect_us": 400.0,
+    "gradient_t_per_m": 19.09,
+    "xx_gate_us": 313.0
+  },
+  "notes": [
+    "reference profile built from published values (Phys. Rev. X 15, 021079 / arXiv:2403.04730; Nat. Commun. 5, 4679); no value here was measured by this platform",
+    "the equal 4.342 MHz spacing is a modelling convenience — real ion spacings, and therefore real addressing frequencies, are not uniform",
+    "q0 through q7 are a synthetic extrapolation for software compilation and simulation only; this is not evidence of an eight-ion topology, calibration, hardware capability, or fidelity"
+  ]
+}

@@ -13,6 +13,7 @@
 """
 
 from .core import CompileError, compile_program, compile_qasm
+from .describe import describe_abstract_circuit
 from .modalities import all_modalities, get_modality, modality_ids
 from .sequence import SequenceCompileError, compile_sequence, default_sequence, describe_sequence
 
@@ -23,6 +24,7 @@ __all__ = [
     "compile_qasm",
     "compile_sequence",
     "default_sequence",
+    "describe_abstract_circuit",
     "describe_sequence",
     "get_modality",
     "modality_ids",

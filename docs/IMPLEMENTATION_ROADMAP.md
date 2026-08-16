@@ -4,7 +4,7 @@ Current-state roadmap for the clean-room TISL reference platform. This document
 tracks only what this repository can reproduce now; private source-system planning
 is deliberately excluded from the publishable tree.
 
-Last reconciled: 2026-08-09. Physical bring-up remains a NO-GO; this
+Last reconciled: 2026-08-13. Physical bring-up remains a NO-GO; this
 reconciliation covers the software pre-hardware boundary only.
 
 ## Current baseline
@@ -14,7 +14,7 @@ reconciliation covers the software pre-hardware boundary only.
 | Contracts and evidence boundaries | typed claims, required `does_not_prove`, immutable content-addressed hardware safety documents, architecture tests | shipped |
 | HTTP/SSE vertical slice | 42 table-driven routes, per-route effect/idempotency/safety/role policy, 1 MiB request bound, lifecycle, stale-event rejection, observability and protected maintenance status | shipped |
 | Operational observability | ingress-redacted pure-JSONL access events, unified latency/rate/queue/resource metrics, HTTP/watchdog→Pipeline→Adapter→SQLite→SSE traces, central P0/P1/P2 alerts, bounded histories/queues/run-work/adapter-domain | shipped single-process reference; external collector/SLO routing not bundled |
-| PyQt desktop | Parameters, Scan, Automation, AutoCal, Fullstack via API only; ApiClient has bearer/hardware helpers | shipped optional dependency; GUI physical START intentionally absent |
+| PyQt desktop | Parameters, Fullstack, Scan, Automation, AutoCal via API only; Fullstack is the second top-level tab; QTest mouse/keyboard/screenshot E2E; independent Circuit shots; approval-gated physical QASM lanes render status → prepare → exact-plan review → one-time approval → start | shipped optional dependency; screenshot is a deterministic Qt render smoke, not a cross-platform pixel golden; no bundled real adapter and not a safety console |
 | Device and sequence registries | strict device DB, allowlisted APIs, schema-driven blocks | shipped, simulated references |
 | Compiler and simulation | QASM subset, two modalities, scan axes, ideal state-vector, canonical `software_sim` adapter | shipped, software evidence only |
 | Calibration | dependency graph, fit registry, preview, trusted-evidence AutoCal gate | shipped preview; HTTP commit disabled without trusted-real provider |
@@ -134,11 +134,17 @@ same-engine NativeProgram/PulseSchedule round-trip verifier; both compared paths
 start after QASM lowering, so it is not a lowering check or QCEC. D4 uses the real
 HTTP boundary and demonstrates that an untrusted request cannot grant writeback
 authority. D6 shares reusable computational-basis population/parity analysis with
-the PyQt views.
+the PyQt views. The Scan registry also ships a 33-point closed-cycle two-qubit
+parity phase profile. Its analyzer is point-aware: it projects typed joint counts
+to parity at the pipeline boundary instead of fitting the historical first-qubit
+``LivePoint.y`` scalar. The repeated 1-turn endpoint is retained as a closure
+check and excluded from least-squares weighting.
 
 Remaining: formal QCEC, physical PMT/camera mapping, readout calibration, noise and
 decoherence models, real compiler concurrency campaigns, and any physical fidelity
-claim.
+claim. The fixed 1Q inverse sample and this parity scan are not a randomized
+benchmarking campaign; D9 still requires randomized ensembles, depth/trial
+aggregation, decay fitting, EPC/EPG and confidence intervals.
 
 ### M6 — Evidence gallery + benchmark (D7 + D9): not started
 
@@ -192,8 +198,11 @@ audit decision log does not. D12 remains planned.
 - `ApiClient` can carry a bearer token and call hardware status, prepare, start,
   software-inhibit, and durable-event helpers. JSON and SSE share a no-redirect
   opener: every 3xx is an `ApiError`, preventing cross-origin bearer forwarding
-  and HTTPS-to-HTTP downgrade. The shipped GUI intentionally does not expose
-  physical START and is not an operator safety console.
+  and HTTPS-to-HTTP downgrade. Remote physical-control helpers also refuse plain
+  HTTP before network I/O. The GUI exposes physical START only for a catalogued
+  approval-gated QASM lane, after healthy status, exact immutable plan review,
+  complete SHA confirmation, and an externally issued one-time approval. It is
+  not an operator safety console, E-stop, or interlock, and no real adapter ships.
 - `HardwareControlPlane` refuses construction unless its `RunManager` shares the
   exact same `SqliteControlStore`, preventing physical plan/audit intent and durable
   run/events from being split across different local stores. The physical manager

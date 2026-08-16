@@ -59,6 +59,7 @@ license-files = ["LICENSE", "NOTICE"]
 
 [tool.setuptools.package-data]
 "tisl" = ["device_db/*.json", "automation_profiles/*.json"]
+"tisl.circuit_catalog" = ["catalog.json", "qasm/*/*.qasm"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

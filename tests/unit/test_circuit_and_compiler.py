@@ -20,6 +20,7 @@ from tisl.contracts.circuit import (
     MEASURE,
     NATIVE_OPS,
     RX,
+    SUPPORTED_GATES,
     XXPHASE,
     Circuit,
     CircuitError,
@@ -49,6 +50,21 @@ measure q[1];
 PROFILES = {"magic": magic_reference, "raman": raman_reference}
 
 
+def _assert_state_up_to_global_phase(
+    actual: list[complex], expected: list[complex], *, abs_tolerance: float = 1e-9,
+) -> None:
+    reference = next(
+        index for index, amplitude in enumerate(expected)
+        if abs(amplitude) > abs_tolerance
+    )
+    phase = actual[reference] / expected[reference]
+    assert abs(phase) == pytest.approx(1.0, abs=abs_tolerance)
+    assert actual == pytest.approx(
+        [phase * amplitude for amplitude in expected],
+        abs=abs_tolerance,
+    )
+
+
 @pytest.fixture(params=sorted(PROFILES))
 def profile(request):
     return PROFILES[request.param]()
@@ -61,6 +77,42 @@ def test_single_line_semicolon_separated_statements_are_all_parsed():
 
     assert [gate[0] for gate in circuit.gates] == ["rz", MEASURE]
     assert circuit.gates[0][2] == pytest.approx(math.pi / 3)
+
+
+def test_standard_catalog_gates_parse_with_angles_and_operand_bindings():
+    circuit = parse_qasm("""
+OPENQASM 3.0;
+include "stdgates.inc";
+qubit[3] q;
+t q[0];
+swap q[0], q[1];
+cz q[1], q[2];
+cp(pi/2) q[0], q[2];
+cry(-pi/3) q[1], q[2];
+ccx q[0], q[1], q[2];
+""")
+
+    assert [gate[0] for gate in circuit.gates] == [
+        "t", "swap", "cz", "cp", "cry", "ccx",
+    ]
+    assert circuit.gates[3][2] == pytest.approx(math.pi / 2)
+    assert circuit.gates[4][2] == pytest.approx(-math.pi / 3)
+    assert [binding["operation"] for binding in circuit.metadata["qasm_bindings"]] == [
+        "t", "swap", "cz", "cp", "cry", "ccx",
+    ]
+    assert circuit.metadata["qasm_bindings"][-1]["quantum"] == [
+        {"register": "q", "index": 0},
+        {"register": "q", "index": 1},
+        {"register": "q", "index": 2},
+    ]
+
+
+def test_supported_gate_report_includes_only_the_added_standard_spellings():
+    assert SUPPORTED_GATES == (
+        "ccx", "cnot", "cp", "cry", "cx", "cz", "h", "idle", "measure",
+        "rx", "ry", "rz", "swap", "t", "x", "xxphase", "y", "z",
+    )
+    assert "toffoli" not in SUPPORTED_GATES
 
 
 @pytest.mark.parametrize("unsupported", [
@@ -118,6 +170,19 @@ def test_trailing_garbage_and_missing_delimiters_are_refused(malformed, message)
     with pytest.raises(CircuitParseError, match=message):
         parse_qasm(malformed)
 
+
+@pytest.mark.parametrize("statement", [
+    "t q[0], q[1];",
+    "swap q[0];",
+    "cz q[0], q[1], q[2];",
+    "cp(pi/2) q[0];",
+    "cry(pi/2) q[0], q[1], q[2];",
+    "ccx q[0], q[1];",
+])
+def test_standard_gate_statements_with_the_wrong_arity_are_refused(statement: str):
+    with pytest.raises(CircuitParseError, match="does not map to any native primitive"):
+        parse_qasm(f"qubit[3] q; {statement}")
+
 def test_an_unrecognised_statement_is_refused_not_dropped():
     """安靜丟掉看不懂的那一行，會讓「電路跑完了」與「一半沒跑」長得一樣。"""
     with pytest.raises(CircuitError, match="does not map to any native primitive"):
@@ -165,6 +230,19 @@ def test_measure_of_a_whole_register_expands_per_qubit():
 def test_mid_circuit_and_repeated_measurement_fail_closed(qasm: str) -> None:
     with pytest.raises(CircuitParseError, match="after measurement|more than once"):
         parse_qasm(qasm)
+
+
+@pytest.mark.parametrize("statement", [
+    "t q[1];",
+    "swap q[1], q[2];",
+    "cz q[1], q[2];",
+    "cp(pi/2) q[1], q[2];",
+    "cry(pi/2) q[1], q[2];",
+    "ccx q[0], q[1], q[2];",
+])
+def test_new_coherent_gates_are_refused_after_measurement(statement: str):
+    with pytest.raises(CircuitParseError, match="after measurement"):
+        parse_qasm(f"qubit[3] q; measure q[0]; {statement}")
 
 
 @pytest.mark.parametrize(
@@ -233,8 +311,14 @@ def test_the_subset_refuses_more_than_one_classical_register(declarations):
     "statement",
     [
         "x ghost[0];",
+        "t ghost[0];",
         "rx(pi/2) ghost[0];",
         "cx q[0], ghost[1];",
+        "swap q[0], ghost[1];",
+        "cz ghost[0], q[1];",
+        "cp(pi/2) q[0], ghost[1];",
+        "cry(pi/2) ghost[0], q[1];",
+        "ccx q[0], q[1], ghost[0];",
         "xxphase(pi/4) ghost[0], q[1];",
         "delay[1us] ghost[0];",
         "measure ghost[0] -> c[0];",
@@ -250,8 +334,14 @@ def test_every_quantum_operand_must_name_the_declared_register(statement):
     "statement",
     [
         "x q[2];",
+        "t q[2];",
         "rx(pi/2) q[2];",
         "cx q[0], q[2];",
+        "swap q[0], q[2];",
+        "cz q[2], q[1];",
+        "cp(pi/2) q[0], q[2];",
+        "cry(pi/2) q[2], q[1];",
+        "ccx q[0], q[1], q[2];",
         "xxphase(pi/4) q[2], q[1];",
         "delay[1us] q[2];",
         "measure q[2] -> c[0];",
@@ -309,6 +399,51 @@ def test_cnot_lowers_to_native_primitives_only():
     program = parse_qasm("qubit[2] q;\ncx q[0], q[1];\n").lower()
     assert {op.kind for op in program.ops} <= set(NATIVE_OPS)
     assert program.two_qubit_pairs == ((0, 1),)
+
+
+@pytest.mark.parametrize(("statement", "native_count"), [
+    ("t q[0];", 1),
+    ("swap q[0], q[1];", 15),
+    ("cz q[0], q[1];", 9),
+    ("cp(pi/3) q[0], q[1];", 13),
+    ("cry(pi/3) q[0], q[1];", 12),
+    ("ccx q[0], q[1], q[2];", 41),
+])
+def test_standard_catalog_gates_lower_to_the_stable_native_set(
+    statement: str, native_count: int,
+):
+    program = parse_qasm(f"qubit[3] q; {statement}").lower()
+
+    assert len(program.ops) == native_count
+    assert {operation.kind for operation in program.ops} <= set(NATIVE_OPS)
+
+
+@pytest.mark.parametrize("statement", [
+    "cx q[0], q[0];",
+    "swap q[0], q[0];",
+    "cz q[0], q[0];",
+    "cp(pi/2) q[0], q[0];",
+    "cry(pi/2) q[0], q[0];",
+    "xxphase(pi/4) q[0], q[0];",
+    "ccx q[0], q[1], q[1];",
+])
+def test_multi_qubit_qasm_gates_require_distinct_targets(statement: str):
+    with pytest.raises(CircuitParseError, match="requires distinct quantum operands"):
+        parse_qasm(f"qubit[3] q; {statement}")
+
+
+@pytest.mark.parametrize(("gate", "qubits", "message"), [
+    ("t", (), "exactly 1"),
+    ("swap", (0,), "exactly 2"),
+    ("ccx", (0, 1), "exactly 3"),
+    ("cry", (0, 0), "distinct"),
+    ("ccx", (0, 1, 1), "distinct"),
+])
+def test_direct_circuit_ir_enforces_gate_arity_and_distinct_targets(
+    gate: str, qubits: tuple[int, ...], message: str,
+):
+    with pytest.raises(CircuitError, match=message):
+        Circuit(n_qubits=3, gates=((gate, qubits, 0.25),)).lower()
 
 
 def test_gate_codes_are_stable():
@@ -534,6 +669,85 @@ def _no_overlap_within_a_channel(schedule) -> bool:
 
 
 # --- 理想模擬器 ---------------------------------------------------------------
+
+def test_h_lowering_preserves_the_plus_state_relative_phase():
+    state = simulate(parse_qasm("qubit[1] q; h q[0];").lower())
+
+    _assert_state_up_to_global_phase(
+        state.amplitudes,
+        [1 / math.sqrt(2), 1 / math.sqrt(2)],
+    )
+
+
+def test_bell_phi_plus_lowering_preserves_the_declared_relative_phase():
+    state = simulate(parse_qasm(BELL_QASM).lower())
+
+    _assert_state_up_to_global_phase(
+        state.amplitudes,
+        [1 / math.sqrt(2), 0, 0, 1 / math.sqrt(2)],
+    )
+
+
+def test_t_lowering_preserves_ramsey_interference_not_just_z_counts():
+    state = simulate(parse_qasm("qubit[1] q; h q[0]; t q[0]; h q[0];").lower())
+    phase = complex(math.cos(math.pi / 4), math.sin(math.pi / 4))
+
+    _assert_state_up_to_global_phase(
+        state.amplitudes,
+        [(1 + phase) / 2, (1 - phase) / 2],
+    )
+
+
+@pytest.mark.parametrize(("gate", "marked_phase"), [
+    ("cz q[0], q[1]", -1 + 0j),
+    ("cp(pi/2) q[0], q[1]", 1j),
+])
+def test_controlled_phase_lowering_preserves_relative_phase(
+    gate: str, marked_phase: complex,
+):
+    state = simulate(parse_qasm(
+        f"qubit[2] q; h q[0]; h q[1]; {gate};"
+    ).lower())
+
+    _assert_state_up_to_global_phase(
+        state.amplitudes,
+        [0.5, 0.5, 0.5, 0.5 * marked_phase],
+    )
+
+
+def test_cry_lowering_rotates_only_when_the_control_is_one():
+    angle = math.pi / 3
+    state = simulate(parse_qasm(
+        f"qubit[2] q; x q[0]; cry({angle}) q[0], q[1];"
+    ).lower())
+
+    _assert_state_up_to_global_phase(
+        state.amplitudes,
+        [0, math.cos(angle / 2), 0, math.sin(angle / 2)],
+    )
+
+
+def test_swap_and_ccx_lowerings_have_the_expected_truth_table_actions():
+    swapped = simulate(parse_qasm(
+        "qubit[2] q; x q[0]; swap q[0], q[1];"
+    ).lower())
+    toffoli = simulate(parse_qasm(
+        "qubit[3] q; x q[0]; x q[1]; ccx q[0], q[1], q[2];"
+    ).lower())
+
+    assert swapped.probabilities()[0b10] == pytest.approx(1.0, abs=1e-9)
+    assert toffoli.probabilities()[0b111] == pytest.approx(1.0, abs=1e-9)
+
+
+def test_ccx_lowering_does_not_add_basis_dependent_phase():
+    state = simulate(parse_qasm(
+        "qubit[3] q; h q[0]; h q[1]; h q[2]; ccx q[0], q[1], q[2];"
+    ).lower())
+
+    _assert_state_up_to_global_phase(
+        state.amplitudes,
+        [1 / math.sqrt(8)] * 8,
+    )
 
 def test_the_compiled_bell_circuit_really_is_a_bell_state(profile):
     state = simulate(reconstruct_program(compile_qasm(BELL_QASM, profile), profile))

@@ -81,9 +81,15 @@ trapped-ion-systems-engineering/
 │   │   ├── scan_{layout,workspace,sequence,run}.py # cohesive scan owners
 │   │   ├── scan_sections.py       #   shared scan section/widget construction
 │   │   ├── fullstack_tab.py       #   fullstack state/auto-compile facade
-│   │   ├── fullstack_{layout,workspace,circuit,automation,control}.py # owners
+│   │   ├── fullstack_{layout,workspace,circuit,hardware,automation,control}.py # owners
 │   │   ├── fullstack_sections.py  #   shared fullstack section/widget construction
+│   │   ├── circuit_gallery.py     #   standalone catalog-card renderer；正式 workspace 不掛載
+│   │   ├── circuit_svg.py         #   safe abstract/primitive circuit SVG renderer
+│   │   ├── livepoint.py           #   typed counts/probability/readout view registry
 │   │   └── defaults.py            #   neutral cross-tab defaults
+│   ├── circuit_catalog/           # packaged 28-circuit manifest + editable QASM resources
+│   ├── scan_store.py               # server-owned Scan profiles；includes 33-point 2Q parity phase
+│   ├── analysis/                   # scalar + typed-LivePoint observable fit registry
 │   ├── atomic_io.py               # POSIX atomic replace + file/directory fsync
 │   ├── records.py                 # 證據落盤 / 讀回 / 十環節溯源
 │   ├── schema_impact.py           # callable-bound schema impact registry

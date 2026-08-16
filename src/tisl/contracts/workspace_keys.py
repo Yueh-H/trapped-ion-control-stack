@@ -13,6 +13,7 @@ class WorkspaceSelection:
 
 class WorkspaceValue:
     DEVICE_PROFILE = "device.profile"
+    CIRCUIT_SHOTS = "circuit.shots"
     EXPERIMENT_EXTRAS = "experiment.extras"
     SCAN_ADAPTER = "scan.adapter"
     SCAN_ANALYSIS = "scan.analysis"

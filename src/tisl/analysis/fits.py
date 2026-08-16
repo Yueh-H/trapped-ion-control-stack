@@ -13,19 +13,57 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from dataclasses import dataclass
+
+from ..contracts import LivePoint
+from .readout import computational_basis_parity
 
 Fitter = Callable[[list[float], list[float]], dict[str, float]]
+PointProjector = Callable[[LivePoint], float]
 
-_REGISTRY: dict[str, Fitter] = {}
+
+@dataclass(frozen=True, slots=True)
+class RegisteredFitter:
+    """A scalar fitter plus the typed LivePoint observable that feeds it.
+
+    Most historical analyses consume :attr:`LivePoint.y`.  Joint analyses must
+    declare a projector instead of asking an execution adapter to overload that
+    scalar with analysis-specific meaning.  The object remains callable so the
+    public ``get(name)(xs, ys)`` API and third-party callers stay compatible.
+    """
+
+    fitter: Fitter
+    point_projector: PointProjector | None = None
+
+    def __call__(self, xs: list[float], ys: list[float]) -> dict[str, float]:
+        return self.fitter(xs, ys)
+
+    def analyze_points(self, points: list[LivePoint]) -> dict[str, float]:
+        ys = [
+            point.y if self.point_projector is None else self.point_projector(point)
+            for point in points
+        ]
+        return self.fitter([point.x for point in points], ys)
 
 
-def register(name: str, fitter: Fitter) -> None:
+_REGISTRY: dict[str, RegisteredFitter] = {}
+
+
+def register(
+    name: str,
+    fitter: Fitter,
+    *,
+    point_projector: PointProjector | None = None,
+) -> None:
     if name in _REGISTRY:
         raise ValueError(f"fitter {name!r} is already registered")
-    _REGISTRY[name] = fitter
+    _REGISTRY[name] = RegisteredFitter(
+        fitter=fitter,
+        point_projector=point_projector,
+    )
 
 
-def get(name: str) -> Fitter:
+def get(name: str) -> RegisteredFitter:
     try:
         return _REGISTRY[name]
     except KeyError:
@@ -150,6 +188,64 @@ def fit_ramsey(xs: list[float], ys: list[float]) -> dict[str, float]:
     }
 
 
+def fit_parity_phase(xs: list[float], ys: list[float]) -> dict[str, float]:
+    """Fit one parity oscillation over a phase axis expressed in turns.
+
+    The shipped profile displays 33 samples over the closed interval ``[0, 1]``:
+    32 unique phase intervals plus the repeated endpoint used for an explicit
+    closure check.  The repeated endpoint remains visible and is reported as
+    ``closure_error``, but is removed from the least-squares input so phase zero
+    does not receive twice the statistical weight of every other phase.
+    """
+
+    if len(xs) < 5 or len(xs) != len(ys):
+        raise ValueError("parity phase fit needs at least 5 paired points")
+    if any(not math.isfinite(value) for value in (*xs, *ys)):
+        raise ValueError("parity phase fit needs finite values")
+    if any(value < -1.0 or value > 1.0 for value in ys):
+        raise ValueError("parity values must be between -1 and 1")
+
+    fit_xs = xs
+    fit_ys = ys
+    result: dict[str, float] = {}
+    span_turns = xs[-1] - xs[0]
+    nearest_periods = round(span_turns)
+    if (
+        nearest_periods != 0
+        and math.isclose(span_turns, nearest_periods, rel_tol=0.0, abs_tol=1e-12)
+    ):
+        result["closure_error"] = abs(ys[-1] - ys[0])
+        fit_xs = xs[:-1]
+        fit_ys = ys[:-1]
+
+    cosine = [math.cos(2.0 * math.pi * phase_turns) for phase_turns in fit_xs]
+    sine = [math.sin(2.0 * math.pi * phase_turns) for phase_turns in fit_xs]
+    a, b, offset = _sinusoid_least_squares(cosine, sine, fit_ys)
+    model = [
+        offset + a * cos_value + b * sin_value
+        for cos_value, sin_value in zip(cosine, sine, strict=True)
+    ]
+    result.update(
+        amplitude=math.hypot(a, b),
+        phase_rad=math.atan2(b, a),
+        offset=offset,
+        r_squared=_r_squared(fit_ys, model),
+        displayed_points=float(len(xs)),
+        fitted_points=float(len(fit_xs)),
+    )
+    return result
+
+
+def _two_qubit_parity(point: LivePoint) -> float:
+    """Project one typed two-qubit joint readout point to Z-basis parity."""
+
+    if len(point.readout_qubits) != 2 or len(point.counts) != 4:
+        raise ValueError(
+            "parity_phase analysis requires typed joint counts for exactly two qubits"
+        )
+    return computational_basis_parity(point.counts, shots=point.shots)
+
+
 def fit_lorentzian(xs: list[float], ys: list[float]) -> dict[str, float]:
     """Fit ``offset + amplitude/(1 + ((x-center)/half_width)^2)``."""
     if len(xs) < 5:
@@ -230,5 +326,6 @@ register("rabi", fit_rabi)
 register("exponential_decay", fit_exponential_decay)
 register("lorentzian", fit_lorentzian)
 register("ramsey", fit_ramsey)
+register("parity_phase", fit_parity_phase, point_projector=_two_qubit_parity)
 register("linear", fit_linear)
 register("snapshot", summarize_snapshot)

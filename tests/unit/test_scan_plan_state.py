@@ -10,6 +10,7 @@ import pytest
 from PyQt6.QtWidgets import QApplication, QMessageBox, QSpinBox
 
 from tisl.contracts import PLUGIN_PARAMETERS_KEY
+from tisl.contracts.workspace_keys import WorkspaceSelection
 from tisl.gui.scan_tab import ScanTab
 
 
@@ -25,6 +26,7 @@ def tab(application: QApplication):
         "descriptor": {"schemas": {"run_request": {
             "registered_analyses": [
                 "exponential_decay", "linear", "lorentzian", "rabi", "ramsey",
+                "parity_phase", "snapshot",
             ],
             "synthetic_models": [{
                 "model_id": "ramsey", "label": "Ramsey", "summary": "fringe",
@@ -164,6 +166,36 @@ def test_experiment_profile_quick_open_loads_typed_model_extras(tab: ScanTab):
     assert submitted
     assert submitted[-1]["extras"]["experiment_model"] == "ramsey"
     assert submitted[-1]["extras"]["model_parameters"]["period"] == 4.0
+
+
+def test_parity_profile_selection_loads_exact_axis_and_parity_view(tab: ScanTab):
+    profile = {
+        "id": "parity-profile",
+        "title": "2Q parity phase scan",
+        "category": "Two-qubit validation",
+        "tags": ["parity", "phase"],
+        "note": "33 displayed points; endpoint is a closure check.",
+        "adapter": "artiq_program",
+        "analysis": "parity_phase",
+        "shots": 400,
+        "seed": 7,
+        "profile": "magic-reference",
+        "qubits": [0, 1],
+        "qasm": "qubit[2] q; h q[0]; cx q[0],q[1]; measure q[0]; measure q[1];",
+        "axes": [{
+            "block": "gate:rz", "param": "phase_turns",
+            "start": 0.0, "stop": 1.0, "points": 33,
+        }],
+    }
+    tab.remote_scans = [profile]
+
+    assert tab.select_experiment_profile("parity-profile")
+    assert tab.template.currentData() == "parity-profile"
+    assert tab.analysis.currentText() == "parity_phase"
+    assert tab.shots.value() == 400
+    assert tab.read_axes() == profile["axes"]
+    assert tab.livepoint.tabs.currentWidget() is tab.livepoint.view("parity")
+    assert not tab.select_experiment_profile("missing-profile")
 
 
 def test_execution_plugin_schema_drives_gui_and_submitted_namespace(tab: ScanTab):
@@ -308,6 +340,73 @@ def test_new_axis_uses_an_address_returned_by_compile(tab: ScanTab):
     assert tab.axes_table.item(0, 0).text() == "block:gate_operation"
     assert tab.axes_table.item(0, 1).text() == "amplitude"
     assert tab.compiled_sequence is None, "adding the axis must require a fresh acknowledgement"
+
+
+def test_compiled_circuit_readout_becomes_a_true_zero_axis_one_shot(tab: ScanTab):
+    tab.set_program_qasm("qubit[2] q;\nx q[1];\nmeasure q[1];\n")
+    tab.prepare_circuit_one_shot([1])
+
+    assert tab.read_axes() == []
+    assert tab.read_qubits() == [1]
+    assert tab.analysis.currentText() == "snapshot"
+    assert tab.compiled_sequence is None
+    assert "one-shot" in tab.sequence_status.text().lower()
+
+    patch = tab.parameter_workspace_patch()
+    patch["selection"].update({
+        WorkspaceSelection.EXPERIMENT_PROFILE: "circuit-one-shot",
+        WorkspaceSelection.DEVICE_PROFILE: "magic-reference",
+    })
+    tab.add_axis({
+        "block": "block:gate_operation", "param": "duration_us",
+        "start": 1.0, "stop": 2.0, "points": 3,
+    })
+    tab.apply_parameter_workspace({
+        "schema_version": "tisl.parameter-workspace/v1",
+        "revision": 7,
+        "sha256": "c" * 64,
+        **patch,
+    })
+    assert tab.read_axes() == [], "the server echo must not resurrect the old axis"
+
+    compile_current(tab)
+    submissions: list[dict] = []
+    tab.submit_requested.connect(submissions.append)
+    tab.request_run()
+
+    assert len(submissions) == 1
+    assert submissions[0]["axes"] == []
+    assert submissions[0]["qubits"] == [1]
+    assert submissions[0]["analysis"] == "snapshot"
+    assert submissions[0]["extras"]["sequence"]["qubits"] == [1]
+
+
+@pytest.mark.parametrize("readout_qubits", [[], [0, 0], [-1], [True]])
+def test_circuit_one_shot_rejects_invalid_readout_without_mutating(
+    tab: ScanTab, readout_qubits: list[int],
+):
+    before_axes = tab.read_axes()
+    before_qubits = tab.read_qubits()
+    before_analysis = tab.analysis.currentText()
+
+    with pytest.raises(ValueError, match="unique, non-negative measured qubits"):
+        tab.prepare_circuit_one_shot(readout_qubits)
+
+    assert tab.read_axes() == before_axes
+    assert tab.read_qubits() == before_qubits
+    assert tab.analysis.currentText() == before_analysis
+
+
+def test_zero_axes_remain_fail_closed_for_a_normal_scan_lane(tab: ScanTab):
+    tab.lane.setCurrentIndex(tab.lane.findData("sim"))
+    tab.axes_table.setRowCount(0)
+    tab._publish_active_parameters()
+
+    assert tab.read_axes() == []
+    assert not tab._parameter_workspace_valid
+    assert not tab.run_button.isEnabled()
+    with pytest.raises(ValueError, match="normal Scan requires at least one axis"):
+        tab._active_axes()
 
 
 def test_optimizer_bindings_update_setpoints_and_replace_axes_atomically(tab: ScanTab):

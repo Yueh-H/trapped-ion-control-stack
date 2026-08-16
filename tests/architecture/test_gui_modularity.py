@@ -41,7 +41,7 @@ def test_tab_facades_remain_small_composition_roots():
         }),
         ("fullstack_tab.py", "FullstackTab", 100, {
             "FullstackLayoutMixin", "FullstackWorkspaceMixin", "FullstackCircuitMixin",
-            "FullstackAutomationMixin", "FullstackControlMixin",
+            "FullstackHardwareMixin", "FullstackAutomationMixin", "FullstackControlMixin",
         }),
     )
     for filename, class_name, line_limit, expected_mixins in expectations:
@@ -111,6 +111,10 @@ def test_fullstack_method_ownership_is_cohesive_and_preserves_static_helpers():
         ),
         "fullstack_circuit.py": (
             "FullstackCircuitMixin", {"_compile", "show_compile_result"},
+        ),
+        "fullstack_hardware.py": (
+            "FullstackHardwareMixin",
+            {"begin_hardware_prepare", "show_hardware_plan", "hardware_run_started"},
         ),
         "fullstack_automation.py": (
             "FullstackAutomationMixin", {"_compile_automation", "_preview_autocalibration"},

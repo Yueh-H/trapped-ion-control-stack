@@ -232,6 +232,15 @@ def test_profiles_are_listed_with_their_content_hash(server):
     assert len(by_id["magic-reference"]["sha256"]) == 64
     assert by_id["magic-reference"]["laser_free_scope"] == "gates"
     assert by_id["magic-reference"]["notes"], "profile 必須帶著它的出處與限制"
+    assert by_id["software-reference-8q"]["n_qubits"] == 8
+    assert any(
+        "synthetic extrapolation" in note
+        for note in by_id["software-reference-8q"]["notes"]
+    )
+
+    _, eight_qubit = _get(base, f"{API_PREFIX}/profiles/software-reference-8q")
+    assert len(eight_qubit["profile"]["qubits"]) == 8
+    assert eight_qubit["profile"]["device_id"] == "software-reference-8q"
 
 
 def test_one_profile_returns_its_full_document(server):

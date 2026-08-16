@@ -109,7 +109,7 @@ measurement 決定，joint count index 採該 tuple 的 LSB-first 順序。
   `qelib1.inc`/`stdgates.inc`。支援 OpenQASM 2 `qreg`/`creg` 與 OpenQASM 3 sized
   `qubit`/`bit` declaration；必須 exactly one quantum register，最多 one classical
   register，且兩者各自不得超過 12 bits。
-- `x/y/z/h`、`rx/ry/rz`、`cx/cnot`、`xxphase`、indexed `delay`、`barrier`
+- `x/y/z/h/t`、`rx/ry/rz`、`cx/cnot/cz/swap`、`cp/cry/ccx`、`xxphase`、indexed `delay`、`barrier`
   與 `measure` 的每個 operand 都必須指向已宣告 register，index 也必須在範圍內。
 - measurement 可不寫 classical destination；若寫，只接受
   `q[i] -> c[i]` identity mapping。`measure q -> c` 則要求兩個 register 同尺寸。

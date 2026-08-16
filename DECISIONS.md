@@ -2,6 +2,28 @@
 
 本檔給維護者與 agent 使用。公開導覽見 [`docs/CONTROL_STACK.html`](docs/CONTROL_STACK.html)。
 
+## 2026-08-15 — 2Q parity phase scan 屬於 Scan，fit 直接讀 typed joint counts
+
+- Fullstack 的 Bell even／odd profile 是單一 circuit 的 computational-basis parity
+  範例；它們可以顯示一次 counts/parity，但不是 phase scan，也不能證明 coherence。
+- Phase-dependent parity 是多點 experiment，因此由 server-owned Scan profile
+  `18_magic_2q_parity_phase` 擁有。Fullstack 只提供明示的 handoff 按鈕，不在
+  Circuit one-shot 路徑內偷偷迴圈提交 33 次。
+- profile 準備 |Φ+⟩，掃 compiler 回傳的 `gate:rz.phase_turns`，再對兩顆 qubit
+  做 analysis-basis rotation 與 typed joint readout。使用 RZ address 是刻意的：
+  schedule reconstruction 對任意 RZ phase 有完整語意；不能把任意 RX/RY pulse
+  phase 當成相同契約。
+- 顯示點數固定為 33：`0, 1/32, …, 31/32, 1`。最後一點是 closed-cycle
+  endpoint，留在 LivePoint/evidence 供 closure 檢查；least-squares 只吃前 32
+  個唯一 phase，避免 phase zero 被雙倍加權，並另外回報 `closure_error`。
+- 分析 registry 新增 point-aware projector。`parity_phase` 從完整 `LivePoint` 的
+  exactly-two-qubit counts 計算 Σ(-1)^popcount P(state)，不使用 adapter 歷史上定義
+  為第一顆 qubit bright probability 的 `y`。缺 joint counts、bin 數或 qubit 數不符
+  時 fit fail closed；execution adapter 不因選了某個分析器而改寫遙測語意。
+- 此 reference lane 的結果最高仍是 `software_simulated`。33 點曲線與高 R²
+  只驗證 compiler/simulator/readout/analysis/GUI vertical slice；不證明實機 Bell
+  coherence、entanglement、gate fidelity、tomography，也不是 1Q/2Q RB campaign。
+
 ## 2026-08-06 — `eleqctron` 解讀為 eleQtron
 
 - 使用者原文的 `eleqctron` 視為德國 trapped-ion 公司 **eleQtron** 的拼寫變體。

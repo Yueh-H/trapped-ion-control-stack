@@ -33,8 +33,9 @@ _SINGLE_QUBIT_GATES = frozenset({
     "t", "tdg", "x", "y", "z",
 })
 _TWO_QUBIT_GATES = frozenset({
-    "ch", "cnot", "cx", "cy", "cz", "iswap", "swap", "xxphase",
+    "ch", "cnot", "cp", "cry", "cx", "cy", "cz", "iswap", "swap", "xxphase",
 })
+_THREE_QUBIT_GATES = frozenset({"ccx"})
 
 
 class CircuitDiagramError(ValueError):
@@ -142,6 +143,10 @@ def _validated_operations(circuit: dict[str, Any]) -> tuple[int, list[dict[str, 
         if normalized_kind in _TWO_QUBIT_GATES and len(checked_qubits) != 2:
             raise CircuitDiagramError(
                 f"operation {index} gate {kind!r} requires exactly two qubits"
+            )
+        if normalized_kind in _THREE_QUBIT_GATES and len(checked_qubits) != 3:
+            raise CircuitDiagramError(
+                f"operation {index} gate {kind!r} requires exactly three qubits"
             )
         operations.append({
             "kind": normalized_kind,
@@ -265,7 +270,9 @@ def render_circuit_svg(
                 f'<text x="{x}" y="{y + 4}" text-anchor="middle" fill="{stroke}" '
                 f'font-size="13" font-weight="700">{label}</text>',
             ])
-            if target_index == len(qubits) - 1 and kind in {"rx", "ry", "rz", "xxphase"}:
+            if target_index == len(qubits) - 1 and kind in {
+                "cp", "cry", "rx", "ry", "rz", "xxphase",
+            }:
                 svg.append(
                     f'<text x="{x}" y="{y + 34}" text-anchor="middle" class="muted" '
                     f'font-size="10">{html.escape(_angle_label(angle))}</text>'

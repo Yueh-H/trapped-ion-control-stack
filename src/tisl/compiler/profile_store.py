@@ -2,12 +2,12 @@
 
 ## 為什麼需要這一層
 
-在這之前，能用的 profile 只有寫死在 :mod:`tisl.compiler.profiles` 裡的兩個
-參考值。那對 demo 夠用，對「接上一台真的機器」完全不夠——一份校正值必須
+早期能用的 profile 只有寫死在 :mod:`tisl.compiler.profiles` 裡的
+內建參考值。那對 demo 夠用，對「接上一台真的機器」完全不夠——一份校正值必須
 **是一個可以版本控管、可以 diff、可以被 hash 進證據包的檔案**，
 而不是一段 Python。
 
-## 兩個來源，不會互相覆蓋
+## 兩類來源，不會互相覆蓋
 
 ``builtin()``
     :mod:`tisl.compiler.profiles` 產生的參考設定。永遠可用，即使是

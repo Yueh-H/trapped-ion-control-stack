@@ -59,6 +59,7 @@ QToolTip { background: #ffffff; color: #1f2937; border: 1px solid #b9c7d6; }
 def run_gui(
     *,
     api_url: str,
+    bearer_token: str | None = None,
     start_server: bool = False,
     server_host: str = "127.0.0.1",
     server_port: int = 8420,
@@ -80,7 +81,7 @@ def run_gui(
     application.setApplicationName("TISL Control Studio")
     application.setOrganizationName("TISL")
     application.setStyleSheet(STYLE)
-    window = ControlStudio(ApiClient(api_url))
+    window = ControlStudio(ApiClient(api_url, bearer_token=bearer_token))
     window.show()
     try:
         return int(application.exec())

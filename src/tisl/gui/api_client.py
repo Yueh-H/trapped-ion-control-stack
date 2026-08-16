@@ -104,6 +104,25 @@ class ApiClient:
         self.base_url = normalized
         self.timeout_s = timeout_s
         self._bearer_token = bearer_token
+        self._parsed_base_url = parsed
+
+    @property
+    def physical_control_transport_error(self) -> str:
+        """Explain why protected physical-control calls would be unsafe."""
+
+        if self._parsed_base_url.scheme == "https" or _is_loopback_hostname(
+            self._parsed_base_url.hostname
+        ):
+            return ""
+        return (
+            "physical-control requests require HTTPS or a loopback tunnel; "
+            "remote plain HTTP is refused"
+        )
+
+    def _assert_physical_control_transport(self) -> None:
+        error = self.physical_control_transport_error
+        if error:
+            raise ApiError(error)
 
     def _url(self, path: str) -> str:
         suffix = path if path.startswith("/") else f"/{path}"
@@ -191,11 +210,13 @@ class ApiClient:
     def hardware_status(self) -> dict[str, Any]:
         """Return the authenticated physical-control status document."""
 
+        self._assert_physical_control_transport()
         return cast(dict[str, Any], self.get("/hardware/status"))
 
     def prepare_hardware_run(self, run_config: dict[str, Any]) -> dict[str, Any]:
         """Prepare a content-addressed plan without causing hardware output."""
 
+        self._assert_physical_control_transport()
         return cast(dict[str, Any], self.post("/hardware/runs/prepare", run_config))
 
     def start_hardware_run(
@@ -207,6 +228,7 @@ class ApiClient:
     ) -> dict[str, Any]:
         """Start one exact prepared plan with an out-of-band approval."""
 
+        self._assert_physical_control_transport()
         return cast(
             dict[str, Any],
             self.post("/hardware/runs/start", {
@@ -219,6 +241,7 @@ class ApiClient:
     def latch_software_inhibit(self, reason: str) -> dict[str, Any]:
         """Latch the server software inhibit; this is not a physical E-stop."""
 
+        self._assert_physical_control_transport()
         return cast(
             dict[str, Any],
             self.post("/hardware/software-inhibit", {"reason": reason}),

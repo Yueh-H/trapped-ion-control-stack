@@ -135,35 +135,10 @@ def main() -> int:
             f"missing={sorted(EXPECTED_FILES - actual_files)}, "
             f"unexpected={sorted(actual_files - EXPECTED_FILES)}"
         )
-    if (SITE / "VERSION").read_text(encoding="utf-8").strip() != "v3.1.1":
-        fail("site/VERSION is not v3.1.1")
+    if (SITE / "VERSION").read_text(encoding="utf-8").strip() != "v3.1.2":
+        fail("site/VERSION is not v3.1.2")
     if (SITE / "index.html").read_bytes() != (SITE / "portfolio.html").read_bytes():
         fail("index.html must be the byte-identical public portfolio entry")
-
-    scaleup = (SITE / "scaleup.html").read_text(encoding="utf-8")
-    required_scaleup_contracts = {
-        "Scale-up is a coordination problem before it is a qubit-count problem.",
-        "Single control region",
-        "Multi-zone processor",
-        "Multiple controllers",
-        "Photonic modules",
-        "Global intent, local determinism",
-        "Topology &amp; ownership",
-        "Scheduling &amp; contention",
-        "Timing &amp; synchronization",
-        "Calibration coupling",
-        "Failure &amp; observability",
-        "One shuttle request, two defensible terminal states.",
-        "TERMINAL · READY_IN_ZONE_B · NEXT_GATE_ADMITTED",
-        "TERMINAL · HANDOFF_REJECTED · DOWNSTREAM_BLOCKED",
-        "this is a software coordination contract for a future transport backend.",
-        "The complexity bars are a qualitative design model, not a performance benchmark.",
-    }
-    missing_scaleup_contracts = required_scaleup_contracts - {item for item in required_scaleup_contracts if item in scaleup}
-    if missing_scaleup_contracts:
-        fail(f"scaleup.html misses coordination contracts: {sorted(missing_scaleup_contracts)}")
-    if "Thousands of registered qubits—through sharded control, not one giant shot." in scaleup:
-        fail("scaleup.html still leads with the retired qubit-count narrative")
 
     for page in sorted(SITE.glob("*.html")):
         audit_page(page)

@@ -74,6 +74,28 @@ def test_at_least_one_example_is_two_dimensional():
     assert any(len(scan["axes"]) == 2 for scan in scan_store.builtin().values())
 
 
+def test_two_qubit_parity_profile_uses_one_closed_32_interval_phase_cycle():
+    scan = scan_store.load(scan_store.PARITY_PHASE_SCAN_ID)
+
+    assert scan["adapter"] == "artiq_program"
+    assert scan["analysis"] == "parity_phase"
+    assert scan["qubits"] == [0, 1]
+    assert "h q[0]" in scan["qasm"]
+    assert "cx q[0], q[1]" in scan["qasm"]
+    assert scan["axes"] == [{
+        "block": "gate:rz",
+        "param": "phase_turns",
+        "start": 0.0,
+        "stop": 1.0,
+        "points": scan_store.PARITY_PHASE_POINT_COUNT,
+    }]
+    axis = ScanAxis.from_dict(scan["axes"][0])
+    assert len(axis.values()) == 33
+    assert axis.values()[0] == 0.0
+    assert axis.values()[-1] == 1.0
+    assert axis.values()[1] - axis.values()[0] == pytest.approx(1 / 32)
+
+
 def test_physics_profiles_reference_registered_models_and_analyses():
     known_models = {item["model_id"] for item in experiment_catalog()}
     known_analyses = set(analysis_names())

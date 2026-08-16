@@ -88,6 +88,17 @@ def _describe_abstract_circuit(circuit: Circuit) -> dict[str, Any]:
     }
 
 
+def describe_abstract_circuit(qasm: str) -> dict[str, Any]:
+    """Return the compiler-owned abstract representation without a device profile.
+
+    This is the bounded, read-only seam used by circuit-library previews.  Keeping
+    the description here prevents GUI galleries from independently interpreting
+    QASM or inventing a second gate-classification rule.
+    """
+
+    return _describe_abstract_circuit(parse_qasm(qasm))
+
+
 def _describe_primitive_circuit(program: NativeProgram) -> dict[str, Any]:
     return {
         "representation": "primitive",

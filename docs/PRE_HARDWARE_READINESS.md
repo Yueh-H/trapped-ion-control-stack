@@ -208,8 +208,19 @@ plant-network control appliance.
 - `ApiClient` can attach a bearer token and provides hardware status, prepare,
   start, software-inhibit, and durable-event helpers. Its JSON and SSE transports
   share a no-redirect opener: every 3xx is an `ApiError`, preventing cross-origin
-  credential forwarding and HTTPS-to-HTTP downgrade. The shipped PyQt GUI does
-  not expose physical START; helper availability is not operator authorization.
+  credential forwarding and HTTPS-to-HTTP downgrade. Remote physical-control
+  helpers refuse plain HTTP before network I/O; use deployment-owned HTTPS or a
+  loopback tunnel.
+- The PyQt GUI lists a physical Circuit backend only when the server catalog says
+  it accepts QASM through `/hardware/runs/prepare`. It then requires healthy,
+  uninhibited, audit-verified, idle status before PREPARE; displays the complete
+  server-owned plan and safety documents; recomputes its SHA-256; and keeps START
+  disabled until the operator reviews the plan, types the complete matching hash,
+  and supplies an externally issued, plan-bound one-time approval. Changing the
+  QASM, profile, backend, Circuit shots, or workspace invalidates the plan.
+- The GUI does not grant approvals and ships no real physical adapter. Its STOP
+  control is still graceful cancellation, not an E-stop or interlock. Therefore
+  the presence of the workflow does not change the physical-output NO-GO decision.
 - The PyQt `STOP RUN` control requests graceful cancellation. It is not the
   authenticated software-inhibit endpoint and must never be labeled or wired as
   an E-stop.

@@ -264,3 +264,27 @@ def test_client_never_sends_a_bearer_token_over_remote_plain_http():
     assert ApiClient(
         "https://control.example", bearer_token="operator-token",
     ).base_url == "https://control.example"
+
+
+def test_physical_helpers_refuse_remote_plain_http_before_network_io(monkeypatch):
+    def unexpected_network(*_args, **_kwargs):
+        raise AssertionError("physical helper attempted remote plain-HTTP network I/O")
+
+    monkeypatch.setattr(
+        "tisl.gui.api_client._NO_REDIRECT_OPENER.open", unexpected_network,
+    )
+    client = ApiClient("http://control.example:8420")
+
+    operations = (
+        client.hardware_status,
+        lambda: client.prepare_hardware_run({"adapter": "physical"}),
+        lambda: client.start_hardware_run(
+            plan_sha256="a" * 64,
+            approval_id="approval-1",
+            idempotency_key="start-1",
+        ),
+        lambda: client.latch_software_inhibit("operator requested stop"),
+    )
+    for operation in operations:
+        with pytest.raises(ApiError, match="require HTTPS or a loopback tunnel"):
+            operation()

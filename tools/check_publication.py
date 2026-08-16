@@ -88,6 +88,21 @@ KNOWN_TOKEN = re.compile(
 SAFE_FIXTURE = re.compile(
     r"(?i)^(?:<[^>]+>|\$\{[^}]+\}|(?:bad|wrong)(?:\s+token)?|(?:test|dummy|example|operator|server|must-not|redacted|not-a-secret)[-_].*)$"
 )
+PAGES_ARTIFACT_FILES = frozenset({
+    ".nojekyll",
+    "VERSION",
+    "architecture.html",
+    "fullstack.html",
+    "index.html",
+    "portfolio.html",
+    "scaleup.html",
+    "scope.html",
+    "verification.html",
+})
+PAGES_BOUNDARY_MARKERS = (
+    'aria-label="Evidence boundary"',
+    "physical-ion verified capability count: 0",
+)
 
 
 @dataclass(frozen=True)
@@ -367,12 +382,38 @@ def check_fresh_history(root: Path) -> list[Finding]:
     return [Finding("fresh-history", ".git", f"public snapshot must contain exactly one root commit; found {count} commits and {len(roots)} roots")]
 
 
+def _is_claim_bounded_pages_artifact(root: Path) -> bool:
+    """Recognize the exact, allowlisted static Pages publication shape."""
+
+    files = {
+        path.relative_to(root).as_posix()
+        for path in _candidate_paths(root)
+        if path.is_file() and not path.is_symlink()
+    }
+    if files != PAGES_ARTIFACT_FILES:
+        return False
+    for relative in sorted(PAGES_ARTIFACT_FILES):
+        if not relative.endswith(".html"):
+            continue
+        text = (root / relative).read_text(encoding="utf-8")
+        if any(marker not in text for marker in PAGES_BOUNDARY_MARKERS):
+            return False
+    return True
+
+
 def check_claim_boundaries(root: Path) -> list[Finding]:
+    path = root / "capabilities.yaml"
+    if not path.is_file():
+        if _is_claim_bounded_pages_artifact(root):
+            return []
+        raise RuntimeError(
+            "capabilities.yaml is required unless the tree is the exact "
+            "claim-bounded GitHub Pages artifact"
+        )
     try:
         import yaml
     except ModuleNotFoundError as exc:
         raise RuntimeError("PyYAML is required for claim-boundary validation") from exc
-    path = root / "capabilities.yaml"
     payload = yaml.safe_load(path.read_text(encoding="utf-8"))
     findings = []
     for item in payload.get("evidence_items", []):

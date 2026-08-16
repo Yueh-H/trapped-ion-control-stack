@@ -8,8 +8,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PyQt6.QtTest import QSignalSpy, QTest
-from PyQt6.QtWidgets import QApplication, QDoubleSpinBox
+from PyQt6.QtWidgets import QApplication, QDoubleSpinBox, QLineEdit
 
+from tisl.contracts import sha256_of
+from tisl.gui.defaults import CIRCUIT_PRESETS
 from tisl.gui.fullstack_tab import FullstackTab
 from tisl.gui.structured_views import JsonArrayTableEditor
 
@@ -23,13 +25,44 @@ def application():
 def tab(application: QApplication):
     widget = FullstackTab()
     widget.set_catalog({
-        "profiles": [{
-            "device_id": "magic-reference",
-            "modality": "microwave_nearfield",
-            "addressing": "spectral",
-            "laser_free_scope": "gates",
-            "sha256": "f" * 64,
-        }],
+        "profiles": [
+            {
+                "device_id": "magic-reference",
+                "modality": "microwave_nearfield",
+                "addressing": "spectral",
+                "laser_free_scope": "gates",
+                "n_qubits": 2,
+                "sha256": "f" * 64,
+            },
+            {
+                "device_id": "software-reference-8q",
+                "modality": "microwave_nearfield",
+                "addressing": "spectral",
+                "laser_free_scope": "gates",
+                "n_qubits": 8,
+                "notes": ["synthetic software compilation/simulation context"],
+                "sha256": "e" * 64,
+            },
+        ],
+        "profile_details": {
+            "magic-reference": {
+                "device_id": "magic-reference",
+                "modality": "microwave_nearfield",
+                "addressing": "spectral",
+                "laser_free_scope": "gates",
+                "n_qubits": 2,
+                "sha256": "f" * 64,
+            },
+            "software-reference-8q": {
+                "device_id": "software-reference-8q",
+                "modality": "microwave_nearfield",
+                "addressing": "spectral",
+                "laser_free_scope": "gates",
+                "n_qubits": 8,
+                "notes": ["synthetic software compilation/simulation context"],
+                "sha256": "e" * 64,
+            },
+        },
         "devices": {"devices": []},
         "control_optimizers": [{
             "optimizer_id": "rabi_pi_pulse",
@@ -144,6 +177,235 @@ def test_autocalibration_preview_references_only_a_server_run(tab: FullstackTab)
         "recipe_id": "rabi_pi_time",
         "run_id": "20260806-000000-rabi-0001",
     }]
+
+
+def test_circuit_profiles_include_honest_rb_and_2q_parity_samples(
+    tab: FullstackTab,
+) -> None:
+    assert tab.sections.currentWidget() is tab.circuit_page
+    assert tab.circuit_preset.accessibleName() == "Quantum circuit profile"
+    assert tab.compile_button.text() == "Compile preview"
+    assert "does not execute" in tab.compile_button.toolTip()
+    assert tab.circuit_run_button.text() == "Run circuit → show results"
+    assert tab.circuit_page.isAncestorOf(tab.circuit_input_group)
+    assert not tab.input_parameters_page.isAncestorOf(tab.circuit_input_group)
+    assert [
+        tab.circuit_preset.itemData(index)
+        for index in range(1, tab.circuit_preset.count())
+    ] == [preset.preset_id for preset in CIRCUIT_PRESETS]
+
+    bell = next(item for item in CIRCUIT_PRESETS if item.preset_id == "bell_phi_plus")
+    assert bell.experiment_kind == "parity_check"
+    assert "2Q parity check" in bell.label
+    bell_index = tab.circuit_preset.findData(bell.preset_id)
+    tab._load_circuit_preset(bell_index)
+    assert tab.qasm.toPlainText() == bell.qasm
+    assert "counts alone do not prove entanglement" in tab.circuit_preset_note.text()
+    tab.prepare_circuit_result()
+    assert tab.circuit_livepoint.tabs.currentWidget() is tab.circuit_livepoint.view(
+        "parity"
+    )
+
+    parity_samples = {
+        item.preset_id: item
+        for item in CIRCUIT_PRESETS
+        if item.experiment_kind == "parity_check"
+    }
+    assert set(parity_samples) == {"bell_phi_plus", "bell_psi_plus"}
+    assert parity_samples["bell_phi_plus"].expected_states == ("00", "11")
+    assert parity_samples["bell_psi_plus"].expected_states == ("01", "10")
+
+    rb = next(item for item in CIRCUIT_PRESETS if item.experiment_kind == "rb_sample")
+    rb_index = tab.circuit_preset.findData(rb.preset_id)
+    tab._load_circuit_preset(rb_index)
+    assert tab.qasm.toPlainText() == rb.qasm
+    assert "not a uniformly sampled RB" in tab.circuit_preset_note.text()
+    assert tab.qasm.toPlainText().count("measure") == 1
+
+    tab.qasm.setPlainText("qubit[1] q;\nmeasure q[0];\n// operator draft\n")
+    assert tab.circuit_preset.currentIndex() == 0
+    assert "Custom QASM" in tab.circuit_preset_note.text()
+
+
+def test_inline_circuit_run_control_emits_the_window_owned_action(
+    tab: FullstackTab,
+) -> None:
+    requested = QSignalSpy(tab.run_circuit_requested)
+    tab.circuit_run_button.setEnabled(True)
+
+    tab.circuit_run_button.click()
+
+    assert len(requested) == 1
+
+
+def test_physical_circuit_requires_status_plan_hash_and_one_time_approval(
+    tab: FullstackTab,
+) -> None:
+    status_requests = QSignalSpy(tab.hardware_status_requested)
+    starts = QSignalSpy(tab.hardware_start_requested)
+    tab._set_backend_catalog([{
+        "backend_id": "physical_qasm",
+        "accepted_program_kinds": ["qasm"],
+        "synthetic": False,
+        "requires_human_approval": True,
+        "submission_path": "/api/v1/hardware/runs/prepare",
+        "max_claim_level": "electrically_verified",
+        "summary": "test-only physical-shaped lane",
+    }])
+
+    assert tab.backend_uses_hardware_control()
+    assert not tab.hardware_execution_panel.isHidden()
+    assert len(status_requests) >= 1
+    assert not tab.hardware_can_prepare()
+    tab.show_hardware_status({
+        "software_inhibit": {"latched": False},
+        "degraded": False,
+        "audit": {"verified": True},
+        "active_hardware_runs": [],
+        "physical_output_authorized_by_status": False,
+    })
+    assert tab.hardware_can_prepare()
+
+    fingerprint = "f" * 64
+    request_id = tab.begin_hardware_prepare(fingerprint)
+    plan_body = {
+        "schema": "tisl.hardware-plan/v1",
+        "adapter": "physical_qasm",
+        "config": {
+            "adapter": "physical_qasm",
+            "shots": tab.circuit_shots.value(),
+            "analysis": "snapshot",
+            "axes": [],
+            "extras": {"qasm": tab.qasm.toPlainText()},
+        },
+        "readiness": {"ready": True},
+        "safety_documents": {
+            "limits": {"shots_max": 1000},
+            "calibration": {"revision": 1},
+            "command_manifest": {"commands": ["measure"]},
+        },
+        "adapter_capability": {
+            "synthetic": False,
+            "requires_human_approval": True,
+        },
+    }
+    plan = {**plan_body, "plan_sha256": sha256_of(plan_body)}
+    assert tab.show_hardware_plan(
+        plan, request_fingerprint=fingerprint, request_id=request_id,
+    )
+    assert tab.hardware_plan_view.payload == plan
+    assert not tab.hardware_start_button.isEnabled()
+    assert tab.hardware_approval_id.echoMode() == QLineEdit.EchoMode.Password
+
+    tab.hardware_plan_reviewed.setChecked(True)
+    tab.hardware_plan_confirmation.setText(plan["plan_sha256"])
+    tab.hardware_approval_id.setText("one-time-approval")
+    assert tab.hardware_start_button.isEnabled()
+    tab.hardware_start_button.click()
+
+    assert len(starts) == 1
+    request = starts[0][0]
+    assert request["plan_sha256"] == plan["plan_sha256"]
+    assert request["approval_id"] == "one-time-approval"
+    assert request["idempotency_key"].startswith("circuit-hw-")
+
+
+def test_circuit_shots_are_independent_workspace_input(tab: FullstackTab) -> None:
+    tab.circuit_shots.setValue(777)
+    assert tab.circuit_shots_value() == 777
+    assert tab.parameter_workspace_patch()["values"]["circuit.shots"] == 777
+
+
+def test_profile_selection_loads_the_exact_circuit_editor_draft(
+    tab: FullstackTab,
+) -> None:
+    swap = next(item for item in CIRCUIT_PRESETS if item.preset_id == "cnot_swap_2q")
+    swap_index = tab.circuit_preset.findData(swap.preset_id)
+    tab.circuit_preset.setCurrentIndex(swap_index)
+    tab.circuit_preset.activated.emit(swap_index)
+
+    assert tab.sections.currentWidget() is tab.circuit_page
+    assert tab.circuit_preset.currentData() == swap.preset_id
+    assert tab.qasm.toPlainText() == swap.qasm
+    assert "SWAP" in tab.circuit_preset.currentText()
+
+
+def test_large_catalog_circuit_selects_synthetic_8q_profile_without_switching_back(
+    tab: FullstackTab,
+) -> None:
+    profile_changes: list[str] = []
+    tab.profile_changed.connect(profile_changes.append)
+    assert tab.profile.currentData() == "magic-reference"
+
+    ghz_8q = next(item for item in CIRCUIT_PRESETS if item.preset_id == "ghz_8q")
+    tab._load_circuit_preset(tab.circuit_preset.findData(ghz_8q.preset_id))
+
+    assert tab.profile.currentData() == "software-reference-8q"
+    assert profile_changes == ["software-reference-8q"]
+    assert "Synthetic auto-selection" in tab.circuit_preset_note.text()
+    assert "software-reference-8q" in tab.circuit_preset_note.text()
+    assert "does not claim hardware capacity" in tab.circuit_preset_note.text()
+
+    bell = next(item for item in CIRCUIT_PRESETS if item.preset_id == "bell_phi_plus")
+    tab._load_circuit_preset(tab.circuit_preset.findData(bell.preset_id))
+
+    assert tab.profile.currentData() == "software-reference-8q"
+    assert profile_changes == ["software-reference-8q"]
+    assert "Synthetic auto-selection" not in tab.circuit_preset_note.text()
+
+
+def test_fullstack_results_show_typed_state_counts_and_evidence(
+    tab: FullstackTab,
+) -> None:
+    tab.sections.setCurrentWidget(tab.input_parameters_page)
+    tab._set_circuit_results_expanded(False)
+    assert not tab.circuit_results_expanded()
+    assert "collapsed" in tab.circuit_results_toggle.accessibleName()
+
+    tab.prepare_circuit_result()
+    assert tab.sections.currentWidget() is tab.circuit_page
+    assert tab.circuit_results_expanded()
+    assert "expanded" in tab.circuit_results_toggle.accessibleName()
+    assert tab.circuit_results_toggle.property("panelState") == "expanded"
+    assert tab.circuit_livepoint.tabs.currentWidget() is tab.circuit_livepoint.view(
+        "state_counts"
+    )
+
+    tab.circuit_run_submitted("circuit-run-1")
+    tab.handle_circuit_stream_event("point", {
+        "index": 0,
+        "x": 0.0,
+        "coordinates": {},
+        "shots": 20,
+        "counts": [9, 1, 2, 8],
+        "readout_qubits": [0, 1],
+        "per_qubit": [],
+    })
+    assert tab.circuit_result_run_id.text() == "circuit-run-1"
+    assert tab.circuit_livepoint.state_counts_chart._bars == [
+        ("|00⟩", 9.0),
+        ("|01⟩", 2.0),
+        ("|10⟩", 1.0),
+        ("|11⟩", 8.0),
+    ]
+
+    tab.finish_circuit_result({
+        "terminal_state": "completed",
+        "evidence": {
+            "claim_level": "software_simulated",
+            "does_not_prove": ["hardware execution"],
+        },
+    })
+    assert "COMPLETED" in tab.circuit_result_status.text()
+    assert "software_simulated" in tab.circuit_result_status.text()
+    assert "20 displayed shots" in tab.circuit_result_status.text()
+    assert "Does not prove" in tab.circuit_result_evidence.section_names
+
+    tab.circuit_results_toggle.click()
+    assert not tab.circuit_results_expanded()
+    assert "collapsed" in tab.circuit_results_toggle.accessibleDescription()
+    tab.circuit_results_toggle.click()
+    assert tab.circuit_results_expanded()
 
 
 def test_late_automation_and_autocal_responses_from_an_old_workspace_are_discarded(
@@ -306,6 +568,33 @@ def _control_result(*, profile_hash: str = "f" * 64) -> dict:
     }
 
 
+def test_circuit_compile_fingerprint_gates_submission_readiness(tab: FullstackTab):
+    requests: list[tuple[dict, str, int]] = []
+    readiness: list[bool] = []
+    tab.compile_requested.connect(
+        lambda body, fingerprint, request_id: requests.append(
+            (body, fingerprint, request_id)
+        )
+    )
+    tab.circuit_compile_ready_changed.connect(readiness.append)
+
+    tab._compile()
+    _body, fingerprint, request_id = requests[-1]
+    result = _compile_result()
+    result["readout_qubits"] = [0]
+    tab.show_compile_result(
+        result,
+        request_fingerprint=fingerprint,
+        request_id=request_id,
+    )
+
+    assert tab.circuit_compile_is_current()
+    assert readiness[-1] is True
+    tab.qasm.setPlainText(tab.qasm.toPlainText() + "\n// newer operator draft")
+    assert not tab.circuit_compile_is_current()
+    assert readiness[-1] is False
+
+
 def test_late_compile_response_cannot_replace_a_new_qasm_preview(tab: FullstackTab):
     requests: list[tuple[dict, str, int]] = []
     tab.compile_requested.connect(
@@ -384,8 +673,8 @@ def test_auto_compile_debounces_rapid_profile_changes(tab: FullstackTab):
         tab.profile.addItem(profile_id, profile_id)
 
     tab.auto_compile.setChecked(True)
-    tab.profile.setCurrentIndex(1)
-    tab.profile.setCurrentIndex(2)
+    tab.profile.setCurrentIndex(tab.profile.findData("profile-b"))
+    tab.profile.setCurrentIndex(tab.profile.findData("profile-c"))
 
     QTest.qWait(150)
     assert requests == []

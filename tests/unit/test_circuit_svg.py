@@ -94,18 +94,33 @@ def test_renderer_fails_closed_on_invalid_or_unbounded_contracts(payload: dict, 
 
 @pytest.mark.parametrize("kind,qubits,match", [
     ("cx", [0], "exactly two"),
+    ("cp", [0], "exactly two"),
+    ("cry", [0], "exactly two"),
     ("rx", [0, 1], "exactly one"),
     ("measure", [0, 1], "exactly one"),
     ("xxphase", [0], "exactly two"),
+    ("ccx", [0, 1], "exactly three"),
 ])
 def test_renderer_rejects_known_gates_with_wrong_arity(kind: str, qubits: list[int], match: str):
     with pytest.raises(CircuitDiagramError, match=match):
         render_circuit_svg({
-            "n_qubits": 2,
+            "n_qubits": 3,
             "operations": [{
                 "kind": kind, "gate_class": "primitive", "qubits": qubits, "angle": 0.0,
             }],
         }, title="Wrong arity")
+
+
+def test_renderer_labels_parameterized_controlled_gate_angles():
+    diagram = render_circuit_svg({
+        "n_qubits": 2,
+        "operations": [{
+            "kind": "cp", "gate_class": "abstract",
+            "qubits": [0, 1], "angle": 1.5707963267948966,
+        }],
+    }, title="Controlled phase")
+
+    assert "π/2".encode() in diagram.svg
 
 
 def test_renderer_rejects_xml_forbidden_characters_in_titles():

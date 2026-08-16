@@ -80,8 +80,10 @@ domain 與 contract tests。
 ## 7. 實體設備階段
 
 ARTIQ gateway、interlock、TLS/Auth、credential lifecycle、network policy 與 commissioning 是
-deployment project，不是 synthetic repository 的假資料功能。只有在確定 target hardware、
-owner、safety documents 與 rollback procedure 後才開始；完成之前 UI 不提供 physical START。
+deployment project，不是 synthetic repository 的假資料功能。GUI 已提供 fail-closed 的
+Prepare → 完整 plan review → 外部一次性 approval → Start 軟體邊界，但只有 server catalog
+明示 approval-gated QASM lane 時才出現；沒有 real adapter、independent interlock 與 onsite
+commissioning 前仍是 physical NO-GO，不能把按鈕存在解讀成設備已獲准上線。
 
 ## 8. 可翻案條件
 

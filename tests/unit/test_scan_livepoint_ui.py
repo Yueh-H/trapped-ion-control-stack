@@ -76,13 +76,16 @@ def test_scan_splitter_persists_dragged_sizes_and_restores_collapsible_panes(
             first.livepoint.tabs.tabText(index)
             for index in range(first.livepoint.tabs.count())
         ] == [
+            "State counts",
             "Probability per qubit",
             "Mean count per qubit",
             "Photon histogram",
             "Joint population",
             "Parity",
         ]
-        assert first.livepoint.tabs.currentWidget() is first.livepoint.view("probability")
+        assert first.livepoint.tabs.currentWidget() is first.livepoint.view(
+            "state_counts"
+        )
         assert first.input_parameters_page is first.run_monitor_page
 
         # setSizes plus the signal handler is the deterministic equivalent of a
@@ -188,10 +191,11 @@ def test_livepoint_per_qubit_views_use_only_typed_telemetry(
             panel.mean_count_chart,
             panel.probability_chart,
             panel.joint_population_chart,
-            panel.parity_chart,
         ):
             assert chart._show_points
             assert not chart._connect_points
+        assert panel.parity_chart._show_points
+        assert panel.parity_chart._connect_points
         assert panel.histogram_chart._render_mode == "bars"
 
         panel.add_point(
@@ -484,6 +488,117 @@ def test_joint_population_and_parity_come_only_from_typed_joint_counts(
         })
         assert panel.joint_population_chart._series == {}
         assert panel.parity_chart._series == {}
+    finally:
+        panel.close()
+        panel.deleteLater()
+        _pump(application)
+
+
+def test_state_counts_preserve_raw_shots_and_support_point_selection(
+    application: QApplication,
+) -> None:
+    panel = LivePointPanel()
+    panel.show()
+    try:
+        panel.add_point({
+            "index": 4,
+            "x": 0.0,
+            "coordinates": {},
+            "shots": 10,
+            "counts": [3, 7],
+            "readout_qubits": [4],
+            "per_qubit": [],
+        })
+        panel.add_point({
+            "index": 5,
+            "x": 1.25,
+            "coordinates": {"rabi.detuning": 1.25},
+            "shots": 10,
+            "counts": [4, 2, 1, 3],
+            "readout_qubits": [0, 2],
+            "per_qubit": [],
+        })
+        _pump(application)
+
+        view = panel.view("state_counts")
+        assert view.point_selector.count() == 2
+        assert "rabi.detuning=1.25" in view.point_selector.currentText()
+        assert panel.state_counts_chart._bars == [
+            ("|00⟩", 4.0),
+            ("|01⟩", 1.0),
+            ("|10⟩", 2.0),
+            ("|11⟩", 3.0),
+        ]
+        assert panel.state_counts_table.rowCount() == 4
+        assert [
+            panel.state_counts_table.item(row, 1).text() for row in range(4)
+        ] == ["4", "1", "2", "3"]
+        assert [
+            panel.state_counts_table.item(row, 2).text() for row in range(4)
+        ] == ["0.400000", "0.100000", "0.200000", "0.300000"]
+        assert "LSB first" in view.summary.text()
+
+        view.point_selector.setCurrentIndex(0)
+        _pump(application)
+        assert panel.state_counts_chart._bars == [("|0⟩", 3.0), ("|1⟩", 7.0)]
+        assert "10 shots" in view.summary.text()
+        assert "q[4]" in view.summary.text()
+
+        # Invalid transport-level counts never reach a presentation view.
+        panel.reset()
+        panel.add_point({
+            "x": 2.0,
+            "shots": 10,
+            "counts": [5, 4],
+            "readout_qubits": [0],
+            "per_qubit": [],
+        })
+        assert panel.snapshot().state_counts == ()
+        assert panel.state_counts_chart._bars == []
+
+        panel.add_point({
+            "x": 3.0,
+            "shots": 1,
+            "counts": [1, 0],
+            "readout_qubits": [True],
+            "per_qubit": [],
+        })
+        assert panel.snapshot().state_counts == ()
+
+        for point_index in range(65):
+            panel.add_point({
+                "index": point_index,
+                "x": float(point_index),
+                "shots": 1,
+                "counts": [1, 0],
+                "readout_qubits": [0],
+                "per_qubit": [],
+            })
+        assert len(panel.snapshot().state_counts) == 64
+        assert panel.snapshot().state_counts[0].point_index == 1
+        assert view.point_selector.count() == 64
+    finally:
+        panel.close()
+        panel.deleteLater()
+        _pump(application)
+
+
+@pytest.mark.parametrize("readout_qubits", [[True], [-1], [0.5], ["0"], ["bad"]])
+def test_state_counts_reject_malformed_readout_qubit_ids_without_coercion(
+    application: QApplication,
+    readout_qubits: list[object],
+) -> None:
+    panel = LivePointPanel()
+    try:
+        panel.add_point({
+            "x": 0.0,
+            "shots": 1,
+            "counts": [1, 0],
+            "readout_qubits": readout_qubits,
+            "per_qubit": [],
+        })
+        assert panel.snapshot().state_counts == ()
+        assert panel.state_counts_chart._bars == []
     finally:
         panel.close()
         panel.deleteLater()

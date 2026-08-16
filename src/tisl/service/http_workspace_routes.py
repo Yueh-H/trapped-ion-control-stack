@@ -148,7 +148,10 @@ class WorkspaceRoutes:
                 f"value {WorkspaceValue.SCAN_READOUT_SOURCE!r}",
                 409,
             )
-        if "program" not in str(payload.get("adapter", "")):
+        # Program capability is declared by the request document, not encoded in
+        # an adapter's spelling.  This keeps external physical QASM plugins from
+        # having to put the word ``program`` in their stable backend id.
+        if type(extras.get("qasm")) is not str:
             return
 
         def sequence_without_qasm(value: Any) -> Any:
@@ -179,10 +182,16 @@ class WorkspaceRoutes:
         """Bind both synthetic and physical preparation to the same active inputs."""
 
         workspace = self._validate_parameter_workspace_reference(payload)
+        extras = payload.get("extras")
+        circuit_one_shot = (
+            payload.get("axes") == []
+            and payload.get("analysis") == "snapshot"
+            and isinstance(extras, dict)
+            and type(extras.get("qasm")) is str
+        )
         for workspace_key, payload_field in (
             (WorkspaceValue.SCAN_ADAPTER, "adapter"),
             (WorkspaceValue.SCAN_ANALYSIS, "analysis"),
-            (WorkspaceValue.SCAN_SHOTS, "shots"),
             (WorkspaceValue.SCAN_SEED, "seed"),
             (WorkspaceValue.SCAN_AXES, "axes"),
             (WorkspaceValue.SCAN_QUBITS, "qubits"),
@@ -193,6 +202,20 @@ class WorkspaceRoutes:
                 workspace_key=workspace_key,
                 payload_field=payload_field,
             )
+        # Circuit one-shots have their own operator-facing shot budget.  Older
+        # workspaces without the additive key remain compatible by retaining the
+        # historical Scan binding until the Circuit editor is saved once.
+        shots_key = (
+            WorkspaceValue.CIRCUIT_SHOTS
+            if circuit_one_shot and WorkspaceValue.CIRCUIT_SHOTS in workspace.values
+            else WorkspaceValue.SCAN_SHOTS
+        )
+        self._bind_workspace_value(
+            workspace,
+            payload,
+            workspace_key=shots_key,
+            payload_field="shots",
+        )
         self._bind_workspace_selection(
             workspace,
             payload,

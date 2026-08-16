@@ -32,6 +32,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 VENV_ROOT = ROOT / ".ci-venvs"
+LOCK_DIR = ROOT / ".tisl" / "local-ci.lock"
 
 # The hosted matrix. `lint`, `typing`, coverage and the publication scan run on
 # the newest entry there, so they run on the newest entry here too.
@@ -57,6 +58,59 @@ class Result:
 
 
 RESULTS: list[Result] = []
+
+
+def acquire_local_ci_lock() -> bool:
+    """Own the shared workspace lock, or accept an exact inherited token."""
+
+    inherited_dir = os.environ.get("TISL_LOCAL_CI_LOCK_DIR")
+    inherited_pid = os.environ.get("TISL_LOCAL_CI_LOCK_PID")
+    pid_file = LOCK_DIR / "pid"
+    inherited_live = False
+    if inherited_pid and inherited_pid.isdigit():
+        try:
+            os.kill(int(inherited_pid), 0)
+        except OSError:
+            pass
+        else:
+            inherited_live = True
+    if (
+        inherited_dir == str(LOCK_DIR)
+        and inherited_pid
+        and inherited_live
+        and pid_file.is_file()
+        and pid_file.read_text(encoding="utf-8").strip() == inherited_pid
+    ):
+        return False
+
+    LOCK_DIR.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        LOCK_DIR.mkdir()
+    except FileExistsError as exc:
+        recorded = pid_file.read_text(encoding="utf-8").strip() if pid_file.is_file() else "?"
+        raise RuntimeError(
+            f"another local CI command is running (or its lock is stale): "
+            f"{LOCK_DIR} (pid {recorded})"
+        ) from exc
+    try:
+        pid_file.write_text(f"{os.getpid()}\n", encoding="utf-8")
+    except BaseException:
+        LOCK_DIR.rmdir()
+        raise
+    os.environ["TISL_LOCAL_CI_LOCK_DIR"] = str(LOCK_DIR)
+    os.environ["TISL_LOCAL_CI_LOCK_PID"] = str(os.getpid())
+    return True
+
+
+def release_local_ci_lock(owned: bool) -> None:
+    if not owned:
+        return
+    pid_file = LOCK_DIR / "pid"
+    recorded = pid_file.read_text(encoding="utf-8").strip() if pid_file.is_file() else ""
+    if recorded != str(os.getpid()):
+        raise RuntimeError(f"refusing to remove a local CI lock owned by pid {recorded or '?'}")
+    pid_file.unlink()
+    LOCK_DIR.rmdir()
 
 
 def record(job: str, name: str, status: str, detail: str = "") -> bool:
@@ -424,4 +478,12 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        lock_owned = acquire_local_ci_lock()
+    except RuntimeError as exc:
+        print(exc, file=sys.stderr)
+        sys.exit(1)
+    try:
+        sys.exit(main())
+    finally:
+        release_local_ci_lock(lock_owned)

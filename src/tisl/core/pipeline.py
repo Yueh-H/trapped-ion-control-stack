@@ -16,7 +16,7 @@ import threading
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
-from typing import NoReturn
+from typing import NoReturn, Protocol, runtime_checkable
 
 from ..contracts import (
     Acceptance,
@@ -54,6 +54,13 @@ from .ports import (
 
 #: 分析器：吃 (x 值, y 值) 回傳擬合參數。純函式，不碰 I/O。
 Analyzer = Callable[[list[float], list[float]], dict[str, float]]
+
+
+@runtime_checkable
+class PointAwareAnalyzer(Protocol):
+    """Analyzer that derives its scalar observable from complete LivePoints."""
+
+    def analyze_points(self, points: list[LivePoint]) -> dict[str, float]: ...
 #: 驗收規則：吃擬合結果回傳 Acceptance。
 AcceptanceRule = Callable[[dict[str, float]], Acceptance]
 #: Hardware-boundary observation.  These payloads are adapter reports, not
@@ -1008,15 +1015,20 @@ class Pipeline:
         finally:
             # 這個區塊必須執行，否則被中斷的執行不會留下證據。
             if ctx.points and terminal is not TerminalState.FAILED:
-                xs = [p.x for p in ctx.points]
-                ys = [p.y for p in ctx.points]
                 try:
                     with self._span(
                         "analyze",
                         component="pipeline",
                         attributes={"points": len(ctx.points)},
                     ):
-                        fit = _canonicalize_fit(self._analyzer(xs, ys))
+                        if isinstance(self._analyzer, PointAwareAnalyzer):
+                            raw_fit = self._analyzer.analyze_points(ctx.points)
+                        else:
+                            raw_fit = self._analyzer(
+                                [point.x for point in ctx.points],
+                                [point.y for point in ctx.points],
+                            )
+                        fit = _canonicalize_fit(raw_fit)
                 except Exception as exc:  # noqa: BLE001
                     fit = {}
                     if terminal is TerminalState.COMPLETED:

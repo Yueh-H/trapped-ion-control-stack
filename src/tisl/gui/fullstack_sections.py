@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSpinBox,
     QSplitter,
     QTableWidget,
     QTabWidget,
@@ -32,6 +33,8 @@ from PyQt6.QtWidgets import (
 )
 
 from .circuit_svg import CircuitSvgView
+from .defaults import CIRCUIT_PRESETS
+from .livepoint import LivePointPanel
 from .structured_views import (
     AutoCalibrationContractView,
     AutomationContractView,
@@ -117,7 +120,6 @@ class FullstackSectionBuilder:
         heading.setWordWrap(True)
         heading.setObjectName("analysisNotice")
         layout.addWidget(heading)
-        layout.addWidget(tab.circuit_input_group)
 
         identity = QGroupBox("Profile identity")
         identity_form = QFormLayout(identity)
@@ -169,13 +171,61 @@ class FullstackSectionBuilder:
         tab = self.host
         page = QWidget()
         layout = QVBoxLayout(page)
+        pane_controls = QHBoxLayout()
+        pane_controls.addStretch()
+        tab.circuit_results_toggle = QPushButton("Show Results")
+        tab.circuit_results_toggle.setCheckable(True)
+        tab.circuit_results_toggle.setAccessibleName(
+            "Show circuit results panel; currently collapsed"
+        )
+        tab.circuit_results_toggle.setAccessibleDescription(
+            "Circuit results panel is collapsed. Activate to expand it on the right."
+        )
+        tab.circuit_results_toggle.clicked.connect(tab.toggle_circuit_results_panel)
+        pane_controls.addWidget(tab.circuit_results_toggle)
+        layout.addLayout(pane_controls)
+
+        tab.circuit_splitter = QSplitter(Qt.Orientation.Horizontal)
+        tab.circuit_splitter.setObjectName("circuitWorkspaceSplitter")
+        tab.circuit_splitter.setAccessibleName("Circuit editor and results")
+        tab.circuit_editor_panel = QWidget()
+        circuit_layout = QVBoxLayout(tab.circuit_editor_panel)
+        circuit_layout.setContentsMargins(0, 0, 0, 0)
+
         editor_group = QGroupBox("OpenQASM subset")
         editor_layout = QVBoxLayout(editor_group)
+        preset_row = QHBoxLayout()
+        preset_row.addWidget(QLabel("Circuit profile"))
+        tab.circuit_preset = QComboBox()
+        tab.circuit_preset.setAccessibleName("Quantum circuit profile")
+        tab.circuit_preset.setToolTip(
+            "Select a compiler-supported circuit profile and load its exact QASM."
+        )
+        tab.circuit_preset.addItem("Custom QASM", None)
+        for preset in CIRCUIT_PRESETS:
+            tab.circuit_preset.addItem(
+                f"{preset.collection} · {preset.label}",
+                preset.preset_id,
+            )
+        reference_index = tab.circuit_preset.findData(CIRCUIT_PRESETS[0].preset_id)
+        tab.circuit_preset.setCurrentIndex(reference_index)
+        tab.circuit_preset.activated.connect(tab._load_circuit_preset)
+        preset_row.addWidget(tab.circuit_preset, 1)
+        tab.circuit_preset_note = QLabel(CIRCUIT_PRESETS[0].note)
+        tab.circuit_preset_note.setWordWrap(True)
+        tab.circuit_preset_note.setObjectName("analysisNotice")
+        preset_row.addWidget(tab.circuit_preset_note, 2)
+        editor_layout.addLayout(preset_row)
         tab.qasm = QPlainTextEdit(self.default_qasm)
         tab.qasm.textChanged.connect(tab._compile_input_changed)
         editor_layout.addWidget(tab.qasm)
-        compile_button = QPushButton("Compile now")
-        compile_button.setObjectName("primaryButton")
+        compile_button = QPushButton("Compile preview")
+        compile_button.setAccessibleName(
+            "Compile Abstract and Primitive circuit previews without running shots"
+        )
+        compile_button.setToolTip(
+            "Update the compiler previews only; this does not execute a circuit."
+        )
         compile_button.clicked.connect(tab._compile)
         tab.compile_button = compile_button
         tab.auto_compile = QCheckBox("Auto compile")
@@ -190,8 +240,48 @@ class FullstackSectionBuilder:
         actions.addWidget(compile_button)
         actions.addWidget(tab.auto_compile)
         actions.addWidget(tab.compile_summary, 1)
+        actions.addWidget(QLabel("Shots"))
+        tab.circuit_shots = QSpinBox()
+        tab.circuit_shots.setRange(1, 10_000_000)
+        tab.circuit_shots.setValue(200)
+        tab.circuit_shots.setKeyboardTracking(False)
+        tab.circuit_shots.setAccessibleName("Circuit execution shots")
+        tab.circuit_shots.setToolTip(
+            "Independent one-shot circuit budget; changing it does not change Scan shots."
+        )
+        tab.circuit_shots.valueChanged.connect(tab._circuit_shots_changed)
+        actions.addWidget(tab.circuit_shots)
+        tab.parity_phase_scan_button = QPushButton(
+            "Open 33-point parity phase scan"
+        )
+        tab.parity_phase_scan_button.setAccessibleName(
+            "Open the two-qubit 33-point parity phase profile in Scan"
+        )
+        tab.parity_phase_scan_button.setToolTip(
+            "Load the backend-owned phase-scan profile; this does not submit a run."
+        )
+        tab.parity_phase_scan_button.setVisible(False)
+        tab.parity_phase_scan_button.clicked.connect(
+            lambda _checked=False: tab.parity_phase_scan_requested.emit()
+        )
+        actions.addWidget(tab.parity_phase_scan_button)
+        tab.circuit_run_button = QPushButton("Run circuit → show results")
+        tab.circuit_run_button.setObjectName("primaryButton")
+        tab.circuit_run_button.setAccessibleName(
+            "Run the current circuit and show state-count results"
+        )
+        tab.circuit_run_button.setToolTip(
+            "Submit one software-simulated circuit run and automatically expand Results."
+        )
+        tab.circuit_run_button.setEnabled(False)
+        tab.circuit_run_button.clicked.connect(
+            lambda _checked=False: tab.run_circuit_requested.emit()
+        )
+        actions.addWidget(tab.circuit_run_button)
         editor_layout.addLayout(actions)
+        editor_layout.addWidget(self._hardware_execution_panel())
         tab.circuit_input_group = editor_group
+        circuit_layout.addWidget(editor_group)
 
         tab.circuit_views = QTabWidget()
         tab.circuit_views.setObjectName("circuitRepresentations")
@@ -246,14 +336,157 @@ class FullstackSectionBuilder:
         tab.circuit_views.addTab(abstract_representation, "Abstract Circuit")
         tab.circuit_views.addTab(primitive_representation, "Primitive Circuit")
         tab.circuit_views.addTab(tab.timing, "Pulse Schedule")
-        layout.addWidget(tab.circuit_views, 1)
+        circuit_layout.addWidget(tab.circuit_views, 1)
         tab.compile_details = StructuredContractView(
             "Compiled contract will appear here.",
             accessible_name="Compiled circuit details",
         )
         tab.compile_details.setMaximumHeight(250)
-        layout.addWidget(tab.compile_details)
+        circuit_layout.addWidget(tab.compile_details)
+
+        tab.circuit_results_panel = self._circuit_results_panel()
+        tab.circuit_splitter.addWidget(tab.circuit_editor_panel)
+        tab.circuit_splitter.addWidget(tab.circuit_results_panel)
+        tab.circuit_splitter.setCollapsible(0, False)
+        tab.circuit_splitter.setCollapsible(1, True)
+        tab.circuit_splitter.setStretchFactor(0, 3)
+        tab.circuit_splitter.setStretchFactor(1, 2)
+        tab.circuit_splitter.splitterMoved.connect(tab._circuit_splitter_moved)
+        layout.addWidget(tab.circuit_splitter, 1)
+        tab._circuit_results_panel_expanded = False
+        tab._last_circuit_results_width = 560
+        tab._set_circuit_results_expanded(False)
         return page
+
+    def _hardware_execution_panel(self) -> QWidget:
+        """Build the fail-closed PREPARE/review/approval/START surface."""
+
+        tab = self.host
+        panel = QGroupBox("Physical execution · approval gated")
+        panel.setObjectName("hardwareExecutionPanel")
+        layout = QVBoxLayout(panel)
+        notice = QLabel(
+            "Physical output uses the authenticated hardware control plane only: "
+            "PREPARE captures an exact immutable plan, an external authority issues "
+            "one approval bound to that plan, and START rechecks readiness. This GUI "
+            "and STOP RUN are not a physical E-stop or certified interlock."
+        )
+        notice.setWordWrap(True)
+        notice.setObjectName("analysisNotice")
+        layout.addWidget(notice)
+
+        status_row = QHBoxLayout()
+        tab.hardware_status_summary = QLabel("Hardware status has not been checked.")
+        tab.hardware_status_summary.setWordWrap(True)
+        status_row.addWidget(tab.hardware_status_summary, 1)
+        tab.hardware_status_refresh = QPushButton("Refresh hardware status")
+        tab.hardware_status_refresh.clicked.connect(tab._request_hardware_status)
+        status_row.addWidget(tab.hardware_status_refresh)
+        layout.addLayout(status_row)
+
+        plan_form = QFormLayout()
+        tab.hardware_plan_sha = QLabel("—")
+        tab.hardware_plan_sha.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        tab.hardware_plan_sha.setAccessibleName("Prepared hardware plan SHA-256")
+        tab.hardware_plan_state = QLabel("No hardware plan prepared.")
+        tab.hardware_plan_state.setWordWrap(True)
+        plan_form.addRow("Plan SHA-256", tab.hardware_plan_sha)
+        plan_form.addRow("Plan state", tab.hardware_plan_state)
+        layout.addLayout(plan_form)
+
+        tab.hardware_plan_view = StructuredContractView(
+            "PREPARE the current circuit to inspect readiness, limits, calibration, "
+            "command manifest, resources, timeout, and hashes.",
+            accessible_name="Prepared physical execution plan",
+        )
+        tab.hardware_plan_view.setMinimumHeight(240)
+        layout.addWidget(tab.hardware_plan_view)
+
+        approval = QGroupBox("One-time START authorization")
+        approval_layout = QFormLayout(approval)
+        tab.hardware_plan_reviewed = QCheckBox(
+            "I reviewed this exact plan, safety documents, and external interlock state"
+        )
+        tab.hardware_plan_reviewed.toggled.connect(tab._hardware_start_fields_changed)
+        tab.hardware_plan_confirmation = QLineEdit()
+        tab.hardware_plan_confirmation.setPlaceholderText(
+            "Paste the complete 64-character plan SHA-256"
+        )
+        tab.hardware_plan_confirmation.setMaxLength(64)
+        tab.hardware_plan_confirmation.textChanged.connect(
+            tab._hardware_start_fields_changed
+        )
+        tab.hardware_approval_id = QLineEdit()
+        tab.hardware_approval_id.setEchoMode(QLineEdit.EchoMode.Password)
+        tab.hardware_approval_id.setPlaceholderText(
+            "Out-of-band, plan-bound, single-use approval"
+        )
+        tab.hardware_approval_id.setMaxLength(512)
+        tab.hardware_approval_id.textChanged.connect(tab._hardware_start_fields_changed)
+        tab.hardware_idempotency_key = QLineEdit()
+        tab.hardware_idempotency_key.setReadOnly(True)
+        tab.hardware_idempotency_key.setAccessibleName(
+            "Server start idempotency key"
+        )
+        approval_layout.addRow(tab.hardware_plan_reviewed)
+        approval_layout.addRow("Confirm plan SHA", tab.hardware_plan_confirmation)
+        approval_layout.addRow("One-time approval", tab.hardware_approval_id)
+        approval_layout.addRow("Idempotency key", tab.hardware_idempotency_key)
+        tab.hardware_start_button = QPushButton("START APPROVED HARDWARE RUN")
+        tab.hardware_start_button.setObjectName("gracefulStopButton")
+        tab.hardware_start_button.setEnabled(False)
+        tab.hardware_start_button.setAccessibleName(
+            "Start the exact approved physical execution plan"
+        )
+        tab.hardware_start_button.clicked.connect(tab._request_hardware_start)
+        approval_layout.addRow(tab.hardware_start_button)
+        layout.addWidget(approval)
+
+        panel.hide()
+        tab.hardware_execution_panel = panel
+        return panel
+
+    def _circuit_results_panel(self) -> QWidget:
+        """Build the collapsible result surface embedded beside the circuit."""
+
+        tab = self.host
+        panel = QGroupBox("Circuit Results")
+        panel.setObjectName("circuitResultsPanel")
+        panel.setAccessibleName("Circuit results panel")
+        layout = QVBoxLayout(panel)
+        explanation = QLabel(
+            "Each row and bar is a computational-basis readout outcome from the "
+            "typed run stream. Counts are not a complete quantum-state reconstruction; "
+            "tomography requires measurements in additional bases."
+        )
+        explanation.setWordWrap(True)
+        explanation.setObjectName("analysisNotice")
+        layout.addWidget(explanation)
+
+        identity = QGroupBox("Circuit run")
+        identity_layout = QFormLayout(identity)
+        tab.circuit_result_run_id = QLabel("—")
+        tab.circuit_result_run_id.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        tab.circuit_result_status = QLabel("No circuit run yet.")
+        tab.circuit_result_status.setWordWrap(True)
+        identity_layout.addRow("Run ID", tab.circuit_result_run_id)
+        identity_layout.addRow("Status", tab.circuit_result_status)
+        layout.addWidget(identity)
+
+        tab.circuit_result_views = QTabWidget()
+        tab.circuit_livepoint = LivePointPanel()
+        tab.circuit_result_evidence = StructuredContractView(
+            "Evidence will appear after the circuit run settles.",
+            accessible_name="Circuit run evidence",
+        )
+        tab.circuit_result_views.addTab(tab.circuit_livepoint, "State counts && views")
+        tab.circuit_result_views.addTab(tab.circuit_result_evidence, "Evidence")
+        layout.addWidget(tab.circuit_result_views, 1)
+        return panel
 
     def optimization_page(self) -> QWidget:
         tab = self.host

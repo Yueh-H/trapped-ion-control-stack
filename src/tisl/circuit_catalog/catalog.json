@@ -1,0 +1,313 @@
+{
+  "schema_version": "tisl.circuit-catalog/v1",
+  "entries": [
+    {
+      "preset_id": "identity_zero",
+      "label": "Identity / |0⟩ baseline",
+      "category": "Baseline",
+      "resource": "qasm/1q/dark.qasm",
+      "reference_path": "scripts/circuits/1q/dark.qasm",
+      "n_qubits": 1,
+      "measured_qubits": [0],
+      "expected_states": ["0"],
+      "note": "No coherent gate; establishes the computational-basis |0⟩ baseline."
+    },
+    {
+      "preset_id": "single_plus",
+      "label": "Single-qubit |+⟩",
+      "category": "Single-qubit",
+      "resource": "qasm/1q/h.qasm",
+      "reference_path": "scripts/circuits/1q/h.qasm",
+      "n_qubits": 1,
+      "measured_qubits": [0],
+      "expected_states": ["0", "1"],
+      "note": "Hadamard preparation with balanced ideal computational-basis support."
+    },
+    {
+      "preset_id": "single_rx_half",
+      "label": "RX(π/2) balanced readout",
+      "category": "Single-qubit",
+      "resource": "qasm/1q/rabi_half.qasm",
+      "reference_path": "scripts/circuits/1q/rabi_half.qasm",
+      "n_qubits": 1,
+      "measured_qubits": [0],
+      "expected_states": ["0", "1"],
+      "note": "A native half rotation with an ideal 50/50 Z-basis distribution."
+    },
+    {
+      "preset_id": "single_t_state",
+      "label": "Single-qubit H–T–H phase probe",
+      "category": "Single-qubit",
+      "resource": "qasm/1q/t_state.qasm",
+      "reference_path": "scripts/circuits/1q/t_state.qasm",
+      "n_qubits": 1,
+      "measured_qubits": [0],
+      "expected_states": ["0", "1"],
+      "note": "Non-Clifford T phase becomes an unequal Z-basis population after the second Hadamard."
+    },
+    {
+      "preset_id": "single_x",
+      "label": "Single-qubit |1⟩",
+      "category": "Single-qubit",
+      "resource": "qasm/1q/x.qasm",
+      "reference_path": "scripts/circuits/1q/x.qasm",
+      "n_qubits": 1,
+      "measured_qubits": [0],
+      "expected_states": ["1"],
+      "note": "One X gate prepares the deterministic bright state."
+    },
+    {
+      "preset_id": "single_y",
+      "label": "Single-qubit Y |1⟩",
+      "category": "Single-qubit",
+      "resource": "qasm/1q/y.qasm",
+      "reference_path": "scripts/circuits/1q/y.qasm",
+      "n_qubits": 1,
+      "measured_qubits": [0],
+      "expected_states": ["1"],
+      "note": "One Y gate prepares |1⟩ up to phase and checks the orthogonal rotation axis."
+    },
+    {
+      "preset_id": "bell_phi_plus",
+      "label": "2Q parity check · Bell even (+1)",
+      "category": "Entanglement",
+      "resource": "qasm/2q/bell.qasm",
+      "reference_path": "scripts/circuits/2q/bell.qasm",
+      "n_qubits": 2,
+      "measured_qubits": [0, 1],
+      "expected_states": ["00", "11"],
+      "note": "Even-parity Bell sample: ideal Z-basis counts occupy |00⟩ and |11⟩, so computational-basis parity is +1. Z-basis counts alone do not prove entanglement, Bell coherence, or physical gate fidelity."
+    },
+    {
+      "preset_id": "bell_psi_plus",
+      "label": "2Q parity check · Bell odd (−1)",
+      "category": "Entanglement",
+      "resource": "qasm/2q/bell_minus.qasm",
+      "reference_path": "scripts/circuits/2q/bell_minus.qasm",
+      "n_qubits": 2,
+      "measured_qubits": [0, 1],
+      "expected_states": ["01", "10"],
+      "note": "Odd-parity Bell sample: ideal Z-basis counts occupy |01⟩ and |10⟩, so computational-basis parity is −1. It is a parity contrast, not tomography or physical gate-fidelity evidence."
+    },
+    {
+      "preset_id": "cnot_chain_3q",
+      "label": "Three-qubit CNOT chain |111⟩",
+      "category": "Multi-qubit",
+      "resource": "qasm/2q/cnot_chain.qasm",
+      "reference_path": "scripts/circuits/2q/cnot_chain.qasm",
+      "n_qubits": 3,
+      "measured_qubits": [0, 1, 2],
+      "expected_states": ["111"],
+      "note": "Propagates one q0 excitation through two consecutive CNOTs."
+    },
+    {
+      "preset_id": "cnot_swap_2q",
+      "label": "Two-qubit SWAP",
+      "category": "Two-qubit",
+      "resource": "qasm/2q/swap.qasm",
+      "reference_path": "scripts/circuits/2q/swap.qasm",
+      "n_qubits": 2,
+      "measured_qubits": [0, 1],
+      "expected_states": ["01"],
+      "note": "Moves the initial q0 excitation to q1; displayed state digits are q0-first."
+    },
+    {
+      "preset_id": "uniform_2q",
+      "label": "Two-qubit uniform superposition",
+      "category": "Two-qubit",
+      "resource": "qasm/2q/uniform2.qasm",
+      "reference_path": "scripts/circuits/2q/uniform2.qasm",
+      "n_qubits": 2,
+      "measured_qubits": [0, 1],
+      "expected_states": ["00", "01", "10", "11"],
+      "note": "Independent Hadamards populate all four computational-basis outcomes."
+    },
+    {
+      "preset_id": "bernstein_vazirani_2q",
+      "label": "Bernstein–Vazirani · hidden string 11",
+      "category": "Algorithms",
+      "resource": "qasm/algo/bernstein_vazirani_2.qasm",
+      "reference_path": "scripts/circuits/algo/bernstein_vazirani_2.qasm",
+      "n_qubits": 3,
+      "measured_qubits": [0, 1],
+      "expected_states": ["11"],
+      "note": "Two query qubits recover hidden string 11 while ancilla q2 remains unmeasured."
+    },
+    {
+      "preset_id": "deutsch_1q",
+      "label": "Deutsch · balanced oracle",
+      "category": "Algorithms",
+      "resource": "qasm/algo/deutsch.qasm",
+      "reference_path": "scripts/circuits/algo/deutsch.qasm",
+      "n_qubits": 2,
+      "measured_qubits": [0],
+      "expected_states": ["1"],
+      "note": "The balanced f(x)=x oracle decodes query q0 to |1⟩; ancilla q1 is not measured."
+    },
+    {
+      "preset_id": "deutsch_jozsa_2q",
+      "label": "Deutsch–Jozsa · two-query balanced oracle",
+      "category": "Algorithms",
+      "resource": "qasm/algo/deutsch_jozsa_2.qasm",
+      "reference_path": "scripts/circuits/algo/deutsch_jozsa_2.qasm",
+      "n_qubits": 3,
+      "measured_qubits": [0, 1],
+      "expected_states": ["11"],
+      "note": "A balanced two-query oracle decodes q0 and q1 to the deterministic state 11."
+    },
+    {
+      "preset_id": "grover_2q",
+      "label": "Grover search · two qubits",
+      "category": "Algorithms",
+      "resource": "qasm/algo/grover2.qasm",
+      "reference_path": "scripts/circuits/algo/grover2.qasm",
+      "n_qubits": 2,
+      "measured_qubits": [0, 1],
+      "expected_states": ["11"],
+      "note": "Marks and amplifies target state 11 using two controlled-Z operations."
+    },
+    {
+      "preset_id": "qft_2q",
+      "label": "Quantum Fourier transform · two qubits",
+      "category": "Algorithms",
+      "resource": "qasm/algo/qft2.qasm",
+      "reference_path": "scripts/circuits/algo/qft2.qasm",
+      "n_qubits": 2,
+      "measured_qubits": [0, 1],
+      "expected_states": ["00", "01", "10", "11"],
+      "note": "Two-qubit QFT exercises controlled phase and final wire-order SWAP."
+    },
+    {
+      "preset_id": "qft_3q",
+      "label": "Quantum Fourier transform · three qubits",
+      "category": "Algorithms",
+      "resource": "qasm/algo/qft3.qasm",
+      "reference_path": "scripts/circuits/algo/qft3.qasm",
+      "n_qubits": 3,
+      "measured_qubits": [0, 1, 2],
+      "expected_states": ["000", "001", "010", "011", "100", "101", "110", "111"],
+      "note": "Three-qubit QFT of input 001 has uniform Z-basis support with non-trivial phases."
+    },
+    {
+      "preset_id": "toffoli_3q",
+      "label": "Toffoli · CCX truth-table case",
+      "category": "Algorithms",
+      "resource": "qasm/algo/toffoli.qasm",
+      "reference_path": "scripts/circuits/algo/toffoli.qasm",
+      "n_qubits": 3,
+      "measured_qubits": [0, 1, 2],
+      "expected_states": ["111"],
+      "note": "Both controls start bright, so CCX deterministically flips target q2."
+    },
+    {
+      "preset_id": "ghz_3q",
+      "label": "GHZ · three qubits",
+      "category": "Entanglement",
+      "resource": "qasm/entangle/ghz3.qasm",
+      "reference_path": "scripts/circuits/entangle/ghz3.qasm",
+      "n_qubits": 3,
+      "measured_qubits": [0, 1, 2],
+      "expected_states": ["000", "111"],
+      "note": "Three-ion GHZ support; Z-basis counts alone do not establish coherence."
+    },
+    {
+      "preset_id": "ghz_4q",
+      "label": "GHZ · four qubits",
+      "category": "Entanglement",
+      "resource": "qasm/entangle/ghz4.qasm",
+      "reference_path": "scripts/circuits/entangle/ghz4.qasm",
+      "n_qubits": 4,
+      "measured_qubits": [0, 1, 2, 3],
+      "expected_states": ["0000", "1111"],
+      "note": "Four-ion GHZ chain with all qubits measured in q0-first order."
+    },
+    {
+      "preset_id": "ghz_5q",
+      "label": "GHZ · five qubits",
+      "category": "Entanglement",
+      "resource": "qasm/entangle/ghz5.qasm",
+      "reference_path": "scripts/circuits/entangle/ghz5.qasm",
+      "n_qubits": 5,
+      "measured_qubits": [0, 1, 2, 3, 4],
+      "expected_states": ["00000", "11111"],
+      "note": "Five-ion GHZ chain with ideal support on the two uniform bitstrings."
+    },
+    {
+      "preset_id": "ghz_6q",
+      "label": "GHZ · six qubits",
+      "category": "Entanglement",
+      "resource": "qasm/entangle/ghz6.qasm",
+      "reference_path": "scripts/circuits/entangle/ghz6.qasm",
+      "n_qubits": 6,
+      "measured_qubits": [0, 1, 2, 3, 4, 5],
+      "expected_states": ["000000", "111111"],
+      "note": "Six-ion GHZ chain for a wider synthetic profile."
+    },
+    {
+      "preset_id": "ghz_8q",
+      "label": "GHZ · eight qubits",
+      "category": "Entanglement",
+      "resource": "qasm/entangle/ghz8.qasm",
+      "reference_path": "scripts/circuits/entangle/ghz8.qasm",
+      "n_qubits": 8,
+      "measured_qubits": [0, 1, 2, 3, 4, 5, 6, 7],
+      "expected_states": ["00000000", "11111111"],
+      "note": "Eight-ion GHZ software scenario; it does not claim an eight-ion physical device."
+    },
+    {
+      "preset_id": "w_3q",
+      "label": "W state · three qubits",
+      "category": "Entanglement",
+      "resource": "qasm/entangle/w3.qasm",
+      "reference_path": "scripts/circuits/entangle/w3.qasm",
+      "n_qubits": 3,
+      "measured_qubits": [0, 1, 2],
+      "expected_states": ["001", "010", "100"],
+      "note": "Three equal single-excitation amplitudes exercise a controlled-Y rotation."
+    },
+    {
+      "preset_id": "x_all_8q",
+      "label": "Eight-qubit all-bright product state",
+      "category": "Multi-qubit",
+      "resource": "qasm/nq/x_all8.qasm",
+      "reference_path": "scripts/circuits/nq/x_all8.qasm",
+      "n_qubits": 8,
+      "measured_qubits": [0, 1, 2, 3, 4, 5, 6, 7],
+      "expected_states": ["11111111"],
+      "note": "Applies X to every qubit as a deterministic eight-bit readout check."
+    },
+    {
+      "preset_id": "x_alternating_8q",
+      "label": "Eight-qubit alternating X pattern",
+      "category": "Multi-qubit",
+      "resource": "qasm/nq/x_alt8.qasm",
+      "reference_path": "scripts/circuits/nq/x_alt8.qasm",
+      "n_qubits": 8,
+      "measured_qubits": [0, 1, 2, 3, 4, 5, 6, 7],
+      "expected_states": ["10101010"],
+      "note": "Drives even-indexed qubits; q0-first display yields 10101010."
+    },
+    {
+      "preset_id": "native_xx_pair",
+      "label": "Native XX(π/4) pair",
+      "category": "Native primitives",
+      "resource": "qasm/primitive/ms_only.qasm",
+      "reference_path": "scripts/circuits/primitive/ms_only.qasm",
+      "n_qubits": 2,
+      "measured_qubits": [0, 1],
+      "expected_states": ["00", "11"],
+      "note": "Current simulator convention uses exp(-i·θXX), so π/4 matches the reference rxx(π/2) Bell interaction."
+    },
+    {
+      "preset_id": "native_rabi_single",
+      "label": "Native Rabi π pulse",
+      "category": "Native primitives",
+      "resource": "qasm/primitive/rabi_single.qasm",
+      "reference_path": "scripts/circuits/primitive/rabi_single.qasm",
+      "n_qubits": 1,
+      "measured_qubits": [0],
+      "expected_states": ["1"],
+      "note": "Explicit numeric π rotation provides a primitive parser and execution smoke case."
+    }
+  ]
+}

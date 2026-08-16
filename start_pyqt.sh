@@ -49,6 +49,11 @@ fi
 echo "Using project virtual environment: ${VENV_DIR}"
 export PYTHONPATH="${PROJECT_DIR}/src${PYTHONPATH:+:${PYTHONPATH}}"
 
+if [[ -n "${TISL_API_URL:-}" ]]; then
+    echo "Using the explicitly configured TISL API at ${TISL_API_VALUE}"
+    exec "${PYTHON_BIN}" -m tisl.cli gui --api-url "${TISL_API_VALUE}"
+fi
+
 if "${PYTHON_BIN}" - "${TISL_API_VALUE}" <<'PY'
 import json
 import sys

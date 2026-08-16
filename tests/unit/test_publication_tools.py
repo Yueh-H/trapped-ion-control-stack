@@ -57,6 +57,42 @@ def test_strict_publication_scan_accepts_clean_single_root_history(tmp_path) -> 
     assert check_publication.run(tmp_path, require_fresh_history=False) == []
 
 
+def _write_pages_artifact(root: Path) -> None:
+    _git(root, "init", "--initial-branch=main")
+    for relative in check_publication.PAGES_ARTIFACT_FILES:
+        path = root / relative
+        if relative.endswith(".html"):
+            path.write_text(
+                '<main aria-label="Evidence boundary">'
+                "physical-ion verified capability count: 0"
+                "</main>\n",
+                encoding="utf-8",
+            )
+        elif relative == "VERSION":
+            path.write_text("v-test\n", encoding="utf-8")
+        else:
+            path.touch()
+    _git(root, "add", "--all")
+
+
+def test_tree_scan_accepts_exact_claim_bounded_pages_artifact(tmp_path) -> None:
+    _write_pages_artifact(tmp_path)
+
+    assert check_publication.run(tmp_path, include_history=False) == []
+
+
+def test_pages_artifact_shape_and_boundaries_fail_closed(tmp_path) -> None:
+    _write_pages_artifact(tmp_path)
+    (tmp_path / "scope.html").write_text("<main>unbounded claim</main>\n", encoding="utf-8")
+
+    try:
+        check_publication.run(tmp_path, include_history=False)
+    except RuntimeError as exc:
+        assert "exact claim-bounded GitHub Pages artifact" in str(exc)
+    else:
+        raise AssertionError("an unbounded Pages artifact must not pass publication scan")
+
+
 def test_local_hook_scans_staged_index_even_if_worktree_is_cleaned(tmp_path) -> None:
     _clean_repository(tmp_path)
     _copy_publication_guard(tmp_path)
@@ -238,6 +274,7 @@ def test_public_snapshot_allowlist_rejects_internal_and_generated_paths() -> Non
     assert build_public_snapshot._allowed("src/tisl/contracts/run.py")
     assert build_public_snapshot._allowed("docs/SUPPORT_MATRIX.md")
     assert build_public_snapshot._allowed("AGENTS.md")
+    assert build_public_snapshot._allowed("README.zh-TW.md")
     assert not build_public_snapshot._allowed("CLAUDE.md")
     assert not build_public_snapshot._allowed("docs/private_INVENTORY.md")
     assert not build_public_snapshot._allowed(lower_inventory)

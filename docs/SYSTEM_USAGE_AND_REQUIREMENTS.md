@@ -132,6 +132,9 @@ tisl-scan --output-format result scan.json
 `pmt0_counter`、`gradient_coil` 等名稱是 logical reference roles，不是現場 channel inventory、
 接線圖或校正值。
 
+`software-reference-8q` 是為 8-qubit catalog 電路提供編譯與模擬的 synthetic
+extrapolation；它不是八離子 topology、channel inventory、校正或 fidelity 的證據。
+
 ### 3.3 尚待接入的 real deployment targets
 
 | Target | 真實接入時至少要補 |
@@ -158,10 +161,10 @@ map 或 calibration。
 | FR-06 | Before／during／after lifecycle 與 observability | current | lifecycle、preflight、point、analysis、evidence、terminal events |
 | FR-07 | Typed multi-qubit telemetry | current / synthetic | joint counts、marginals、photon histogram、`y` coherence |
 | FR-08 | Evidence、raw artifact、record verification | current | config/profile/source/artifact hashes；dirty source 不冒充 traceable |
-| FR-09 | HTTP/SSE API 與 optional PyQt6 client | current / reference | loopback reference server；GUI 只透過 API |
+| FR-09 | HTTP/SSE API 與 optional PyQt6 client | current / reference | loopback reference server；GUI 只透過 API；Circuit Shots 獨立於 Scan |
 | FR-10 | Profile、device registry、parameter workspace | current / reference | versioned schema、bounds、canonical hashing；值不是實機校正 |
 | FR-11 | Calibration preview、automation profiles、optimization | current / synthetic preview | synthetic candidate 不可寫入 trusted-real baseline |
-| FR-12 | Physical prepare/start/stop safety boundary | pre-hardware software current；physical NO-GO | 尚無 real adapter、onsite interlock 或 independent hardware evidence |
+| FR-12 | Physical prepare/start/stop safety boundary | pre-hardware software current；GUI 有 exact-plan approval flow；physical NO-GO | 尚無 real adapter、onsite interlock 或 independent hardware evidence；STOP 非 E-stop |
 
 機器可讀的完整功能清單以 repository root 的 `capabilities.yaml` 為唯一真相源；生成的人類可讀
 總表是 [CAPABILITY_MAP.html](CAPABILITY_MAP.html)。

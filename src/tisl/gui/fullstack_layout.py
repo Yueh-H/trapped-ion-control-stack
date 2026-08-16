@@ -50,11 +50,11 @@ class FullstackLayoutMixin:
         self.input_parameters_page = self._input_parameters_page()
         self.optimization_page = self._optimization_page()
         self.registry_page = self._registry_page()
-        self.sections.addTab(self.input_parameters_page, "Input Parameters")
         self.sections.addTab(self.circuit_page, "Circuit")
+        self.sections.addTab(self.input_parameters_page, "Input Parameters")
         self.sections.addTab(self.optimization_page, "Optimization")
         self.sections.addTab(self.registry_page, "Device registry")
-        self.sections.setCurrentWidget(self.input_parameters_page)
+        self.sections.setCurrentWidget(self.circuit_page)
         # These pages are built by the same API-backed controller but mounted by
         # ControlStudio as first-class workspace tabs.
         self.automation_page = self._automation_page()

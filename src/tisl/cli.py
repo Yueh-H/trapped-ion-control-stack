@@ -437,6 +437,7 @@ def cmd_gui(args: argparse.Namespace) -> int:
     try:
         return run_gui(
             api_url=api_url,
+            bearer_token=os.environ.get("TISL_API_BEARER_TOKEN"),
             start_server=args.start_server,
             server_host=args.host,
             server_port=args.port,

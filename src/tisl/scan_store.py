@@ -24,6 +24,8 @@ from typing import Any
 
 #: 使用者掃描設定目錄的環境變數。
 SCAN_DIR_ENV = "TISL_SCAN_DIR"
+PARITY_PHASE_SCAN_ID = "18_magic_2q_parity_phase"
+PARITY_PHASE_POINT_COUNT = 33
 
 #: 一份掃描設定必須有的欄位。缺任何一個都拒絕——
 #: 一個沒有軸的「掃描」不是掃描。
@@ -32,6 +34,19 @@ REQUIRED_KEYS = ("id", "title", "adapter", "axes")
 _SEQUENCE_QASM = (
     "qubit[2] q;\nrx(pi) q[0];\ncx q[0], q[1];\n"
     "measure q[0];\nmeasure q[1];\n"
+)
+_PARITY_PHASE_QASM = (
+    "OPENQASM 3.0;\n"
+    'include "stdgates.inc";\n'
+    "qubit[2] q;\n"
+    "bit[2] c;\n"
+    "h q[0];\n"
+    "cx q[0], q[1];\n"
+    "rz(0) q[0];\n"
+    "h q[0];\n"
+    "h q[1];\n"
+    "measure q[0] -> c[0];\n"
+    "measure q[1] -> c[1];\n"
 )
 _SEQUENCE_BLOCKS: list[dict[str, Any]] = [
     {"block_id": block_id, "instance_id": block_id, "enabled": True, "parameters": {}}
@@ -301,6 +316,33 @@ _BUILTIN: tuple[dict[str, Any], ...] = (
         "axes": [{
             "block": "red_sideband", "param": "detuning_khz",
             "start": -108.0, "stop": -88.0, "points": 51,
+        }],
+    },
+    {
+        "id": PARITY_PHASE_SCAN_ID,
+        "title": "2Q parity phase scan（33-point closed cycle）",
+        "category": "Two-qubit validation",
+        "tags": ["parity", "phase scan", "Bell", "joint counts", "MAGIC"],
+        "note": (
+            "Prepare |Φ+⟩, sweep the compiled RZ analysis phase through one full "
+            "turn, rotate both qubits into the analysis basis, and compute parity "
+            "from typed joint counts. The 33rd point closes the 32-interval cycle; "
+            "it is shown and checked but not double-weighted by the fit. Software "
+            "counts do not prove physical Bell coherence, fidelity, or entanglement."
+        ),
+        "adapter": "artiq_program",
+        "analysis": "parity_phase",
+        "shots": 400,
+        "seed": 20260806,
+        "qubits": [0, 1],
+        "profile": "magic-reference",
+        "qasm": _PARITY_PHASE_QASM,
+        "axes": [{
+            "block": "gate:rz",
+            "param": "phase_turns",
+            "start": 0.0,
+            "stop": 1.0,
+            "points": PARITY_PHASE_POINT_COUNT,
         }],
     },
 )

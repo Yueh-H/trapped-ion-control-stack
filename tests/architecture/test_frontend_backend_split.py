@@ -106,7 +106,7 @@ def test_scan_and_fullstack_are_separate_native_tabs_with_schema_driven_controls
     fullstack = _sources(
         "fullstack_tab.py", "fullstack_layout.py", "fullstack_sections.py",
         "fullstack_workspace.py", "fullstack_circuit.py", "fullstack_automation.py",
-        "fullstack_control.py",
+        "fullstack_control.py", "fullstack_hardware.py",
     )
     assert 'self.tabs.addTab(self.scan, "Scan' in window
     assert 'self.tabs.addTab(self.fullstack, "Quantum Fullstack' in window
@@ -135,7 +135,7 @@ def test_operator_workspaces_do_not_use_raw_json_as_the_primary_ui():
     fullstack = _sources(
         "fullstack_tab.py", "fullstack_layout.py", "fullstack_sections.py",
         "fullstack_workspace.py", "fullstack_circuit.py", "fullstack_automation.py",
-        "fullstack_control.py",
+        "fullstack_control.py", "fullstack_hardware.py",
     )
     presentation = (GUI / "structured_views.py").read_text(encoding="utf-8")
 

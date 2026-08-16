@@ -158,7 +158,22 @@ class Circuit:
     def lower(self) -> NativeProgram:
         ops: list[NativeOp] = []
         for name, qubits, angle in self.gates:
-            ops.extend(_LOWERING[name](qubits, angle))
+            lowering = _LOWERING.get(name)
+            if lowering is None:
+                raise CircuitError(
+                    f"gate {name!r} has no lowering; supported: {list(SUPPORTED_GATES)}"
+                )
+            expected = _GATE_ARITY[name]
+            if len(qubits) != expected:
+                raise CircuitError(
+                    f"gate {name!r} needs exactly {expected} qubit target"
+                    f"{'s' if expected != 1 else ''}, got {len(qubits)}"
+                )
+            if expected > 1 and len(set(qubits)) != expected:
+                raise CircuitError(
+                    f"gate {name!r} needs {expected} distinct qubit targets, got {qubits}"
+                )
+            ops.extend(lowering(qubits, angle))
         return NativeProgram(ops=tuple(ops), n_qubits=self.n_qubits, source=self.name)
 
 
@@ -186,15 +201,19 @@ def _lower_z(qubits: tuple[int, ...], _angle: float) -> list[NativeOp]:
 
 
 def _lower_h(qubits: tuple[int, ...], _angle: float) -> list[NativeOp]:
-    """H = RY(π/2) · RX(π)。
+    """H = RX(π) · RY(π/2), with the rightmost pulse applied first.
 
     離子阱的原生集合裡沒有 H。用兩個原生旋轉合成是標準做法，
     而**哪一種分解**會影響誤差累積——所以它寫在這裡，有名字、可被測試，
     而不是散落在各個 backend 裡各做各的。
+
+    ``NativeOp`` is stored in execution order, so RY precedes RX below.  Under
+    the state-vector convention used by this package the result is ``-i H``;
+    the remaining factor is a physically irrelevant global phase.
     """
     return [
-        NativeOp(kind=RX, q1=qubits[0], angle=math.pi),
         NativeOp(kind=RY, q1=qubits[0], angle=math.pi / 2),
+        NativeOp(kind=RX, q1=qubits[0], angle=math.pi),
     ]
 
 
@@ -214,12 +233,93 @@ def _lower_cnot(qubits: tuple[int, ...], _angle: float) -> list[NativeOp]:
     ]
 
 
+def _lower_t(qubits: tuple[int, ...], _angle: float) -> list[NativeOp]:
+    """T = phase(π/4) = RZ(π/4), up to a global phase."""
+
+    return [NativeOp(kind=RZ, q1=qubits[0], angle=math.pi / 4)]
+
+
+def _lower_swap(qubits: tuple[int, ...], _angle: float) -> list[NativeOp]:
+    first, second = qubits
+    return [
+        *_lower_cnot((first, second), 0.0),
+        *_lower_cnot((second, first), 0.0),
+        *_lower_cnot((first, second), 0.0),
+    ]
+
+
+def _lower_cz(qubits: tuple[int, ...], _angle: float) -> list[NativeOp]:
+    control, target = qubits
+    return [
+        *_lower_h((target,), 0.0),
+        *_lower_cnot((control, target), 0.0),
+        *_lower_h((target,), 0.0),
+    ]
+
+
+def _lower_cp(qubits: tuple[int, ...], angle: float) -> list[NativeOp]:
+    """Controlled phase ``diag(1, 1, 1, exp(i·angle))``."""
+
+    control, target = qubits
+    return [
+        NativeOp(kind=RZ, q1=control, angle=angle / 2),
+        *_lower_cnot((control, target), 0.0),
+        NativeOp(kind=RZ, q1=target, angle=-angle / 2),
+        *_lower_cnot((control, target), 0.0),
+        NativeOp(kind=RZ, q1=target, angle=angle / 2),
+    ]
+
+
+def _lower_cry(qubits: tuple[int, ...], angle: float) -> list[NativeOp]:
+    control, target = qubits
+    return [
+        NativeOp(kind=RY, q1=target, angle=angle / 2),
+        *_lower_cnot((control, target), 0.0),
+        NativeOp(kind=RY, q1=target, angle=-angle / 2),
+        *_lower_cnot((control, target), 0.0),
+    ]
+
+
+def _lower_ccx(qubits: tuple[int, ...], _angle: float) -> list[NativeOp]:
+    """Exact Toffoli decomposition using H, CNOT, and ±π/4 Z rotations."""
+
+    control_a, control_b, target = qubits
+    return [
+        *_lower_h((target,), 0.0),
+        *_lower_cnot((control_b, target), 0.0),
+        NativeOp(kind=RZ, q1=target, angle=-math.pi / 4),
+        *_lower_cnot((control_a, target), 0.0),
+        NativeOp(kind=RZ, q1=target, angle=math.pi / 4),
+        *_lower_cnot((control_b, target), 0.0),
+        NativeOp(kind=RZ, q1=target, angle=-math.pi / 4),
+        *_lower_cnot((control_a, target), 0.0),
+        NativeOp(kind=RZ, q1=control_b, angle=math.pi / 4),
+        NativeOp(kind=RZ, q1=target, angle=math.pi / 4),
+        *_lower_h((target,), 0.0),
+        *_lower_cnot((control_a, control_b), 0.0),
+        NativeOp(kind=RZ, q1=control_a, angle=math.pi / 4),
+        NativeOp(kind=RZ, q1=control_b, angle=-math.pi / 4),
+        *_lower_cnot((control_a, control_b), 0.0),
+    ]
+
+
 _LOWERING: dict[str, Any] = {
     RX: _one(RX), RY: _one(RY), RZ: _one(RZ),
     IDLE: _one(IDLE), MEASURE: _one(MEASURE),
-    "x": _lower_x, "y": _lower_y, "z": _lower_z, "h": _lower_h,
+    "x": _lower_x, "y": _lower_y, "z": _lower_z,
+    "h": _lower_h, "t": _lower_t,
     "cx": _lower_cnot, "cnot": _lower_cnot,
+    "swap": _lower_swap, "cz": _lower_cz,
+    "cp": _lower_cp, "cry": _lower_cry, "ccx": _lower_ccx,
     XXPHASE: lambda qs, a: [NativeOp(kind=XXPHASE, q1=qs[0], q2=qs[1], angle=a)],
+}
+
+_GATE_ARITY: dict[str, int] = {
+    RX: 1, RY: 1, RZ: 1, IDLE: 1, MEASURE: 1,
+    "x": 1, "y": 1, "z": 1, "h": 1, "t": 1,
+    "cx": 2, "cnot": 2, "swap": 2, "cz": 2,
+    "cp": 2, "cry": 2, XXPHASE: 2,
+    "ccx": 3,
 }
 
 SUPPORTED_GATES: tuple[str, ...] = tuple(sorted(_LOWERING))
@@ -245,19 +345,26 @@ _RE_ROT = re.compile(
     re.I,
 )
 _RE_ONEQ = re.compile(
-    rf"(?P<gate>x|y|z|h)\s+(?P<q_name>{_IDENTIFIER})\[(?P<q_index>\d+)\]\s*;",
+    rf"(?P<gate>x|y|z|h|t)\s+(?P<q_name>{_IDENTIFIER})\[(?P<q_index>\d+)\]\s*;",
     re.I,
 )
-_RE_CX = re.compile(
-    rf"(?P<gate>cx|cnot)\s+"
+_RE_TWOQ = re.compile(
+    rf"(?P<gate>cx|cnot|cz|swap)\s+"
     rf"(?P<q1_name>{_IDENTIFIER})\[(?P<q1_index>\d+)\]\s*,\s*"
     rf"(?P<q2_name>{_IDENTIFIER})\[(?P<q2_index>\d+)\]\s*;",
     re.I,
 )
-_RE_XX = re.compile(
-    rf"xxphase\s*\(\s*(?P<angle>[^)]+?)\s*\)\s*"
+_RE_TWOQ_ANGLE = re.compile(
+    rf"(?P<gate>cp|cry|xxphase)\s*\(\s*(?P<angle>[^)]+?)\s*\)\s*"
     rf"(?P<q1_name>{_IDENTIFIER})\[(?P<q1_index>\d+)\]\s*,\s*"
     rf"(?P<q2_name>{_IDENTIFIER})\[(?P<q2_index>\d+)\]\s*;",
+    re.I,
+)
+_RE_THREEQ = re.compile(
+    rf"(?P<gate>ccx)\s+"
+    rf"(?P<q1_name>{_IDENTIFIER})\[(?P<q1_index>\d+)\]\s*,\s*"
+    rf"(?P<q2_name>{_IDENTIFIER})\[(?P<q2_index>\d+)\]\s*,\s*"
+    rf"(?P<q3_name>{_IDENTIFIER})\[(?P<q3_index>\d+)\]\s*;",
     re.I,
 )
 _RE_MEASURE = re.compile(
@@ -375,22 +482,25 @@ def parse_qasm(text: str) -> Circuit:
             bindings.append(_binding(gate, (operand,)))
             continue
 
-        match = _RE_CX.fullmatch(statement)
+        match = _RE_TWOQ.fullmatch(statement)
         if match:
             if measurement_started:
                 raise CircuitParseError(
                     f"line {lineno}: coherent operations after measurement are unsupported; "
                     "all measurements must form a terminal suffix"
                 )
-            operands = (
+            operands: tuple[_QasmOperand, ...] = (
                 _quantum_operand(match, "q1", quantum_register, lineno),
                 _quantum_operand(match, "q2", quantum_register, lineno),
             )
-            gates.append(("cx", tuple(item.index for item in operands), 0.0))
-            bindings.append(_binding("cx", operands))
+            parsed_gate = match.group("gate").lower()
+            gate = "cx" if parsed_gate == "cnot" else parsed_gate
+            _require_distinct_quantum_operands(operands, gate, lineno)
+            gates.append((gate, tuple(item.index for item in operands), 0.0))
+            bindings.append(_binding(gate, operands))
             continue
 
-        match = _RE_XX.fullmatch(statement)
+        match = _RE_TWOQ_ANGLE.fullmatch(statement)
         if match:
             if measurement_started:
                 raise CircuitParseError(
@@ -401,9 +511,29 @@ def parse_qasm(text: str) -> Circuit:
                 _quantum_operand(match, "q1", quantum_register, lineno),
                 _quantum_operand(match, "q2", quantum_register, lineno),
             )
-            gates.append((XXPHASE, tuple(item.index for item in operands),
+            gate = match.group("gate").lower()
+            _require_distinct_quantum_operands(operands, gate, lineno)
+            gates.append((gate, tuple(item.index for item in operands),
                           _parse_angle(match.group("angle"), lineno)))
-            bindings.append(_binding(XXPHASE, operands))
+            bindings.append(_binding(gate, operands))
+            continue
+
+        match = _RE_THREEQ.fullmatch(statement)
+        if match:
+            if measurement_started:
+                raise CircuitParseError(
+                    f"line {lineno}: coherent operations after measurement are unsupported; "
+                    "all measurements must form a terminal suffix"
+                )
+            operands = (
+                _quantum_operand(match, "q1", quantum_register, lineno),
+                _quantum_operand(match, "q2", quantum_register, lineno),
+                _quantum_operand(match, "q3", quantum_register, lineno),
+            )
+            gate = match.group("gate").lower()
+            _require_distinct_quantum_operands(operands, gate, lineno)
+            gates.append((gate, tuple(item.index for item in operands), 0.0))
+            bindings.append(_binding(gate, operands))
             continue
 
         match = _RE_DELAY.fullmatch(statement)
@@ -568,6 +698,22 @@ def _validated_operand(
             f"{register.name}[{register.size}]"
         )
     return _QasmOperand(register=name, index=index)
+
+
+def _require_distinct_quantum_operands(
+    operands: tuple[_QasmOperand, ...],
+    gate: str,
+    lineno: int,
+) -> None:
+    indices = tuple(item.index for item in operands)
+    if len(set(indices)) != len(indices):
+        rendered = ", ".join(
+            f"{item.register}[{item.index}]" for item in operands
+        )
+        raise CircuitParseError(
+            f"line {lineno}: gate {gate!r} requires distinct quantum operands; "
+            f"got {rendered}"
+        )
 
 
 def _optional_classical_operand(
