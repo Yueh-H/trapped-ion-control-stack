@@ -778,6 +778,7 @@ capabilities:
     implementation_status: shipped
     known_limitations:
       - "preview is synthetic; server intentionally has no trusted-real measurement provider, so commit remains disabled"
+      - "recipes are projected from the bundled declarative graph (one truth); a per_qubit / per_pair recipe previewed without qubit / pair keeps its key template and reports scoped=false"
 
   - id: optimization.program_pipeline
     name: Compile, optimize, reconstruct, and simulate program pipeline

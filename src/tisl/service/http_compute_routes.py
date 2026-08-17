@@ -294,11 +294,16 @@ class ComputeRoutes(WorkspaceRoutes):
         self._json(200, [recipe.to_dict() for recipe in recipe_catalog()])
 
     def _h_autocalibration_graph(self, _params: dict[str, str], _payload: dict[str, Any]) -> None:
-        from ..calibration.autocal import DEFAULT_GRAPH
+        from ..calibration.autocal import REFERENCE_GRAPH
 
-        # Wall clock, not the process-relative monotonic clock: freshness must mean the
-        # same thing across restarts and to every process sharing the store (D10).
-        self._json(200, DEFAULT_GRAPH.to_dict({}, now_h=time.time() / 3600.0))
+        # Legacy dependency-preview shape (nodes[].key / dependencies / ttl_hours /
+        # stale_reasons, recalibration_plan) served from the bundled declarative graph;
+        # per-value freshness lives on GET /autocalibration/status.  Wall clock (D10).
+        payload = REFERENCE_GRAPH.graph.to_dict({}, now_h=time.time() / 3600.0)
+        payload["graph_id"] = REFERENCE_GRAPH.graph_id
+        payload["graph_sha256"] = REFERENCE_GRAPH.sha256
+        payload["profile_id"] = REFERENCE_GRAPH.profile_id
+        self._json(200, payload)
 
     # --- declarative graph status / values (P2) --------------------------------------
 
@@ -474,9 +479,19 @@ class ComputeRoutes(WorkspaceRoutes):
         })
 
     def _h_preview_autocalibration(self, _params: dict[str, str], payload: dict[str, Any]) -> None:
-        from ..calibration.autocal import AutoCalibrationError, preview
+        from ..calibration.autocal import RECIPES, AutoCalibrationError, preview
 
         workspace = self._validate_parameter_workspace_reference(payload)
+        stored = workspace.selection.get(WorkspaceSelection.AUTOCAL_RECIPE)
+        if stored is not None and stored not in RECIPES:
+            # A persisted workspace may still name a recipe that the catalog no longer
+            # has (the catalog is projected from the bundled graph).  Say so explicitly
+            # instead of letting the request/UI drift apart silently.
+            raise _ClientError(
+                f"the active Parameter Workspace selects recipe {stored!r}, which is no longer in the "
+                f"catalog {sorted(RECIPES)}; select a current recipe and save the workspace selection",
+                409,
+            )
         self._bind_workspace_selection(
             workspace,
             payload,
@@ -495,6 +510,15 @@ class ComputeRoutes(WorkspaceRoutes):
             raise _ClientError("field 'recipe_id' is required")
         if not isinstance(run_id, str) or not run_id:
             raise _ClientError("field 'run_id' is required")
+        qubit = payload.get("qubit")
+        pair = payload.get("pair")
+        if qubit is not None and (isinstance(qubit, bool) or not isinstance(qubit, int) or qubit < 0):
+            raise _ClientError("qubit must be a non-negative integer")
+        if pair is not None:
+            if (not isinstance(pair, list) or len(pair) != 2
+                    or any(isinstance(v, bool) or not isinstance(v, int) or v < 0 for v in pair) or pair[0] == pair[1]):
+                raise _ClientError("pair must be [i, j] with distinct non-negative integers")
+            pair = (int(pair[0]), int(pair[1]))
         handle = self.manager.get(run_id)
         if handle is None:
             raise _ClientError("unknown run", 404)
@@ -506,6 +530,8 @@ class ComputeRoutes(WorkspaceRoutes):
                 handle.result.fit,
                 run_id=run_id,
                 content_hash=handle.result.evidence.content_sha256(),
+                qubit=qubit,
+                pair=pair,
             )
         except AutoCalibrationError as exc:
             raise _ClientError(str(exc)) from exc

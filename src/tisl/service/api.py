@@ -288,8 +288,9 @@ ROUTES: tuple[Route, ...] = (
              "nothing is submitted or staged.",
              request_fields=("target", "qubit", "pair", "view", "graph", "force", "budget_runs")),
     _compute(f"{API_PREFIX}/autocalibration/previews", "preview_autocalibration",
-             "Derive a synthetic, non-persistable candidate from a completed server-side run.",
-             request_fields=("recipe_id", "run_id")),
+             "Derive a synthetic, non-persistable candidate from a completed server-side run; "
+             "optional qubit / pair bind a per_qubit / per_pair recipe's key template.",
+             request_fields=("recipe_id", "run_id", "qubit", "pair")),
     _synthetic(f"{API_PREFIX}/autocalibration/commits", "commit_autocalibration",
                "Disabled without a server-owned trusted-real evidence provider.",
                request_fields=("candidate_id",), safety_class="disabled"),

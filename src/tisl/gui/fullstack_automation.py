@@ -271,6 +271,13 @@ class FullstackAutomationMixin:
         self.automation_state.setText("Rejected")
         self.automation_result.setPlainText(f"Automation rejected: {message}")
 
+    def _catalog_recipe_selection(self) -> Any:
+        """The workspace-stored recipe when it still exists in the catalog, else the combo's."""
+        stored = self._workspace_selection(WorkspaceSelection.AUTOCAL_RECIPE, None)
+        if isinstance(stored, str) and self.autocal_recipe.findData(stored) >= 0:
+            return stored
+        return self.autocal_recipe.currentData()
+
     def _preview_autocalibration(self) -> None:
         if self._parameter_workspace_saving:
             return
@@ -283,9 +290,7 @@ class FullstackAutomationMixin:
             QMessageBox.warning(self, "Run ID required", "Choose a completed server-side run.")
             return
         body = {
-            "recipe_id": self._workspace_selection(
-                WorkspaceSelection.AUTOCAL_RECIPE, self.autocal_recipe.currentData()
-            ),
+            "recipe_id": self._catalog_recipe_selection(),
             "run_id": run_id,
         }
         self.preview_autocalibration_requested.emit(self._attach_workspace_identity(body))
@@ -296,6 +301,12 @@ class FullstackAutomationMixin:
             return False, "the parameter workspace is still saving"
         if self.autocal_recipe.currentData() is None:
             return False, "select an AutoCal recipe first"
+        stored = self._workspace_selection(WorkspaceSelection.AUTOCAL_RECIPE, None)
+        if isinstance(stored, str) and self.autocal_recipe.findData(stored) < 0:
+            return False, (
+                f"the saved Parameter Workspace selects recipe {stored!r}, which is no longer in the "
+                "catalog; pick a current recipe and save the workspace selection"
+            )
         run_id = str(
             self._workspace_value(
                 WorkspaceValue.AUTOCAL_RUN_ID, self.autocal_run_id.text().strip()

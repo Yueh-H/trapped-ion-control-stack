@@ -95,7 +95,7 @@ def test_the_api_documents_itself_from_the_same_table_the_router_uses(server):
         "segmented-awg-reference"
     ]
     assert payload["schemas"]["autocalibration_preview"]["registered_recipes"] == [
-        "rabi_pi_time", "ms_gate_angle_phase"
+        "detection_freq", "doppler_freq", "qubit_freq", "rabi_pi_time", "ms_sideband_freq", "ms_detuning",
     ]
 
 
@@ -459,15 +459,21 @@ def test_an_unknown_profile_is_404_and_lists_what_exists(server):
 def test_autocalibration_catalog_and_dependency_plan_are_explicit(server):
     base, _ = server
     _, recipes = _get(base, f"{API_PREFIX}/autocalibration/recipes")
+    # Recipes are the projection of the bundled declarative graph: every node that
+    # submits a run and produces a parameter, in dependency order.
     assert [item["recipe_id"] for item in recipes] == [
-        "rabi_pi_time", "ms_gate_angle_phase",
+        "detection_freq", "doppler_freq", "qubit_freq", "rabi_pi_time", "ms_sideband_freq", "ms_detuning",
     ]
-    assert recipes[0]["fit_field"] == "t_pi"
+    rabi = next(item for item in recipes if item["recipe_id"] == "rabi_pi_time")
+    assert rabi["fit_field"] == "t_pi" and rabi["scope"] == "per_qubit" and rabi["target_key"] == "qubit:{q}.t_pi_us"
+    assert {item["graph_sha256"] for item in recipes} == {recipes[0]["graph_sha256"]}
     _, graph = _get(base, f"{API_PREFIX}/autocalibration/graph")
-    assert graph["recalibration_plan"] == [
-        "raman.t_pi_us", "raman.ms_phase_turns",
-    ]
-    assert graph["nodes"][1]["dependencies"] == ["raman.t_pi_us"]
+    assert graph["graph_id"] == "reference" and graph["graph_sha256"] == recipes[0]["graph_sha256"]
+    # With no states supplied the dependency preview reports every node missing, in order.
+    assert graph["recalibration_plan"] == [node["key"] for node in graph["nodes"]]
+    assert graph["nodes"][0]["key"] == "detection_freq"
+    assert graph["nodes"][1]["dependencies"] == ["detection_freq"]
+    assert graph["nodes"][1]["stale_reasons"] == ["missing"]  # a missing node reports only that
 
 
 def test_autocalibration_preview_uses_server_run_and_writeback_is_rejected(server):

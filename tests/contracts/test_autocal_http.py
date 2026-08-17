@@ -176,3 +176,27 @@ def test_plans_route_derives_the_chain_without_side_effects(server):
     ]:
         got, error = _post_error(base, f"{API_PREFIX}/autocalibration/plans", payload)
         assert (got, fragment in error) == (code, True), (payload, got, error)
+
+
+def test_preview_refuses_a_workspace_that_selects_a_retired_recipe(server):
+    from tisl.contracts import PARAMETER_WORKSPACE_PATH
+    from tisl.contracts.workspace_keys import WorkspaceSelection
+
+    base, _ = server
+    _, snapshot = _get(base, PARAMETER_WORKSPACE_PATH)
+    req = urllib.request.Request(
+        base + PARAMETER_WORKSPACE_PATH, method="PATCH",
+        data=json.dumps({"expected_revision": snapshot["revision"], "expected_sha256": snapshot["sha256"],
+                         "selection": {WorkspaceSelection.AUTOCAL_RECIPE: "ms_gate_angle_phase"}}).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=5):
+        pass
+    _, current = _get(base, PARAMETER_WORKSPACE_PATH)
+    assert current["selection"][WorkspaceSelection.AUTOCAL_RECIPE] == "ms_gate_angle_phase"
+    code, error = _post_error(base, f"{API_PREFIX}/autocalibration/previews", {
+        "recipe_id": "ms_gate_angle_phase", "run_id": "nope",
+        "parameter_workspace": {"schema_version": current["schema_version"], "revision": current["revision"],
+                                "sha256": current["sha256"]},
+    })
+    assert code == 409 and "no longer in the catalog" in error

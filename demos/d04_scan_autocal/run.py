@@ -289,18 +289,20 @@ def main() -> int:
         "infra_attempt_2": False,
     }
 
-    # A changed upstream hash makes the dependent MS calibration stale.
-    rabi_key, ms_key = DEFAULT_GRAPH.topological_order
+    # A changed upstream hash makes the dependent calibration stale (dependency preview on
+    # the bundled declarative graph; every other node is simply missing).
+    upstream_key, dependent_key = "qubit_freq", "rabi_pi_time"
     states = {
-        rabi_key: CalibrationState("rabi-new", recorded_at_h=0.0),
-        ms_key: CalibrationState(
-            "ms-old", recorded_at_h=0.0,
-            upstream_hashes=((rabi_key, "rabi-old"),),
+        upstream_key: CalibrationState("qubit-freq-new", recorded_at_h=0.0),
+        dependent_key: CalibrationState(
+            "rabi-old", recorded_at_h=0.0,
+            upstream_hashes=((upstream_key, "qubit-freq-old"),),
         ),
     }
     graph = DEFAULT_GRAPH.to_dict(states, now_h=1.0)
-    assert graph["recalibration_plan"] == [ms_key]
-    assert f"upstream_hash_changed:{rabi_key}" in graph["nodes"][1]["stale_reasons"]
+    assert dependent_key in graph["recalibration_plan"]
+    dependent = next(node for node in graph["nodes"] if node["key"] == dependent_key)
+    assert f"upstream_hash_changed:{upstream_key}" in dependent["stale_reasons"]
 
     evidence = run["evidence"]
     assert evidence["synthetic"] is True
@@ -330,7 +332,7 @@ def main() -> int:
     print(f"candidate source   : {candidate['provenance']['data_source']}")
     print(f"untrusted commit   : REJECTED HTTP {rejection_status}")
     print(f"baseline entries   : {len(store.values)}")
-    print(f"stale plan         : {graph['recalibration_plan']}")
+    print(f"stale plan         : {len(graph['recalibration_plan'])} of {len(graph['nodes'])} nodes (dependency preview)")
     print(f"claim level        : {evidence['claim_level']}")
     print("does not prove:")
     for limit in candidate["does_not_prove"]:

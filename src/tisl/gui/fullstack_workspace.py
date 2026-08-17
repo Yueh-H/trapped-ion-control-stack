@@ -333,6 +333,11 @@ class FullstackWorkspaceMixin:
                 index = self.autocal_recipe.findData(recipe_id)
                 if index >= 0:
                     self.autocal_recipe.setCurrentIndex(index)
+                else:
+                    # The stored recipe is not in the current catalog: show *no* selection
+                    # rather than silently pointing at the first item while a stale id
+                    # would be sent.
+                    self.autocal_recipe.setCurrentIndex(-1)
             if isinstance(values.get(WorkspaceValue.AUTOCAL_RUN_ID), str):
                 self.autocal_run_id.setText(values[WorkspaceValue.AUTOCAL_RUN_ID])
 

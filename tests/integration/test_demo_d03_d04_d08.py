@@ -46,7 +46,17 @@ def test_d04_scan_to_autocal_ignores_client_fit_and_rejects_untrusted_commit(tmp
     assert evidence["hardware_claim_eligible"] is False
     assert evidence["does_not_prove"]
     assert graph["schema_version"] == "tisl.calibration-graph/v1"
-    assert graph["recalibration_plan"] == ["raman.ms_phase_turns"]
+    # Dependency preview on the bundled declarative graph: the dependent node whose
+    # upstream hash changed is stale, and the reason names the upstream node.
+    assert "rabi_pi_time" in graph["recalibration_plan"]
+    dependent = next(node for node in graph["nodes"] if node["key"] == "rabi_pi_time")
+    assert "upstream_hash_changed:qubit_freq" in dependent["stale_reasons"]
+    maintain = read_json(tmp_path / "maintain-report.json")
+    assert maintain["outcome"] == "completed" and maintain["claim_level"] == "software_simulated"
+    assert read_json(tmp_path / "maintain-second-plan.json")["planned"] == []
+    drift = read_json(tmp_path / "drift-injection.json")
+    assert drift["small_drift"]["outcome"] == "completed" and "drift" in drift["small_drift"]["staged_reason"]
+    assert drift["large_jump"]["outcome"] == "failed" and drift["large_jump"]["fault_kind"] == "failed_acceptance"
     assert history and history[-1]["accepted"] is False
     assert rejection["http_status"] == 409
     assert rejection["retry_decisions"] == {

@@ -516,6 +516,14 @@ tisl autocal export/import PATH ; tisl autocal store verify|backup PATH
 <tr><td class="k">驗證</td><td><code>tools/local_ci.py --quick</code> 9/9 PASS（3.14：1690+ tests）；完整 <code>tools/local_ci.py</code> 59/59 PASS（GitHub Actions 當時給不出 runner）；<code>render_ssot --check</code>、<code>check_publication --tree-only</code> 綠。</td></tr>
 </table>
 
+<h3>13.5 P5-① 交付紀錄（2026-08-17）</h3>
+<table>
+<tr><th style="width:26%">項目</th><th>實際</th></tr>
+<tr><td class="k">交付</td><td>legacy 面改由 bundled reference graph 派生（一份真相）：<code>recipes_from(LoadedGraph)</code>（會提交 run 且產出參數的節點 → recipe；kind-agnostic，只看形狀）、<code>RECIPES / RABI_PI_TIME / DEFAULT_GRAPH / REFERENCE_GRAPH</code> 由它產生；<code>Recipe</code> 加 <code>scope / graph_id / graph_sha256</code>；<code>preview()</code> 與 <code>POST /previews</code> 接受可選 <code>qubit</code> / <code>pair</code>，未給時 candidate 保留模板並回 <code>scoped=false</code>；<code>GET /graph</code> 回參考圖（舊欄位形狀不變，加 <code>graph_id / graph_sha256 / profile_id</code>）；<code>MS_GATE_PHASE</code>（<code>fit_field="phase_turns"</code> 對不上任何 fitter 的那條）隨之消失。</td></tr>
+<tr><td class="k">影響</td><td>recipes 從 2 個變 6 個（GUI 下拉直接多選項，形狀不變）；D4 legacy 段與 <code>test_service_http</code>、<code>test_autocalibration</code>、D4 整合測試改為對參考圖斷言。</td></tr>
+<tr><td class="k">Codex 複審（P5-①）</td><td>1 P1 + 2 P2，全部成立、全部修正並加回歸測試：① <code>commit()</code> 沒擋 <code>scoped=False</code>——模板 key 可被寫進 baseline（改：commit 拒絕未綁 scope／含佔位的 key）；② <code>preview()</code> 只擋 per_pair+qubit、沒對稱擋 per_qubit+pair（改：兩邊都擋）；③ 持久化 workspace 仍選到被移除的 <code>ms_gate_angle_phase</code> 時，GUI 顯示與送出的 request 脫節（改：伺服器對過期 selection 回明確 409；GUI 對不在目錄的 stored selection 顯示「無選取」、request 只送目錄內的 recipe、preflight 提示重新儲存 workspace）。</td></tr>
+</table>
+
 <h2 id="s14">14. 決策紀錄（將以條目寫入 DECISIONS.md）</h2>
 <div class="card dec"><b>D1 三台狀態機分離；node 狀態派生不落盤。</b> 寫入源不同；派生視圖不可能脫節（同 lifecycle 原則）。resume 因此免費：重跑 plan 會跳過已 fresh 者。</div>
 <div class="card dec"><b>D2 值兩層 tier；staged 收環，baseline gate 不變。</b> 合成值可 staged 讓 staleness 收斂；<code>DataSource.may_persist</code> 與 <code>TrustedEvidence</code> 規則一行不動；bundled 無 provider → baseline 恆空。</div>

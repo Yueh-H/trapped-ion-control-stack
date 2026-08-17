@@ -28,6 +28,12 @@ external-plugin examples move together for this reference release.
 
 ### Changed
 
+- The legacy AutoCal recipe and dependency-graph surfaces (`GET /autocalibration/recipes`,
+  `GET /autocalibration/graph`, `POST /autocalibration/previews`) are now projected from the bundled
+  declarative graph instead of a separate two-recipe list: recipes are the run-submitting,
+  parameter-producing nodes in dependency order (with `scope`, `graph_id`, `graph_sha256`), the graph
+  route serves the reference graph in the legacy shape plus its identity, and previews accept optional
+  `qubit` / `pair` to bind a per_qubit / per_pair recipe's key template (`scoped=false` otherwise).
 - `tisl.calibration.CalibrationNode` is now a constructor for the contracts-level `NodeSpec`; its
   keyword arguments are `depends_on` / `valid_hours` (formerly `dependencies` / `ttl_hours`), and
   `NodeSpec` carries scope, produces and an optional procedure.  The legacy `GET /autocalibration/graph`
