@@ -50,11 +50,11 @@ MS_GATE_PHASE = Recipe(
 )
 RECIPES: dict[str, Recipe] = {recipe.recipe_id: recipe for recipe in (RABI_PI_TIME, MS_GATE_PHASE)}
 DEFAULT_GRAPH = CalibrationGraph((
-    CalibrationNode(RABI_PI_TIME.target_key, ttl_hours=RABI_PI_TIME.valid_hours),
+    CalibrationNode(RABI_PI_TIME.target_key, valid_hours=RABI_PI_TIME.valid_hours),
     CalibrationNode(
         MS_GATE_PHASE.target_key,
-        dependencies=(RABI_PI_TIME.target_key,),
-        ttl_hours=MS_GATE_PHASE.valid_hours,
+        depends_on=(RABI_PI_TIME.target_key,),
+        valid_hours=MS_GATE_PHASE.valid_hours,
     ),
 ))
 

@@ -12,7 +12,7 @@ and CI executes every discovered entry point.
 | D1 | Live Point End-to-End | `python demos/d01_live_point/run.py` | ✅ runnable |
 | D2 | Software Simulation — 完全不需實驗室硬體的完整路徑 | `python demos/d02_software_sim/run.py` | ✅ runnable |
 | D3 | Compiler Round-trip Regression — NativeProgram ↔ PulseSchedule | `python demos/d03_compiler_verify/run.py` | ✅ runnable |
-| D4 | Scan to AutoCal — 從掃描到 preview 與 fail-closed writeback | `python demos/d04_scan_autocal/run.py` | ✅ runnable |
+| D4 | Scan to AutoCal — 從掃描到 preview、fail-closed writeback 與收斂的 maintain 閉環 | `python demos/d04_scan_autocal/run.py` | ✅ runnable |
 | D5 | Extensible Synthetic Adapter — 新增 backend 不動編排核心 | `python demos/d05_extensible_backend/run.py` | ✅ runnable |
 | D6 | Synthetic Photon Telemetry — typed outcome 與 photon histograms | `python demos/d06_photon_readout/run.py` | ✅ runnable |
 | D7 | Oscilloscope Evidence Replay — 電氣證據的重播與驗收 | — | planned |

@@ -23,6 +23,27 @@ from ..contracts import CalibrationEntry, CalibrationRejected, DataSource
 MIN_FIT_QUALITY = 0.90
 
 
+def baseline_gate(
+    entry: CalibrationEntry, *, min_fit_quality: float = MIN_FIT_QUALITY, dry_run: bool = False,
+) -> str | None:
+    """**唯一**的 baseline 寫入 gate。回 ``None`` = 准許，否則回拒絕理由。
+
+    三道檢查，順序刻意——先擋最根本的問題：資料來源（沒有覆寫選項）、dry-run、擬合品質。
+    ``CalibrationStore.propose`` 與 SQLite repository 的 ``accept`` 都呼叫這裡，
+    兩邊不會各長一套規則。
+    """
+    if not entry.data_source.may_persist:
+        return (
+            f"data_source={entry.data_source} may not be persisted to the calibration baseline; "
+            "only values measured on real hardware count"
+        )
+    if dry_run:
+        return "dry-run: nothing is persisted"
+    if entry.r_squared < min_fit_quality:
+        return f"fit quality {entry.r_squared:.4f} below floor {min_fit_quality:.2f}"
+    return None
+
+
 @dataclass
 class CalibrationStore:
     """記憶體 + 可選落盤的校正基準。
@@ -44,16 +65,7 @@ class CalibrationStore:
         2. **dry-run**：預演不落盤。
         3. **擬合品質**：R² 太低代表這個「最佳值」是雜訊。
         """
-        reason: str | None = None
-        if not entry.data_source.may_persist:
-            reason = (
-                f"data_source={entry.data_source} may not be persisted to the calibration baseline; "
-                "only values measured on real hardware count"
-            )
-        elif dry_run:
-            reason = "dry-run: nothing is persisted"
-        elif entry.r_squared < self.min_fit_quality:
-            reason = f"fit quality {entry.r_squared:.4f} below floor {self.min_fit_quality:.2f}"
+        reason = baseline_gate(entry, min_fit_quality=self.min_fit_quality, dry_run=dry_run)
 
         self.history.append(
             {

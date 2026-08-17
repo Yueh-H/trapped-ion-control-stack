@@ -447,9 +447,30 @@ def cmd_gui(args: argparse.Namespace) -> int:
         return 2
 
 
+def _autocal_submit() -> Any:
+    """Submit port for ``tisl autocal maintain``: run each RunConfig synchronously through
+    the same Pipeline ``tisl run`` uses, mapping non-completed runs to a typed failure."""
+    from .calibration.procedures import SubmitFailure
+
+    def submit(cfg: RunConfig) -> Any:
+        try:
+            result = _build_pipeline(cfg).run(cfg)
+        except Exception as exc:  # noqa: BLE001 - the port must classify, not leak
+            raise SubmitFailure("infra", f"{type(exc).__name__}: {exc}") from exc
+        if result.terminal_state.value != "completed":
+            raise SubmitFailure("incomplete_data", f"run ended {result.terminal_state.value}")
+        return result
+
+    return submit
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="tisl", description=__doc__)
     sub = p.add_subparsers(dest="command", required=True)
+
+    from .calibration.cli import add_autocal_parser
+
+    add_autocal_parser(sub, submit_factory=_autocal_submit)
 
     sub.add_parser(
         "devices", help="list execution lanes and their claim-level ceilings"

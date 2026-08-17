@@ -23,6 +23,57 @@ PointProjector = Callable[[LivePoint], float]
 
 
 @dataclass(frozen=True, slots=True)
+class FitterOutput:
+    """One named quantity a fitter returns.  ``unit`` is documentation, not conversion."""
+
+    name: str
+    unit: str = ""
+    role: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class FitterDescriptor:
+    """What a fitter promises: its output fields and input requirements.
+
+    Declarative consumers (the AutoCal graph loader) validate ``source`` fields
+    against ``outputs`` **before** anything runs, so a recipe that names a field
+    no fitter produces fails at load time instead of silently falling back.
+    ``inferred=True`` marks a descriptor derived by running the fitter once on a
+    generic dataset because the registration did not declare one.
+    """
+
+    outputs: tuple[FitterOutput, ...]
+    min_points: int = 1
+    input_kind: str = "scalar_y"
+    deterministic: bool = True
+    inferred: bool = False
+
+    def __post_init__(self) -> None:
+        names_seen = [output.name for output in self.outputs]
+        if len(set(names_seen)) != len(names_seen):
+            raise ValueError(f"duplicate fitter output names {names_seen}")
+        if self.min_points < 1:
+            raise ValueError("min_points must be at least 1")
+        if self.input_kind not in {"scalar_y", "joint_counts"}:
+            raise ValueError(f"unknown input_kind {self.input_kind!r}")
+
+    @property
+    def output_names(self) -> frozenset[str]:
+        return frozenset(output.name for output in self.outputs)
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "outputs": [
+                {"name": o.name, "unit": o.unit, "role": o.role} for o in self.outputs
+            ],
+            "min_points": self.min_points,
+            "input_kind": self.input_kind,
+            "deterministic": self.deterministic,
+            "inferred": self.inferred,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class RegisteredFitter:
     """A scalar fitter plus the typed LivePoint observable that feeds it.
 
@@ -34,6 +85,7 @@ class RegisteredFitter:
 
     fitter: Fitter
     point_projector: PointProjector | None = None
+    descriptor: FitterDescriptor | None = None
 
     def __call__(self, xs: list[float], ys: list[float]) -> dict[str, float]:
         return self.fitter(xs, ys)
@@ -47,6 +99,7 @@ class RegisteredFitter:
 
 
 _REGISTRY: dict[str, RegisteredFitter] = {}
+_INFERRED: dict[str, FitterDescriptor] = {}
 
 
 def register(
@@ -54,12 +107,14 @@ def register(
     fitter: Fitter,
     *,
     point_projector: PointProjector | None = None,
+    descriptor: FitterDescriptor | None = None,
 ) -> None:
     if name in _REGISTRY:
         raise ValueError(f"fitter {name!r} is already registered")
     _REGISTRY[name] = RegisteredFitter(
         fitter=fitter,
         point_projector=point_projector,
+        descriptor=descriptor,
     )
 
 
@@ -72,6 +127,33 @@ def get(name: str) -> RegisteredFitter:
 
 def names() -> list[str]:
     return sorted(_REGISTRY)
+
+
+#: 推導 descriptor 用的通用資料：33 點、兩個週期的餘弦，落在 [0, 1] 之內。
+#: 每個內建 fitter 都吃得下它；吃不下的第三方 fitter 會得到空的 outputs（inferred）。
+_PROBE_XS: tuple[float, ...] = tuple(i / 32.0 for i in range(33))
+_PROBE_YS: tuple[float, ...] = tuple(
+    0.5 + 0.45 * math.cos(2.0 * math.pi * 2.0 * x) for x in _PROBE_XS
+)
+
+
+def describe(name: str) -> FitterDescriptor:
+    """Return the fitter's descriptor, inferring one lazily when it was not declared."""
+    registered = get(name)
+    if registered.descriptor is not None:
+        return registered.descriptor
+    if name not in _INFERRED:
+        try:
+            probe = registered.fitter(list(_PROBE_XS), list(_PROBE_YS))
+            outputs = tuple(FitterOutput(key) for key in sorted(probe))
+        except Exception:  # noqa: BLE001 - a fitter that rejects the probe simply has unknown outputs
+            outputs = ()
+        _INFERRED[name] = FitterDescriptor(outputs=outputs, inferred=True)
+    return _INFERRED[name]
+
+
+def catalog() -> list[dict[str, object]]:
+    return [{"name": name, **describe(name).to_dict()} for name in names()]
 
 
 def _r_squared(ys: list[float], model: list[float]) -> float:
@@ -134,6 +216,12 @@ def fit_exponential_decay(xs: list[float], ys: list[float]) -> dict[str, float]:
 
 
 def fit_linear(xs: list[float], ys: list[float]) -> dict[str, float]:
+    """Least squares line.  Deliberately lenient: a single point yields slope 0 and
+    r_squared 1.0, which many smoke requests rely on as the cheapest analysis.  Its
+    descriptor therefore declares ``min_points=1``; a calibration node that needs a
+    real slope must ask for more points itself.  Empty input is still an error."""
+    if not xs or len(xs) != len(ys):
+        raise ValueError("linear fit needs at least 1 paired point")
     slope, intercept = _linear_least_squares(xs, ys)
     model = [slope * x + intercept for x in xs]
     return {"slope": slope, "intercept": intercept, "r_squared": _r_squared(ys, model)}
@@ -322,10 +410,62 @@ def _linear_least_squares(xs: list[float], ys: list[float]) -> tuple[float, floa
     return slope, intercept
 
 
-register("rabi", fit_rabi)
-register("exponential_decay", fit_exponential_decay)
-register("lorentzian", fit_lorentzian)
-register("ramsey", fit_ramsey)
-register("parity_phase", fit_parity_phase, point_projector=_two_qubit_parity)
-register("linear", fit_linear)
-register("snapshot", summarize_snapshot)
+def _quality() -> FitterOutput:
+    return FitterOutput("r_squared", unit="1", role="quality")
+
+
+register("rabi", fit_rabi, descriptor=FitterDescriptor(
+    outputs=(
+        FitterOutput("t_pi", unit="axis", role="estimate"),
+        FitterOutput("amplitude"), FitterOutput("offset"), _quality(),
+    ),
+    min_points=3,
+))
+register("exponential_decay", fit_exponential_decay, descriptor=FitterDescriptor(
+    outputs=(
+        FitterOutput("tau", unit="axis", role="estimate"),
+        FitterOutput("amplitude"), FitterOutput("offset"), _quality(),
+    ),
+    min_points=3,
+))
+register("lorentzian", fit_lorentzian, descriptor=FitterDescriptor(
+    outputs=(
+        FitterOutput("center", unit="axis", role="estimate"),
+        FitterOutput("half_width", unit="axis"), FitterOutput("fwhm", unit="axis"),
+        FitterOutput("amplitude"), FitterOutput("offset"), _quality(),
+    ),
+    min_points=5,
+))
+register("ramsey", fit_ramsey, descriptor=FitterDescriptor(
+    outputs=(
+        FitterOutput("frequency", unit="1/axis", role="estimate"),
+        FitterOutput("period", unit="axis"), FitterOutput("amplitude"),
+        FitterOutput("phase_rad", unit="rad"), FitterOutput("offset"), _quality(),
+    ),
+    min_points=5,
+))
+register("parity_phase", fit_parity_phase, point_projector=_two_qubit_parity, descriptor=FitterDescriptor(
+    # ``closure_error`` is only reported when the axis spans a whole number of
+    # turns, so it is deliberately *not* part of the declared contract: a graph
+    # may only reference outputs that are present on every successful fit.
+    outputs=(
+        FitterOutput("amplitude", role="estimate"), FitterOutput("phase_rad", unit="rad"),
+        FitterOutput("offset"),
+        FitterOutput("displayed_points"), FitterOutput("fitted_points"), _quality(),
+    ),
+    min_points=5,
+    input_kind="joint_counts",
+))
+register("linear", fit_linear, descriptor=FitterDescriptor(
+    outputs=(
+        FitterOutput("slope", role="estimate"), FitterOutput("intercept"), _quality(),
+    ),
+    min_points=1,
+))
+register("snapshot", summarize_snapshot, descriptor=FitterDescriptor(
+    outputs=(
+        FitterOutput("mean_probability", unit="1", role="estimate"),
+        FitterOutput("min_probability", unit="1"), FitterOutput("max_probability", unit="1"),
+    ),
+    min_points=1,
+))

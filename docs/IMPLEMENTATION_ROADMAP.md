@@ -12,7 +12,7 @@ reconciliation covers the software pre-hardware boundary only.
 | Area | Current evidence | Status |
 |---|---|---|
 | Contracts and evidence boundaries | typed claims, required `does_not_prove`, immutable content-addressed hardware safety documents, architecture tests | shipped |
-| HTTP/SSE vertical slice | 42 table-driven routes, per-route effect/idempotency/safety/role policy, 1 MiB request bound, lifecycle, stale-event rejection, observability and protected maintenance status | shipped |
+| HTTP/SSE vertical slice | 45 table-driven routes, per-route effect/idempotency/safety/role policy, 1 MiB request bound, lifecycle, stale-event rejection, observability and protected maintenance status | shipped |
 | Operational observability | ingress-redacted pure-JSONL access events, unified latency/rate/queue/resource metrics, HTTP/watchdog→Pipeline→Adapter→SQLite→SSE traces, central P0/P1/P2 alerts, bounded histories/queues/run-work/adapter-domain | shipped single-process reference; external collector/SLO routing not bundled |
 | PyQt desktop | Parameters, Fullstack, Scan, Automation, AutoCal via API only; Fullstack is the second top-level tab; QTest mouse/keyboard/screenshot E2E; independent Circuit shots; approval-gated physical QASM lanes render status → prepare → exact-plan review → one-time approval → start | shipped optional dependency; screenshot is a deterministic Qt render smoke, not a cross-platform pixel golden; no bundled real adapter and not a safety console |
 | Device and sequence registries | strict device DB, allowlisted APIs, schema-driven blocks | shipped, simulated references |

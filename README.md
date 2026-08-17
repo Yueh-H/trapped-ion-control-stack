@@ -166,15 +166,15 @@ Every value below is measured by `tools/render_ssot.py`; none is a hand-maintain
 | Execution lanes | 6 | `len(registry.all_descriptors())` |
 | Gate modalities | 2 | `len(compiler.modality_ids())` |
 | Built-in device profiles | 3 | `len(profile_store.builtin())` |
-| Application-owned HTTP routes | 42 | `len(service.ROUTES)`; 42 are API routes |
+| Application-owned HTTP routes | 45 | `len(service.ROUTES)`; 45 are API routes |
 | Failure-catalog entries | 9 | `len(FAILURE_CATALOG)` |
 | Fit models | 7 | `len(analysis.names())` |
 | Circuit-catalog scenarios | 28 | `len(gui.defaults.CATALOG_PRESETS)` |
 | GUI circuit choices | 33 | `len(gui.defaults.CIRCUIT_PRESETS)` |
 | Evidence levels | 8 | `len(ClaimLevel)` |
-| Test functions | 1104 | AST parse of `tests/**/*.py` |
-| Collected test cases | 1535 | `pytest --collect-only -q` |
-| Catalogued capabilities | 50 | `capabilities.yaml` |
+| Test functions | 1195 | AST parse of `tests/**/*.py` |
+| Collected test cases | 1676 | `pytest --collect-only -q` |
+| Catalogued capabilities | 56 | `capabilities.yaml` |
 | Planned demos | 14 | `demos.yaml` |
 | Non-functional requirements | 20 | `quality_attributes.yaml` |
 
@@ -303,7 +303,7 @@ automated check is implemented; `planned` is an acceptance specification, not pa
 |---|---|---|---|---|
 | Maintainability | current | `render_ssot --check` prevents generated drift; architecture/focused tests lock facade size, single method/route ownership, helper dependency direction, and delegated execution/admission behavior | Generated-file drift; facade identity/import-cycle regressions after decomposition | Both = 0 |
 | Extensibility | current | External entry points work through the API, PyQt, and runtime without core edits; the conformance kit runs the production Pipeline; exporters receive existing emitter events by injecting only an ObservationSink | Existing core/GUI/API files changed for one execution plugin; existing emitters changed for one exporter | Both = 0 (new files and composition wiring are allowed) |
-| Automation | planned | `tests/test_agent_policy.py` will assert that no input lets an agent bypass human approval for a hardware write | Human interventions per routine end-to-end workflow, excluding the intentional approval point | <= 1 (approval only) |
+| Automation | current | `tests/unit/test_calibration_runner.py` asserts the maintain loop converges on the sim lane (second plan empty, stale = 0), that quality_low is never retried while infra faults retry within the bound, that loops stop at max_iterations, that cancellation converges, that the budget refuses before execution and that a dry run neither submits nor stages; `tests/unit/test_calibration_cli.py` asserts non-interactive maintain refuses without --yes and accept refuses without a trusted-real provider | Human interventions per maintain run, excluding the intentional approval point | <= 1 (the --yes / interactive confirmation only) |
 | Reliability | planned | `tests/test_failure_lab.py` will assert terminal state and evidence completeness for all nine failures | Share of injected failures converging to a terminal or explicit indeterminate/unsafe state | 100%; silent clean success without uncertainty = 0 |
 | Correctness | planned | `tests/test_compiler_equivalence.py`, including a negative test with an intentionally injected half-angle bug | Equivalence pass rate; worst-case TV/BH for dual-path comparison | 100% equivalence; TV <= 0.02 and BH >= 0.999 |
 | Testability | planned | The full suite runs without any laboratory network; CI will enforce this with a network-block fixture | Share of tests requiring real hardware | Core package = 0% |
@@ -378,7 +378,8 @@ See [Plugin Platform](docs/PLUGIN_PLATFORM.md) for the full onboarding contract 
 | File | Purpose |
 |---|---|
 | [ARCHITECTURE_OPTIONS.md](docs/ARCHITECTURE_OPTIONS.md) | Three architecture options and the selection rationale |
-| [CAPABILITY_MAP.html](docs/CAPABILITY_MAP.html) | Generated map of all 50 capabilities |
+| [AUTOCAL_DESIGN.html](docs/AUTOCAL_DESIGN.html) | Formal AutoCal design (draft): three state machines, SQLite persistence, extensible procedure registry |
+| [CAPABILITY_MAP.html](docs/CAPABILITY_MAP.html) | Generated map of all 56 capabilities |
 | [CONTROL_SCRIPTS_AND_BACKENDS.md](docs/CONTROL_SCRIPTS_AND_BACKENDS.md) | QASM/scan entry points, event/result contracts, and backend onboarding |
 | [CONTROL_STACK.html](docs/CONTROL_STACK.html) | Full architecture, clean-room compatibility, safety boundaries, and limitations |
 | [DEMO_CATALOG.md](docs/DEMO_CATALOG.md) | Complete specifications for all 14 demos |

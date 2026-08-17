@@ -43,17 +43,17 @@ quality_attributes:
 
   - id: automation
     name: Automation
-    mechanism: 例行流程（health→校正→掃描→報告）可排程執行；政策閘與人類核准在流程內而非流程外
-    source_evidence: [calib.autocal_preview, automation.profile_engine, service.doc_stat_guard]
-    public_demo: [D12]
-    automated_test_status: planned
-    automated_test_paths: []
-    automated_test: tests/test_agent_policy.py —— 斷言任何輸入都無法讓 agent 繞過 human approval 觸發硬體寫入
-    metric: 一次完整例行流程所需的人工介入次數（不含刻意設計的核准點）
-    acceptance: <= 1（僅核准點）
+    mechanism: 宣告式校正圖 + maintain 閉環（plan → 人類確認 → 執行 → staged → 目標鏈 stale=0、所有 producing nodes fresh；check-only 節點依設計不進 fresh）；失敗分類決定重試、loop 有界、預算執行前拒絕；政策閘與人類核准在流程內而非流程外
+    source_evidence: [calib.maintain_planner, calib.maintain_runner, calib.staged_store, calib.autocal_preview, automation.profile_engine]
+    public_demo: [D4, D12]
+    automated_test_status: current
+    automated_test_paths: [tests/unit/test_calibration_runner.py, tests/unit/test_calibration_cli.py, tests/integration/test_demo_d03_d04_d08.py]
+    automated_test: tests/unit/test_calibration_runner.py 斷言 maintain 在 sim lane 收斂（stale=0、第二輪 plan 為空）、quality_low 不重試、infra 有界重試、loop 上限、cancel 收斂、預算執行前拒絕、dry-run 不提交不 staging；tests/unit/test_calibration_cli.py 斷言非互動 maintain 無 --yes 即拒跑、accept 無 trusted provider 即拒絕
+    metric: 一次完整 maintain 所需的人工介入次數（不含刻意設計的核准點）
+    acceptance: <= 1（僅 --yes / 互動確認這一個核准點）
     failure_mode: 自動化只自動了 happy path，一出錯就需要專家手動收拾
-    known_limitation: 公開版無真實硬體，自動化只在模擬 lane 端到端驗證
-    implementation_status: planned
+    known_limitation: 公開版無真實硬體，閉環只在 software-sim lane 端到端驗證；無人值守觸發（排程/事件）仍歸 D12；HTTP 只開唯讀 status/plans/values
+    implementation_status: shipped
 
   - id: reliability
     name: Reliability

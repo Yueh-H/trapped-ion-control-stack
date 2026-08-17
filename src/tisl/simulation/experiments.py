@@ -28,6 +28,9 @@ class SyntheticExperiment:
     probability: ProbabilityModel
     parameters: tuple[dict[str, Any], ...] = ()
     correlated_readout: bool = False
+    #: ``probability`` is the *even-parity* probability of a two-qubit joint readout:
+    #: even shots split between |00> and |11>, odd shots between |01> and |10>.
+    parity_readout: bool = False
 
     def evaluate(self, x: float, parameters: Mapping[str, Any]) -> float:
         value = float(self.probability(float(x), parameters))
@@ -43,6 +46,7 @@ class SyntheticExperiment:
             "label": self.label,
             "summary": self.summary,
             "correlated_readout": self.correlated_readout,
+            "parity_readout": self.parity_readout,
             "parameters": [dict(parameter) for parameter in self.parameters],
         }
 
@@ -119,6 +123,15 @@ def _decay(x: float, parameters: Mapping[str, Any]) -> float:
     return offset + amplitude * math.exp(-max(0.0, x - origin) / tau)
 
 
+def _parity_fringe(x: float, parameters: Mapping[str, Any]) -> float:
+    """Even-parity probability of a two-qubit parity fringe versus analysis phase (turns):
+    P_even = 1/2 + contrast/2 * cos(2*pi*cycles*x + phase_rad)."""
+    contrast = _number(parameters, "contrast", 0.9)
+    cycles = _number(parameters, "cycles", 1.0, positive=True)
+    phase = _number(parameters, "phase_rad", 0.0)
+    return 0.5 + 0.5 * contrast * math.cos(2.0 * math.pi * cycles * x + phase)
+
+
 def _ms_population(x: float, parameters: Mapping[str, Any]) -> float:
     inversion_time = _number(parameters, "inversion_time", 313.0, positive=True)
     contrast = _number(parameters, "contrast", 0.94)
@@ -186,6 +199,17 @@ register(SyntheticExperiment(
         {"parameter_id": "offset", "kind": "float", "default": 0.02,
          "minimum": 0.0, "maximum": 1.0, "step": 0.01},
     ), correlated_readout=True,
+))
+register(SyntheticExperiment(
+    "parity_fringe", "Parity fringe", "Two-qubit parity oscillation versus analysis phase in turns.",
+    _parity_fringe, parameters=(
+        {"parameter_id": "contrast", "kind": "float", "default": 0.9,
+         "minimum": 0.0, "maximum": 1.0, "step": 0.01},
+        {"parameter_id": "cycles", "kind": "float", "default": 1.0,
+         "minimum": 1e-6, "maximum": 100.0, "unit": "fringes per turn"},
+        {"parameter_id": "phase_rad", "kind": "float", "default": 0.0,
+         "minimum": -6.283185307, "maximum": 6.283185307, "unit": "rad"},
+    ), parity_readout=True,
 ))
 
 

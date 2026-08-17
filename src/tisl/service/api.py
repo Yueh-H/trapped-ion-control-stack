@@ -278,6 +278,15 @@ ROUTES: tuple[Route, ...] = (
           "Registered calibration recipes and their fit-quality/writeback contracts."),
     _read(f"{API_PREFIX}/autocalibration/graph", "autocalibration_graph",
           "Calibration dependencies and the current dependency-first recalibration plan."),
+    _read(f"{API_PREFIX}/autocalibration/status", "autocalibration_status",
+          "Derived freshness of every graph node instance under one view; query view=staged|baseline, "
+          "qubit=int or pair=i,j, target=node_id, graph=id."),
+    _read(f"{API_PREFIX}/autocalibration/values", "autocalibration_values",
+          "Current or historical stored values for one key; query key=, view=, history=1, limit=."),
+    _compute(f"{API_PREFIX}/autocalibration/plans", "plan_autocalibration",
+             "Derive the maintain plan for a target (stale ancestor chain, gating checks, budget); "
+             "nothing is submitted or staged.",
+             request_fields=("target", "qubit", "pair", "view", "graph", "force", "budget_runs")),
     _compute(f"{API_PREFIX}/autocalibration/previews", "preview_autocalibration",
              "Derive a synthetic, non-persistable candidate from a completed server-side run.",
              request_fields=("recipe_id", "run_id")),

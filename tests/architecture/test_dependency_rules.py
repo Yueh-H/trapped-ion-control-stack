@@ -143,6 +143,37 @@ def test_a6_every_result_path_goes_through_a_claim_level():
     assert not builders, f"EvidenceBundle is constructed outside core.evidence: {builders}"
 
 
+# --- A7 --------------------------------------------------------------------
+
+#: The calibration *engine*: it may only reach concrete procedure kinds, strategies
+#: and fitters through their registries.  The moment it imports one, "add a kind
+#: without touching the engine" is a slogan instead of a property.
+CALIBRATION_ENGINE = ("graph.py", "dag.py", "staleness.py", "planner.py", "runner.py", "repository.py")
+BUILTIN_KIND_IDS = ("scan_fit", "check", "derive")
+
+
+def test_a7_calibration_engine_ignores_concrete_procedure_kinds():
+    engine_root = SRC / "calibration"
+    for name in CALIBRATION_ENGINE:
+        path = engine_root / name
+        if not path.exists():
+            continue
+        imported = imports_of(path)
+        offenders = {m for m in imported if m.startswith("calibration.procedures.")}
+        assert not offenders, f"{name} imports concrete procedure kinds {offenders}"
+        text = path.read_text(encoding="utf-8")
+        # Special-casing means *branching on the kind id* (kind == "check", kind in {...});
+        # a plan role or a log label that happens to share the word is not dispatch.
+        pattern = re.compile(
+            r"kind\s*(==|!=|in|not in)\s*[\(\{\[]?\s*[\"'](" + "|".join(BUILTIN_KIND_IDS) + r")[\"']"
+        )
+        hits = pattern.findall(text)
+        assert not hits, (
+            f"{name} branches on procedure kind ids {sorted({kind for _, kind in hits})}; "
+            "dispatch through the registry instead"
+        )
+
+
 def test_package_name_does_not_shadow_the_stdlib():
     """套件叫 tisl 而不是 platform —— 後者會遮蔽標準函式庫的 platform 模組。"""
     import platform as stdlib_platform

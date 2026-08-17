@@ -79,6 +79,7 @@ class SoftwareSimulationAdapter:
                 time.sleep(delay)
             self._prepare_point(cfg, tuple(float(value) for value in coords))
             x = coords[0] if coords else 0.0
+            parity = False
             if model is None:
                 p_bright = self._probability(x)
                 correlated = False
@@ -86,12 +87,14 @@ class SoftwareSimulationAdapter:
                 ideal = model.evaluate(x, raw_parameters)
                 p_bright = self._apply_readout_fidelity(ideal)
                 correlated = model.correlated_readout
+                parity = model.parity_readout
             counts = _sample_joint_counts(
                 rng,
                 len(cfg.qubits),
                 cfg.shots,
                 p_bright,
                 correlated=correlated,
+                parity=parity,
             )
             per_qubit = []
             for bit in range(len(cfg.qubits)):
@@ -145,11 +148,25 @@ def _sample_joint_counts(
     p_bright: float,
     *,
     correlated: bool = False,
+    parity: bool = False,
 ) -> tuple[int, ...]:
-    """Sample one joint computational-basis outcome per shot."""
+    """Sample one joint computational-basis outcome per shot.
+
+    ``parity`` reads ``p_bright`` as the even-parity probability of a two-qubit
+    register: even shots land on |00> or |11>, odd shots on |01> or |10>, each
+    pair split uniformly.  It requires exactly two qubits.
+    """
     p_bright = min(1.0, max(0.0, p_bright))
     counts = [0] * (1 << qubit_count)
+    if parity and qubit_count != 2:
+        raise SyntheticExperimentError("parity readout models require exactly two qubits")
     for _shot in range(shots):
+        if parity:
+            even = rng.random() < p_bright
+            second = rng.random() < 0.5
+            outcome = (0b11 if second else 0b00) if even else (0b10 if second else 0b01)
+            counts[outcome] += 1
+            continue
         if correlated:
             outcome = (1 << qubit_count) - 1 if rng.random() < p_bright else 0
             counts[outcome] += 1

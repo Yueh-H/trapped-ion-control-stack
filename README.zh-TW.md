@@ -159,15 +159,15 @@ python -m pip install -e '.[gui]'
 | 執行 lane | 6 | `len(registry.all_descriptors())` |
 | 閘的物理機制（modality） | 2 | `len(compiler.modality_ids())` |
 | 內建裝置設定檔 | 3 | `len(profile_store.builtin())` |
-| HTTP 路由（**自己寫的**） | 42 | `len(service.ROUTES)`——其中 42 個是 API |
+| HTTP 路由（**自己寫的**） | 45 | `len(service.ROUTES)`——其中 45 個是 API |
 | 故障目錄 | 9 | `len(FAILURE_CATALOG)` |
 | 擬合模型 | 7 | `len(analysis.names())` |
 | Circuit catalog 情境 | 28 | `len(gui.defaults.CATALOG_PRESETS)` |
 | GUI 電路選項 | 33 | `len(gui.defaults.CIRCUIT_PRESETS)` |
 | 證據等級 | 8 | `len(ClaimLevel)` |
-| 測試函式 | 1104 | AST parse of `tests/**/*.py` |
-| 測試案例（參數化展開後） | 1535 | `pytest --collect-only -q` |
-| 盤點的能力 | 50 | `capabilities.yaml` |
+| 測試函式 | 1195 | AST parse of `tests/**/*.py` |
+| 測試案例（參數化展開後） | 1676 | `pytest --collect-only -q` |
+| 盤點的能力 | 56 | `capabilities.yaml` |
 | 規劃的 demo | 14 | `demos.yaml` |
 | 非功能性需求 | 20 | `quality_attributes.yaml` |
 
@@ -285,7 +285,7 @@ tools/                    SSOT、CI、publication 與 release tooling
 |---|---|---|---|---|
 | Maintainability | current | render_ssot --check 防止生成物漂移；architecture/focused tests 鎖定 facade 行數、唯一 method/route owner、helper dependency direction 與 delegated execution/admission 行為 | 生成物漂移數；拆分後 facade identity/import-cycle regression 數 | 兩者皆 = 0 |
 | Extensibility | current | 外部 entry point 不改 core 即被 API/PyQt/runtime 使用；conformance kit 跑 production Pipeline；exporter 只注入 ObservationSink 即接收既有 emitters 的事件 | 新增一個 execution plugin 所需修改的既有 core/GUI/API 檔案數；新增 exporter 所需修改的既有 emitter 數 | 兩者皆 = 0（新增檔案與 composition wiring 不限） |
-| Automation | planned | tests/test_agent_policy.py —— 斷言任何輸入都無法讓 agent 繞過 human approval 觸發硬體寫入 | 一次完整例行流程所需的人工介入次數（不含刻意設計的核准點） | <= 1（僅核准點） |
+| Automation | current | tests/unit/test_calibration_runner.py 斷言 maintain 在 sim lane 收斂（stale=0、第二輪 plan 為空）、quality_low 不重試、infra 有界重試、loop 上限、cancel 收斂、預算執行前拒絕、dry-run 不提交不 staging；tests/unit/test_calibration_cli.py 斷言非互動 maintain 無 --yes 即拒跑、accept 無 trusted provider 即拒絕 | 一次完整 maintain 所需的人工介入次數（不含刻意設計的核准點） | <= 1（僅 --yes / 互動確認這一個核准點） |
 | Reliability | planned | tests/test_failure_lab.py —— 9 種故障各自斷言 terminal state 與證據完整性 | 故障注入後收斂到 terminal 或明確 indeterminate/unsafe state 的比例 | 100%；未標記 uncertainty 的 silent clean success = 0 |
 | Correctness | planned | tests/test_compiler_equivalence.py（含刻意植入半角 bug 的 negative test） | 等價檢查通過率；雙路比對的 worst-case TV / BH | 等價 100% 通過；TV <= 0.02 且 BH >= 0.999 |
 | Testability | planned | 全套測試在無任何實驗室網路的環境可跑（CI 以 network-block fixture 強制） | 需要真實硬體才能跑的測試比例 | 核心套件 = 0% |
@@ -357,7 +357,8 @@ Release gate、coverage floor、平台矩陣與零-skip 規則見
 | 檔案 | 內容 |
 |---|---|
 | [ARCHITECTURE_OPTIONS.md](docs/ARCHITECTURE_OPTIONS.md) | 三個架構方案與選型理由 |
-| [CAPABILITY_MAP.html](docs/CAPABILITY_MAP.html) | 50 項能力總表（由本工具生成） |
+| [AUTOCAL_DESIGN.html](docs/AUTOCAL_DESIGN.html) | AutoCal 三台狀態機、SQLite 持久化、可擴展 procedure registry 的正式設計（draft） |
+| [CAPABILITY_MAP.html](docs/CAPABILITY_MAP.html) | 56 項能力總表（由本工具生成） |
 | [CONTROL_SCRIPTS_AND_BACKENDS.md](docs/CONTROL_SCRIPTS_AND_BACKENDS.md) | QASM／scan entry points、event/result contract 與 backend onboarding 清單 |
 | [CONTROL_STACK.html](docs/CONTROL_STACK.html) | 完整架構、clean-room 相容性、安全邊界與已知限制 |
 | [DEMO_CATALOG.md](docs/DEMO_CATALOG.md) | 14 個 demo 的完整規格 |

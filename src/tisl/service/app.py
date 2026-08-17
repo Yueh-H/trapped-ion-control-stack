@@ -77,6 +77,7 @@ class Handler(
     parameter_workspace: ParameterWorkspaceStore
     hardware_control: HardwareControlPlane | None = None
     observability: ObservabilityHub
+    calibration_repository: Any = None
     request_principal: Any = None
     now_fn = staticmethod(lambda: time.strftime("%Y%m%d-%H%M%S"))
     sse_lock = threading.Lock()
@@ -445,6 +446,7 @@ def make_server(
     parameter_workspace_path: str | Path | None = None,
     hardware_control: "HardwareControlPlane | None" = None,
     observability: ObservabilityHub | None = None,
+    calibration_repository: object | None = None,
     http_max_workers: int = HTTP_MAX_WORKERS,
     http_connection_timeout_s: float = HTTP_CONNECTION_TIMEOUT_S,
 ) -> ThreadingHTTPServer:
@@ -460,6 +462,7 @@ def make_server(
         parameter_workspace_path=parameter_workspace_path,
         hardware_control=hardware_control,
         observability=observability,
+        calibration_repository=calibration_repository,
         http_max_workers=http_max_workers,
         http_connection_timeout_s=http_connection_timeout_s,
         bounded_server_type=_BoundedThreadingHTTPServer,

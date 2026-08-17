@@ -13,7 +13,10 @@ from dataclasses import dataclass
 import re
 from typing import Any
 
+from .calibration import dag as _dag
 from .calibration.autocal import commit as _autocal_commit
+from .calibration.repository import STORE_SCHEMA_ID as _STORE_SCHEMA_ID
+from .calibration.repository import SqliteCalibrationRepository as _SqliteCalibrationRepository
 from .calibration.store import CalibrationStore as _CalibrationStore
 from .contracts import CalibrationEntry as _CalibrationEntry
 
@@ -366,10 +369,19 @@ CALIBRATION_VALID_UNTIL_CHANGE = SchemaChange(
 
 
 DEFAULT_SCHEMA_IMPACT_REGISTRY = SchemaImpactRegistry(
-    schemas=(SchemaSpec("calibration", "tisl.calibration/v1"),),
+    schemas=(
+        SchemaSpec("calibration", "tisl.calibration/v1"),
+        # Declarative AutoCal surfaces (AUTOCAL_DESIGN §4–§5): the graph document and
+        # the SQLite store export are versioned documents with their own producers
+        # and consumers, so a field change there is visible to this tool too.
+        SchemaSpec("autocal_graph", _dag.GRAPH_SCHEMA_VERSION),
+        SchemaSpec("calibration_store", _STORE_SCHEMA_ID),
+    ),
     producers=(
         SchemaProducer("calibration.autocal.commit", "calibration", _autocal_commit),
         SchemaProducer("calibration.store.save", "calibration", _CalibrationStore.save),
+        SchemaProducer("calibration.repository.export_json", "calibration_store", _SqliteCalibrationRepository.export_json),
+        SchemaProducer("calibration.dag.LoadedGraph.to_dict", "autocal_graph", _dag.LoadedGraph.to_dict),
     ),
     consumers=(
         SchemaConsumer("calibration.store.load", "calibration", _CalibrationStore.load),
@@ -379,6 +391,8 @@ DEFAULT_SCHEMA_IMPACT_REGISTRY = SchemaImpactRegistry(
         SchemaConsumer(
             "contracts.CalibrationEntry.as_ref", "calibration", _CalibrationEntry.as_ref
         ),
+        SchemaConsumer("calibration.dag.parse_graph", "autocal_graph", _dag.parse_graph),
+        SchemaConsumer("calibration.repository.import_json", "calibration_store", _SqliteCalibrationRepository.import_json),
     ),
     migrations=(
         SchemaMigration(

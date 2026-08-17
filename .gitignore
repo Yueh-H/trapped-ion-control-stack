@@ -37,3 +37,15 @@ credentials.json
 
 # Cached interpreter venvs for tools/local_ci.py
 .ci-venvs/
+
+# Local session work log (auto-recorded by Claude Code hooks; never publish)
+work_log/
+.worklog_enabled
+
+# Local calibration / control stores (never publish measured or staged values)
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.db
+*.db-wal
+*.db-shm

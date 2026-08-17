@@ -103,6 +103,23 @@ tisl-scan --output-format result scan.json
 `--output-format result` 只輸出一個 `tisl.control-result/v1`。超過 16 points 的 result 必須使用
 `--output-dir` 保存完整 `tisl.raw-points/v2` artifact 與 auditable record。
 
+### 2.4 宣告式校正圖 → maintain 閉環（sim lane）
+
+```sh
+tisl autocal graph                                  # 載入 bundled reference graph（10 節點）
+tisl autocal status --qubit 0                       # 派生的新鮮度（staged view；--view baseline 看可信層）
+tisl autocal plan rabi_pi_time --qubit 0            # 只推計畫，無副作用
+tisl autocal maintain rabi_pi_time --qubit 0 --yes  # 執行：staged 值、journal、帶證據等級的報告
+tisl autocal maintain rabi_pi_time --qubit 0 --yes  # 第二次：nothing to do（已收斂）
+tisl autocal values qubit:0.t_pi_us --history       # 值的 tier 歷史（staged / superseded / rejected）
+```
+
+store 預設在 `~/.tisl/calibration.sqlite3`（或 `TISL_CALIBRATION_STORE_PATH`），永遠在 repo tree 外。
+`maintain` 在非互動 session 沒有 `--yes` 會拒跑；`accept`（升 baseline）在 bundled 發行中一律拒絕，
+因為沒有 trusted-real measurement provider——與 HTTP `POST /autocalibration/commits` 的 409 是同一條規則。
+整條閉環的證據天花板是 `software_simulated`：它證明編排會收斂、失敗會分類、合成值不會污染 baseline，
+不證明任何物理參數真值。完整設計見 [AUTOCAL_DESIGN.html](AUTOCAL_DESIGN.html)。
+
 ## 3. 系統內的「硬體」到底是什麼
 
 ### 3.1 實際執行 lane
@@ -164,6 +181,7 @@ map 或 calibration。
 | FR-09 | HTTP/SSE API 與 optional PyQt6 client | current / reference | loopback reference server；GUI 只透過 API；Circuit Shots 獨立於 Scan |
 | FR-10 | Profile、device registry、parameter workspace | current / reference | versioned schema、bounds、canonical hashing；值不是實機校正 |
 | FR-11 | Calibration preview、automation profiles、optimization | current / synthetic preview | synthetic candidate 不可寫入 trusted-real baseline |
+| FR-13 | 宣告式校正圖、staged/baseline 兩層 store、maintain 計畫與閉環執行 | current / synthetic（sim lane 收斂） | 圖載入 fail-closed；staged 讓收斂、baseline 只收 TrustedEvidence；bundled 無 provider → baseline 恆空 |
 | FR-12 | Physical prepare/start/stop safety boundary | pre-hardware software current；GUI 有 exact-plan approval flow；physical NO-GO | 尚無 real adapter、onsite interlock 或 independent hardware evidence；STOP 非 E-stop |
 
 機器可讀的完整功能清單以 repository root 的 `capabilities.yaml` 為唯一真相源；生成的人類可讀
@@ -181,7 +199,7 @@ map 或 calibration。
 |---|---|---|
 | `maintainability` | Maintainability | `shipped/current` |
 | `extensibility` | Extensibility | `shipped/current` |
-| `automation` | Automation | `planned` |
+| `automation` | Automation | `shipped/current` |
 | `reliability` | Reliability | `planned` |
 | `correctness` | Correctness | `planned` |
 | `testability` | Testability | `planned` |

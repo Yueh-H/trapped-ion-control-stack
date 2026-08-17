@@ -58,7 +58,7 @@ where = ["src"]
 license-files = ["LICENSE", "NOTICE"]
 
 [tool.setuptools.package-data]
-"tisl" = ["device_db/*.json", "automation_profiles/*.json"]
+"tisl" = ["device_db/*.json", "automation_profiles/*.json", "calibration/graphs/*.json"]
 "tisl.circuit_catalog" = ["catalog.json", "qasm/*/*.qasm"]
 
 [tool.pytest.ini_options]
@@ -102,6 +102,7 @@ files = [
     "src/tisl/adapters/remote_bridge.py",
     "src/tisl/gui/api_client.py",
     "src/tisl/contracts",
+    "src/tisl/calibration",
 ]
 
 [tool.coverage.run]

@@ -1,13 +1,22 @@
-"""Demo 4 — Scan -> AutoCal preview -> fail-closed writeback.
+"""Demo 4 — Scan -> AutoCal preview -> fail-closed writeback -> closed maintain loop.
 
 Run from the repository root::
 
     python demos/d04_scan_autocal/run.py
     python demos/d04_scan_autocal/run.py --out /tmp/tisl-d04
 
-The scan and preview cross the real HTTP boundary.  The attempted writeback is
-deliberately untrusted: claiming ``data_source=real`` in a request must not grant
-authority, and the bundled service therefore rejects it with HTTP 409.
+Part one crosses the real HTTP boundary: a scan, a server-owned fit, an AutoCal
+preview, and an attempted writeback that is deliberately untrusted — claiming
+``data_source=real`` in a request must not grant authority, so the bundled
+service rejects it with HTTP 409.
+
+Part two runs the declarative calibration graph as a *closed loop* on the
+software-simulation lane: plan the stale ancestor chain of ``rabi_pi_time`` for
+qubit 0, execute it, watch every node turn fresh in the staged tier, and confirm
+the second plan is empty.  Then two drift injections: a small drift is staged
+with a drift note; a jump beyond ``max_delta`` is rejected and the node fails —
+nothing plausible-but-wrong survives.  Everything stays ``software_simulated``;
+the baseline tier stays empty because no trusted-real provider exists here.
 """
 
 from __future__ import annotations
@@ -26,13 +35,22 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
+from tisl import registry  # noqa: E402
+from tisl.analysis import get as get_fitter  # noqa: E402
+from tisl.calibration import dag, planner, staleness  # noqa: E402
 from tisl.calibration.autocal import DEFAULT_GRAPH, preview  # noqa: E402
 from tisl.calibration.graph import CalibrationState  # noqa: E402
+from tisl.calibration.procedures import SubmitFailure  # noqa: E402
+from tisl.calibration.repository import SqliteCalibrationRepository  # noqa: E402
+from tisl.calibration.runner import MaintainRunner  # noqa: E402
 from tisl.calibration.store import CalibrationStore  # noqa: E402
+from tisl.core import Pipeline  # noqa: E402
 from tisl.contracts import (  # noqa: E402
     CalibrationEntry,
     CalibrationRejected,
     DataSource,
+    Tier,
+    View,
 )
 from tisl.core import Fault, FaultKind, RetryPolicy  # noqa: E402
 from tisl.service import API_PREFIX, RunManager, make_server  # noqa: E402
@@ -72,6 +90,93 @@ def write_json(path: Path, payload: Any) -> None:
         json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False, allow_nan=False),
         encoding="utf-8",
     )
+
+
+def submit_on_the_sim_lane(cfg: Any) -> Any:
+    """The maintain runner's submit port: one RunConfig -> one completed RunResult."""
+    pipeline = Pipeline(
+        registry.get(cfg.adapter), now=lambda: time.strftime("%Y%m%d-%H%M%S"),
+        analyzer=get_fitter(cfg.analysis), analysis_version="1.0.0", source_commit="demo-d04",
+        dirty=False, profile_sha256="", analyzer_supports_nd=(cfg.analysis == "snapshot"),
+    )
+    result = pipeline.run(cfg)
+    if result.terminal_state.value != "completed":
+        raise SubmitFailure("incomplete_data", f"run ended {result.terminal_state.value}")
+    return result
+
+
+def closed_loop(out: Path) -> dict[str, Any]:
+    """Part two: plan -> maintain -> fresh -> empty second plan, then two drift injections."""
+    loaded = dag.load()
+    repository = SqliteCalibrationRepository()  # ephemeral: the demo never touches a real store
+    now = time.time
+    plan = planner.plan_maintain(loaded, "rabi_pi_time", repository, view=View.STAGED, now=now(), qubit=0)
+    runner = MaintainRunner(loaded, repository, submit_on_the_sim_lane, clock=now, actor="demo-d04")
+    report = runner.run(plan)
+    assert report.outcome == "completed", report.to_dict()
+    assert report.claim_level == "software_simulated"
+    assert all(record.status == "succeeded" for record in report.records)
+    instantiated = loaded.graph.instantiate(("rabi_pi_time",), qubit=0)
+    status = staleness.evaluate(instantiated, repository, view=View.STAGED, now=now())
+    summary = staleness.summarize(status)
+    assert summary["stale"] == 0
+    second = planner.plan_maintain(loaded, "rabi_pi_time", repository, view=View.STAGED, now=now(), qubit=0)
+    assert second.is_empty
+    staged = repository.latest("qubit:0.t_pi_us", view=View.STAGED)
+    assert staged is not None and staged.tier is Tier.STAGED
+    # The baseline tier is untouched: nothing measured on the sim lane can be promoted.
+    assert repository.latest("qubit:0.t_pi_us", view=View.BASELINE) is None
+
+    # Drift injection 1: the "world" moved by 0.6 us -> staged, with a drift note.
+    drifted = json.loads(files_reference())
+    for node in drifted["nodes"]:
+        if node["node_id"] == "rabi_pi_time":
+            node["procedure"]["synthetic_truth"]["t_pi"] = 5.0
+    drifted_graph = dag.parse_graph(drifted)
+    forced = planner.plan_maintain(drifted_graph, "rabi_pi_time", repository, view=View.STAGED, now=now(), qubit=0, force=True)
+    forced_plan = [item.instance_id for item in forced.planned]
+    small = MaintainRunner(drifted_graph, repository, submit_on_the_sim_lane, clock=now, actor="demo-d04").run(forced)
+    after_small = repository.latest("qubit:0.t_pi_us", view=View.STAGED)
+    assert small.outcome == "completed" and after_small is not None and "drift" in after_small.reason
+    # Drift injection 2: a jump of ~3.6 us exceeds max_delta -> rejected, node fails, store unchanged.
+    for node in drifted["nodes"]:
+        if node["node_id"] == "rabi_pi_time":
+            node["procedure"]["synthetic_truth"]["t_pi"] = 8.0
+    jumped_graph = dag.parse_graph(drifted)
+    forced_again = planner.plan_maintain(jumped_graph, "rabi_pi_time", repository, view=View.STAGED, now=now(), qubit=0, force=True)
+    big = MaintainRunner(jumped_graph, repository, submit_on_the_sim_lane, clock=now, actor="demo-d04").run(forced_again)
+    rabi_record = next(r for r in big.records if r.node_id == "rabi_pi_time")
+    assert big.outcome == "failed" and rabi_record.fault_kind == "failed_acceptance"
+    assert repository.latest("qubit:0.t_pi_us", view=View.STAGED).value_id == after_small.value_id
+    history_tiers = [record.tier.value for record in repository.history("qubit:0.t_pi_us")]
+    repository.close()
+
+    write_json(out / "maintain-plan.json", plan.to_dict())
+    write_json(out / "maintain-report.json", report.to_dict())
+    write_json(out / "autocal-status.json", {"view": "staged", "summary": summary,
+                                            "instances": [status[i.instance_id].to_dict() for i in instantiated.instances]})
+    write_json(out / "maintain-second-plan.json", second.to_dict())
+    write_json(out / "drift-injection.json", {
+        "small_drift": {"truth_t_pi_us": 5.0, "outcome": small.outcome, "staged_reason": after_small.reason,
+                        "value": after_small.value, "forced_plan": forced_plan},
+        "large_jump": {"truth_t_pi_us": 8.0, "outcome": big.outcome, "fault_kind": rabi_record.fault_kind,
+                       "rejected": list(big.rejected)},
+        "history_tiers": history_tiers,
+        "does_not_prove": list(report.does_not_prove),
+    })
+    return {
+        "outcome": report.outcome, "claim_level": report.claim_level, "runs": report.runs_used,
+        "shots": report.shots_used, "nodes": len(report.records), "summary": summary,
+        "second_plan": [item.instance_id for item in second.planned],
+        "small_drift_value": after_small.value, "small_drift_reason": after_small.reason,
+        "large_jump": big.outcome, "history_tiers": history_tiers,
+    }
+
+
+def files_reference() -> str:
+    from importlib.resources import files
+
+    return files(dag.BUNDLED_PACKAGE).joinpath("reference.json").read_text(encoding="utf-8")
 
 
 def parse_args() -> argparse.Namespace:
@@ -218,6 +323,8 @@ def main() -> int:
         },
     )
 
+    loop = closed_loop(out)
+
     print(f"scan terminal      : {run['terminal_state']} ({run['completed_points']} points)")
     print(f"server fit         : t_pi={run['fit']['t_pi']:.6g}, R2={run['fit']['r_squared']:.6g}")
     print(f"candidate source   : {candidate['provenance']['data_source']}")
@@ -229,6 +336,14 @@ def main() -> int:
     for limit in candidate["does_not_prove"]:
         print(f"  - {limit}")
     print("  - real-hardware writeback or rollback (this service has no trusted-real provider)")
+    print(f"maintain loop      : {loop['outcome']} ({loop['nodes']} nodes, {loop['runs']} runs, "
+          f"{loop['shots']} shots, {loop['claim_level']})")
+    print(f"status after       : fresh={loop['summary']['fresh']} stale={loop['summary']['stale']} "
+          f"check_only={loop['summary']['check_only']}")
+    print(f"second plan        : {loop['second_plan']} (empty = converged)")
+    print(f"drift 4.4->5.0 us  : staged {loop['small_drift_value']:.3g} ({loop['small_drift_reason']})")
+    print(f"jump 4.4->8.0 us   : {loop['large_jump'].upper()} (rejected by max_delta; store unchanged)")
+    print(f"value history      : {loop['history_tiers']}")
     print(f"artifacts           : {out}")
     return 0
 

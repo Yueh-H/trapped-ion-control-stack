@@ -1,0 +1,603 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoCal Design — tisl</title>
+<style>
+:root{--bg:#fbfaf7;--fg:#1d1d1b;--mut:#6b6b66;--line:#dcd9d1;--card:#ffffff;--acc:#245c8a;--ok:#2e7d4f;--warn:#b26a00;--bad:#b3261e;--code:#f1efe9;--soft:#eef3f8}
+@media (prefers-color-scheme:dark){:root{--bg:#161715;--fg:#e8e6df;--mut:#a3a19a;--line:#33352f;--card:#1e1f1c;--acc:#7fb2dc;--ok:#7bc79a;--warn:#e0a94a;--bad:#ef8a83;--code:#22241f;--soft:#1e2a35}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 -apple-system,"PingFang TC","Noto Sans TC","Helvetica Neue",sans-serif}
+main{max-width:1100px;margin:0 auto;padding:36px 28px 80px}
+h1{font-size:26px;margin:0 0 4px}
+h2{font-size:20px;margin:46px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h3{font-size:16px;margin:26px 0 8px}
+h4{font-size:14.5px;margin:18px 0 6px;color:var(--mut)}
+p{margin:8px 0}
+.sub{color:var(--mut);font-size:13px}
+.tldr{background:var(--soft);border-left:4px solid var(--acc);padding:14px 18px;margin:20px 0;border-radius:4px}
+table{border-collapse:collapse;width:100%;margin:12px 0;font-size:13.5px}
+th,td{border:1px solid var(--line);padding:6px 9px;vertical-align:top;text-align:left}
+th{background:var(--code);font-weight:600}
+td.k{white-space:nowrap;font-weight:600}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
+code{background:var(--code);padding:1px 5px;border-radius:3px}
+pre{background:var(--code);padding:12px 14px;border-radius:6px;overflow-x:auto;line-height:1.5}
+.tag{display:inline-block;font-size:11.5px;padding:1px 7px;border-radius:10px;border:1px solid var(--line);margin-right:4px;white-space:nowrap}
+.ok{color:var(--ok);border-color:var(--ok)}.warn{color:var(--warn);border-color:var(--warn)}.bad{color:var(--bad);border-color:var(--bad)}.gap{color:var(--acc);border-color:var(--acc)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 18px;margin:12px 0}
+.honest{border-left:4px solid var(--warn);background:var(--card);padding:10px 16px;margin:12px 0;border-radius:4px}
+.dec{border-left:4px solid var(--acc)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:820px){.grid2{grid-template-columns:1fr}}
+.wrap{overflow-x:auto}
+nav.toc{font-size:13px;columns:2;column-gap:28px;margin:14px 0 6px}
+nav.toc a{color:var(--acc);text-decoration:none}
+svg text{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;fill:var(--fg)}
+svg .box{fill:var(--card);stroke:var(--line);stroke-width:1.2}
+svg .new{stroke:var(--acc);stroke-width:1.8;stroke-dasharray:5 3}
+svg .arr{stroke:var(--mut);stroke-width:1.2;fill:none;marker-end:url(#a)}
+svg .lbl{fill:var(--mut);font-size:10.5px}
+footer{margin-top:60px;color:var(--mut);font-size:12.5px;border-top:1px solid var(--line);padding-top:12px}
+</style>
+</head>
+<body><main>
+
+<h1>AutoCal Design — 可擴展的校準狀態機</h1>
+<p class="sub">Status: <b>Implemented through P4 on branch <code>feature/autocal-dag</code>；P5 items open</b> ・ 2026-08-17 ・ 適用 branch <code>feature/autocal-dag</code> ・ 對照文獻：Kelly et al., <i>Physical qubit calibration on a directed acyclic graph</i>, arXiv:1803.03226（Optimus）。<br>
+本文件是實作 P1–P4 的規格與驗收依據，也是 DECISIONS.md 相關條目的來源。所有數值、節點與模型皆為合成參考值；本平台 <code>physical_ion_verified</code> 能力數 = 0。</p>
+
+<nav class="toc">
+<a href="#s1">1. 目標與非目標</a><br><a href="#s2">2. 術語</a><br><a href="#s3">3. 三台狀態機</a><br><a href="#s4">4. 資料模型與 SQLite schema</a><br><a href="#s5">5. 宣告層：graph 文件與 loader</a><br><a href="#s6">6. Procedure 契約與 registry</a><br><a href="#s7">7. 判斷層：staleness 與 planner</a><br><a href="#s8">8. 執行層：runner</a><br><a href="#s9">9. 介面</a><br><a href="#s10">10. 證據與報告</a><br><a href="#s11">11. 架構規則與品質閘</a><br><a href="#s12">12. FR → NFR</a><br><a href="#s13">13. 分階段交付與驗收</a><br><a href="#s14">14. 決策紀錄</a><br><a href="#s15">15. 已知限制與誠實邊界</a><br><a href="#s16">16. 整合風險與衝突對策</a><br><a href="#appA">附錄 A：參考圖</a><br><a href="#appB">附錄 B：模組配置</a>
+</nav>
+
+<div class="tldr">
+<b>設計一句話：</b>AutoCal 是三台互相耦合的狀態機——<b>node 新鮮度</b>（派生、不落盤）、<b>值的 tier</b>（持久化於 SQLite）、<b>node 執行</b>（journal）——加上一個受契約約束、可任意擴展的 <b>Procedure registry</b>。引擎只認「外殼＋轉移表＋契約」，不 import 任何具體 fitter / kind / strategy / graph（A7 engine ignorance）。閉環用 staged tier 收斂；baseline 寫入 gate 一行不動。
+</div>
+
+<h2 id="s1">1. 目標與非目標</h2>
+<div class="grid2">
+<div class="card"><b>目標</b>
+<ul>
+<li>宣告式 calibration graph（JSON），node 帶 scope（global / per_qubit / per_pair）、produces、depends_on、valid_hours、procedure。</li>
+<li>新增 fitter / procedure kind / strategy / graph 各 = 一次註冊或一個檔案，<b>既有引擎檔案改動數 = 0</b>。</li>
+<li>staleness 四判準 + unverified / check_only；planner 推最小重校計畫；runner 以 bounded retry / skip_if / loop 執行並收環。</li>
+<li>值以 SQLite 持久化，兩層 tier（staged / baseline），append-only journal，跨 process 一致。</li>
+<li>每次 maintain 產出帶證據等級與 <code>does_not_prove</code> 的報告，run_ids 接回 <code>EvidenceBundle</code>。</li>
+</ul></div>
+<div class="card"><b>非目標（本輪）</b>
+<ul>
+<li>無人值守觸發／排程（歸 D12 Background Automation Agent）。</li>
+<li>HTTP 上執行 maintain（非同步 job）與 GUI 接線（P5）。</li>
+<li>階層子圖、併行執行、資源衝突宣告（留 seam）。</li>
+<li>Trusted-real measurement provider：bundled 沒有，因此 baseline 在 bundled 發行中恆為空——這是安全邊界，不是缺陷。</li>
+<li>HTTP 上傳 graph（不受信輸入，另議）。</li>
+</ul></div>
+</div>
+
+<h2 id="s2">2. 術語</h2>
+<table>
+<tr><th style="width:18%">詞</th><th>定義</th></tr>
+<tr><td class="k">parameter key</td><td>被校準的量的名字。<b>base key = 宣告 profile 上的 schedule 位址</b>（如 <code>qubit:{q}.t_pi_us</code>、<code>global.xx_gate_us</code>、<code>block:detection.freq_mhz</code>），由 <code>contracts.schedule.addresses()</code> 定義的字彙；不另建參數目錄（D5）。</td></tr>
+<tr><td class="k">scoped key</td><td>base key（模板代入後）＋ scope 後綴：global 無後綴；per_qubit <code>.q{n}</code>；per_pair <code>.q{i}_q{j}</code>（i&lt;j 正規化）。唯一組合規則在 <code>contracts.calibration.scoped_key()</code>（鐵律 8）。</td></tr>
+<tr><td class="k">tier</td><td>值的可信層：<code>staged</code>（procedure 產出、任何 data_source、供閉環收斂）／<code>baseline</code>（只接受 <code>DataSource.REAL</code> + <code>TrustedEvidence</code>）。</td></tr>
+<tr><td class="k">view</td><td>評估 staleness 時看哪一層：<code>staged</code> view = staged 若有否則 baseline；<code>baseline</code> view = 只看 baseline。maintain 預設 staged view；「可不可信」看 baseline view。<b>status 輸出必標 view</b>。</td></tr>
+<tr><td class="k">node</td><td>邏輯校準單位：外殼（id / scope / produces / depends_on / valid_hours）＋ procedure。</td></tr>
+<tr><td class="k">node instance</td><td>node 綁定具體 scope 後的實例：<code>rabi_pi_time[q3]</code>、<code>ms_gate_time[q0_q1]</code>。</td></tr>
+<tr><td class="k">procedure / kind</td><td>node 的身體：一次「stale → fresh」轉移的動作。kind 由 registry 提供（<code>scan_fit</code> / <code>check</code> / <code>derive</code> / …），受 §6 契約約束。</td></tr>
+<tr><td class="k">quantities vs parameters</td><td>quantities = fitter 對一次 run 吐出的暫時事實（<code>t_pi</code>、<code>r_squared</code>…）；parameters = 有 scope / provenance / TTL 的系統狀態。strategy 是兩者間的映射。</td></tr>
+<tr><td class="k">maintain</td><td>以某 target node（＋scope）為目標，把其祖先鏈上所有 stale 實例依拓撲序重校到 fresh 的一次執行。</td></tr>
+<tr><td class="k">journal</td><td>append-only 事件紀錄（值的 tier 轉移、node 執行轉移）。給稽核與證據，不做控制。</td></tr>
+</table>
+
+<h2 id="s3">3. 三台狀態機</h2>
+<p>三台分開建模，因為它們的<b>寫入源不同</b>：① 由值與時間派生；② 由 procedure/人寫入並持久化；③ 由 runner 寫入 journal。混成一台會讓「值可不可信」與「node 新不新鮮」攪在一起，狀態空間也會是所有 node 的乘積。</p>
+
+<h3>3.1 ① Node 新鮮度 FSM（派生，永不落盤）</h3>
+<pre>
+                       ttl_expired
+missing ──calibrate──▶ fresh ────────────────▶ stale ──calibrate──▶ fresh
+                        │  ▲                    ▲
+                        │  └ upstream unchanged  │ upstream_hash_changed / upstream_stale
+                        └────────────────────────┘   （由 graph 邊觸發：耦合來源）
+seed(MANUAL) ─▶ unverified   （不算 fresh、不觸發 maintain、不向下游傳播；只有 calibrate 能離開）
+無 procedure ─▶ unverified
+無 produces  ─▶ check_only   （中性，不參與傳播）
+</pre>
+<table>
+<tr><th>狀態</th><th>判定（對實例 I、view V、時刻 now）</th></tr>
+<tr><td class="k">check_only</td><td><code>produces</code> 為空。</td></tr>
+<tr><td class="k">unverified</td><td>node 無 procedure；或所有 produces 的有效 entry 皆 <code>data_source=manual</code>。</td></tr>
+<tr><td class="k">stale</td><td>reasons 非空。reasons ⊆ { <code>missing(k)</code>, <code>ttl_expired(k)</code>, <code>upstream_missing(d)</code>, <code>upstream_hash_changed(d)</code>, <code>upstream_stale(d)</code> }。</td></tr>
+<tr><td class="k">fresh</td><td>其餘。</td></tr>
+</table>
+<p>reasons 的計算見 §7.1。與 tisl 現有 <code>calibration/graph.py</code> 的差異只有：加 unverified / check_only 兩態、per-key（多 produces）評估、entry 自帶 valid_hours。<b>不落盤的理由</b>同 <code>core/lifecycle.py</code>：派生視圖不可能與寫入源脫節。</p>
+
+<h3>3.2 ② 值的 tier FSM（持久化）</h3>
+<pre>
+proposed ──quality gate 過──▶ staged ──accept(TrustedEvidence ∧ REAL ∧ 品質)──▶ baseline
+   └──gate 不過──▶ rejected（留 journal）    │                                      │
+                                            └──新 staged 同 key──▶ superseded         └──新 baseline 同 key──▶ superseded
+seed(MANUAL) ──▶ staged（data_source=manual；永不能 accept）
+</pre>
+<table>
+<tr><th>轉移</th><th>守衛</th><th>副作用</th></tr>
+<tr><td class="k">T2-1 propose→staged</td><td><code>accept_when</code> 謂詞通過 ∧ 值有限 ∧ 在 <code>bounds</code> 內（夾取後）∧ |Δ| ≤ <code>max_delta</code></td><td>寫 <code>parameter_values</code>(tier=staged)、快照 <code>upstream_hashes</code>、舊 staged→superseded、journal <code>staged</code></td></tr>
+<tr><td class="k">T2-2 propose→rejected</td><td>任一守衛不過</td><td>寫 rejected row（值保留供除錯）、journal <code>rejected</code>（含 reason）</td></tr>
+<tr><td class="k">T2-3 staged→baseline</td><td>呼叫端提供 <code>TrustedEvidence</code> ∧ <code>data_source is REAL</code> ∧ r² ≥ min_quality ∧ run_id / content_hash 相符（沿用 <code>autocal.commit()</code> 規則）</td><td>寫 baseline row、舊 baseline→superseded、journal <code>accepted</code></td></tr>
+<tr><td class="k">T2-4 seed</td><td>操作者明示（CLI）；<code>data_source=manual</code></td><td>staged row、journal <code>seeded</code></td></tr>
+</table>
+<p>gate 規則抽成一個純函式 <code>baseline_gate(entry) -&gt; str | None</code>（從 <code>CalibrationStore.propose</code> 抽出，行為不變），repository 與既有 store 共用——避免兩份實作漂移。</p>
+
+<h3>3.3 ③ Node 執行 FSM（每次 maintain 中每個 planned instance 一台；journal）</h3>
+<pre>
+phase:   PLANNED ─▶ RUNNING ─▶ FINALIZED
+outcome: PENDING | SUCCEEDED | FAILED(kind) | SKIPPED | STOPPED
+</pre>
+<table>
+<tr><th>規則</th><th>內容</th></tr>
+<tr><td class="k">T3-1 skip</td><td>RUNNING 前評估 <code>skip_if</code>（對本次 maintain 中前序實例的 quantities）；為真 → FINALIZED/SKIPPED，不消耗 retry。</td></tr>
+<tr><td class="k">T3-2 retry</td><td>FAILED(kind) 且 <code>kind.retryable</code>（<code>core.faults.FaultKind</code> 的內在性質）且 <code>RetryPolicy.should_retry(fault, attempt)</code> → 回 RUNNING，attempt+1。非 retryable 一律不重試。</td></tr>
+<tr><td class="k">T3-3 loop</td><td>SUCCEEDED 且 node 宣告 <code>loop</code> 且 <code>exit_when</code> 為假且 iteration &lt; <code>max_iterations</code> → 回到 <code>back_to</code> 實例（同桶、祖先）重新 RUNNING；iteration+1。達上限 → FAILED(<code>failed_acceptance</code>)。</td></tr>
+<tr><td class="k">T3-4 stop</td><td>cancel flag → 當前實例 STOPPED；其餘 planned 不啟動；報告 outcome=interrupted（stop-wins）。</td></tr>
+<tr><td class="k">T3-5 stop_on_error</td><td>非 retryable FAILED 且 stop_on_error（預設 true）→ 中止本桶與後續桶。</td></tr>
+<tr><td class="k">派生字串</td><td>對外狀態字串由 <code>(phase, outcome)</code> 純函式派生（同 <code>lifecycle.derive_public_status</code> 慣例），不獨立寫入。</td></tr>
+</table>
+<p>三個 enum（<code>NodeExecPhase</code>、<code>NodeExecOutcome</code>、<code>Tier</code>）與 <code>VALID_TRANSITIONS</code> 表放 <code>contracts/calibration.py</code>；非法轉移 raise（程式錯誤，不吞）。</p>
+
+<h2 id="s4">4. 資料模型與 SQLite schema</h2>
+<h3>4.1 為什麼是 SQLite、放哪裡</h3>
+<ul>
+<li>需求：CLI maintain、service、GUI 同時讀寫同一份狀態；stage 值與 journal 必須同一交易；journal 只增；per-key 歷史與時點快照是 FR。JSON 整檔重寫 + 自製 file lock 在第一個需求就開始說謊。</li>
+<li>stdlib <code>sqlite3</code>，<code>journal_mode=WAL</code>、<code>synchronous=FULL</code>、<code>PRAGMA user_version</code> 做 schema 版本，開檔 verify schema——與 <code>service/persistence.py</code> 同一套判斷與 pragmas。</li>
+<li><b>自己一個 DB，由 <code>calibration/</code> 擁有</b>；不併進 control store（避免 calibration → service 層向成環，也不碰其連線單一擁有權測試）。run 關聯靠 <code>run_id</code> 查回 <code>RunManager</code>，不跨表 join。</li>
+<li>預設路徑在 repo tree 外（校正值屬 <code>redaction_categories: calibration_values</code>）；<code>.gitignore</code> 排除 <code>*.db</code>/<code>*.db-wal</code>；log 不印值。</li>
+<li>JSON 只作交換：<code>export / import</code>（diff、備份、公開合成 fixture）。</li>
+</ul>
+
+<h3>4.2 DDL（schema_version 1）</h3>
+<pre>CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  -- schema_version, store_id, created_at
+
+CREATE TABLE parameter_values (
+  value_id        INTEGER PRIMARY KEY,
+  key             TEXT NOT NULL,            -- scoped key（contracts.scoped_key 產）
+  base_key        TEXT NOT NULL,            -- 代入後的 schedule 位址
+  scope_kind      TEXT NOT NULL,            -- global | qubit | pair
+  scope_label     TEXT NOT NULL DEFAULT '', -- '' | q3 | q0_q1
+  tier            TEXT NOT NULL,            -- proposed | rejected | staged | baseline | superseded
+  value           REAL NOT NULL,
+  unit            TEXT NOT NULL,            -- 由 base_key 尾綴推得（_us/_mhz/_khz/_hz/_turns/…）
+  data_source     TEXT NOT NULL,            -- real | software_sim | photon_sim | manual
+  r_squared       REAL,                     -- manual / derive 為 NULL
+  measured_by_run TEXT,                     -- run_id；manual / derive 為 NULL
+  procedure_kind  TEXT,                     -- scan_fit | check | derive | manual
+  analysis        TEXT,                     -- fitter 名 或 NULL
+  node_id         TEXT,
+  graph_sha256    TEXT,                     -- 使用的 graph 內容 hash
+  maintain_id     TEXT,
+  recorded_at     REAL NOT NULL,            -- UTC epoch seconds（wall clock；D10）
+  valid_hours     REAL NOT NULL,
+  content_hash    TEXT NOT NULL,            -- sha256(canonical{key,value,unit,data_source,measured_by_run,recorded_at,r_squared})
+  upstream_hashes TEXT NOT NULL,            -- canonical JSON {dep_scoped_key: content_hash}（stage 當下快照）
+  reason          TEXT NOT NULL DEFAULT ''  -- rejected 理由 / accept 註記
+);
+CREATE INDEX ix_pv_key_tier_time ON parameter_values(key, tier, recorded_at DESC);
+CREATE UNIQUE INDEX ux_pv_current ON parameter_values(key, tier)
+  WHERE tier IN ('staged','baseline');      -- 每 key 每 tier 至多一筆現行值
+
+CREATE TABLE calibration_journal (
+  seq        INTEGER PRIMARY KEY,           -- append-only
+  at         REAL NOT NULL,
+  event      TEXT NOT NULL,                 -- proposed | rejected | staged | accepted | superseded | seeded | rolled_back
+  value_id   INTEGER NOT NULL REFERENCES parameter_values(value_id),
+  key        TEXT NOT NULL,
+  tier_from  TEXT, tier_to TEXT,
+  actor      TEXT NOT NULL,                 -- 'cli' | 'maintain:<id>' | principal
+  detail     TEXT NOT NULL DEFAULT ''       -- canonical JSON
+);
+
+CREATE TABLE maintain_runs (
+  maintain_id  TEXT PRIMARY KEY,
+  target       TEXT NOT NULL, scope_label TEXT NOT NULL DEFAULT '',
+  view         TEXT NOT NULL,               -- staged | baseline
+  graph_sha256 TEXT NOT NULL,
+  started_at   REAL NOT NULL, ended_at REAL,
+  plan_json    TEXT NOT NULL,               -- MaintainPlan 快照
+  outcome      TEXT,                        -- completed | failed | interrupted
+  claim_level  TEXT,                        -- min over runs
+  report_json  TEXT                         -- MaintainReport
+);
+CREATE TABLE maintain_node_outcomes (
+  outcome_id   INTEGER PRIMARY KEY,
+  maintain_id  TEXT NOT NULL REFERENCES maintain_runs(maintain_id),
+  instance_id  TEXT NOT NULL, node_id TEXT NOT NULL,
+  attempt      INTEGER NOT NULL, iteration INTEGER NOT NULL,
+  phase        TEXT NOT NULL, outcome TEXT NOT NULL, fault_kind TEXT,
+  run_ids      TEXT NOT NULL,               -- JSON array
+  quantities   TEXT NOT NULL,               -- JSON object
+  verdict      TEXT NOT NULL,               -- JSON {accepted, reasons}
+  started_at   REAL NOT NULL, ended_at REAL
+);</pre>
+
+<h3>4.3 Repository port</h3>
+<pre>class CalibrationRepository(Protocol):
+    def latest(self, key: str, *, view: View) -&gt; ValueRecord | None
+    def snapshot(self, keys: Iterable[str], *, view: View) -&gt; dict[str, ValueRecord]
+    def history(self, key: str, *, limit: int) -&gt; tuple[ValueRecord, ...]
+    def propose(self, proposal: Proposal, *, actor: str) -&gt; ValueRecord     # T2-1 / T2-2（含守衛）
+    def accept(self, key: str, evidence: TrustedEvidence, *, actor: str) -&gt; ValueRecord   # T2-3
+    def seed(self, key: str, value: float, *, actor: str, note: str) -&gt; ValueRecord       # T2-4
+    def as_of(self, at: float, *, view: View) -&gt; dict[str, ValueRecord]  # 時點快照
+    def begin_maintain(...) / record_node_outcome(...) / end_maintain(...)
+    def states(self, keys, *, view) -&gt; dict[str, CalibrationState]        # 給 graph 的投影
+    def verify(self) -&gt; dict; def backup(self, path) -&gt; None; def export_json(...) / import_json(...)</pre>
+<p><code>SqliteCalibrationRepository</code> 為唯一生產實作；測試用 <code>tmp_path</code> DB。planner / runner 只認 port。</p>
+
+<h3>4.4 <code>CalibrationState</code> 投影</h3>
+<p><code>states()</code> 對每個 scoped key 回 <code>CalibrationState(content_hash, recorded_at_h, upstream_hashes)</code>——現有 graph 已吃的型別。<code>recorded_at_h = recorded_at / 3600</code>（epoch 小時），staleness 的 <code>now_h</code> 同基準、由呼叫端注入（測試固定時鐘）。既有 <code>http_compute_routes._h_autocalibration_graph</code> 用 <code>time.monotonic()</code> 的 now 必須換成 wall clock（D10）。</p>
+
+<h2 id="s5">5. 宣告層：graph 文件與 loader</h2>
+<h3>5.1 文件 schema <code>tisl.autocal-graph/v1</code></h3>
+<pre>{
+  "schema_version": "tisl.autocal-graph/v1",
+  "graph_id": "reference-single-and-pair",
+  "profile_id": "raman-reference",              // 位址與 procedure 預設對此 profile 解析
+  "defaults": {"adapter": "sim", "shots": 200},   // 可被 node.run 覆寫、可被 CLI --adapter 覆寫
+  "nodes": [ { ...node... } ],
+  "_notes": ["all values synthetic reference; no physical claim"]
+}
+
+// node
+{ "node_id": "rabi_pi_time", "title": "π-time per qubit", "scope": "per_qubit",
+  "produces": ["qubit:{q}.t_pi_us"], "depends_on": ["qubit_freq"], "valid_hours": 12,
+  "procedure": { "kind": "scan_fit",
+    "run": { "axis": {"address": "block:gate_operation.duration_us", "start": 0, "stop": 12, "points": 25} },
+    "analysis": "rabi",
+    "updates": [{ "target": "qubit:{q}.t_pi_us", "strategy": "direct", "source": "t_pi",
+                  "bounds": [0.5, 50], "max_delta": 2.0, "drift_threshold": 0.5 }],
+    "accept_when": [{"field": "r_squared", "op": "&gt;=", "value": 0.9}],
+    "retry": {"max_attempts": 2},
+    "synthetic_truth": {"t_pi": 4.2} },
+  "skip_if": null, "loop": null,
+  "evidence": {"qubit_freq": "π-time measurement assumes drive on resonance (reference note)"} }</pre>
+<p>模板佔位：<code>{q}</code>（per_qubit）、<code>{i}</code>/<code>{j}</code>（per_pair）。per_pair node 寫 global 形式位址（如 <code>global.xx_gate_us</code>）時，scoped key 加 <code>.q{i}_q{j}</code> 後綴。</p>
+
+<h3>5.2 Loader 驗證規則（硬錯一次列全；編號供測試對照）</h3>
+<table>
+<tr><th style="width:8%">ID</th><th>規則</th></tr>
+<tr><td class="k">V1</td><td><code>schema_version</code> 必等於 <code>tisl.autocal-graph/v1</code>；unknown top-level / node / procedure 欄位 → 拒絕（configuration_management 慣例）。</td></tr>
+<tr><td class="k">V2</td><td><code>node_id</code> 非空、唯一、符合 <code>^[a-z][a-z0-9_]*$</code>；<code>scope</code> ∈ {global, per_qubit, per_pair}。</td></tr>
+<tr><td class="k">V3</td><td><code>depends_on</code> 全部可解析、無自依、無環（列出環路徑）。</td></tr>
+<tr><td class="k">V4</td><td>scope 單調：rank(dep) ≤ rank(node)（global=0 &lt; per_qubit=1 &lt; per_pair=2）。</td></tr>
+<tr><td class="k">V5</td><td><code>valid_hours</code> 缺省或 &gt; 0；有 produces 的 node 必有 valid_hours。</td></tr>
+<tr><td class="k">V6</td><td><b>produces / updates.target / run.axis.address 代入 (q=0 或 i=0,j=1) 後必須在 <code>profile_id</code> 的參考 schedule <code>addresses()</code> 中</b>；per_qubit node 的 produces 必含 <code>{q}</code> 或為 <code>qubit:{q}.*</code>；per_pair 允許 global 形式（加後綴）。</td></tr>
+<tr><td class="k">V7</td><td>procedure.kind 在 registry 中；kind 專屬驗證委派 <code>Procedure.validate()</code>（§6.2）。</td></tr>
+<tr><td class="k">V8</td><td><code>updates[].target</code> 集合 == <code>produces</code> 集合（宣稱產出什麼就必須寫什麼）。</td></tr>
+<tr><td class="k">V9</td><td><code>updates[].strategy</code> 在 strategy registry；<code>source</code> 在 fitter descriptor 的 outputs（scan_fit/check）或在上游 produces（derive）；<code>bounds</code> 必填且 lo&lt;hi；<code>max_delta</code> &gt; 0。</td></tr>
+<tr><td class="k">V10</td><td><code>accept_when</code> / <code>skip_if</code> / <code>loop.exit_when</code> 謂詞：<code>field</code> 在對應 quantities 集合；<code>op</code> ∈ {&gt;,&lt;,&gt;=,&lt;=,==,!=}；<code>value</code> 有限。</td></tr>
+<tr><td class="k">V11</td><td><code>skip_if.node</code> / <code>loop.back_to</code> 必為同 scope 桶內的祖先；<code>loop.max_iterations</code> ∈ [1, 10]；<code>retry.max_attempts</code> ∈ [1, 5]。</td></tr>
+<tr><td class="k">V12</td><td><code>run.adapter</code>（若指定）在 adapter registry；<code>run.shots</code> 有界；<code>analysis</code> 在 fitter registry；<code>synthetic_truth</code> 的 key 在對應 synthetic model 的宣告參數中。</td></tr>
+<tr><td class="k">V13</td><td>bundled graph 的 <code>graph_id</code> 不可被外部目錄覆寫（同 automation profile 規則）。</td></tr>
+<tr><td class="k">V14</td><td>每個 (scope, produces key template) 只能有一個 owner node——兩個 owner 會寫同一個 scoped key、互相覆寫。</td></tr>
+</table>
+<p>軟警告（不擋）：node 無 <code>evidence</code> 註記；valid_hours 大於 168h。Loader 回傳 <code>Graph</code>＋<code>warnings</code>＋<code>graph_sha256</code>（canonical JSON 的 sha256，進所有報告）。</p>
+
+<h3>5.3 Packaging</h3>
+<p>bundled：package resource <code>tisl/calibration/graphs/reference.json</code>。外部：<code>TISL_AUTOCAL_GRAPH_DIR</code> 下的 <code>*.json</code>，以 <code>graph_id</code> 索引；衝突 bundled → 拒絕。既有 <code>autocal.DEFAULT_GRAPH</code> / <code>RECIPES</code> 改為從 bundled graph 派生（recipe = scan_fit node 的投影），修掉 <code>MS_GATE_PHASE.fit_field="phase_turns"</code> 對不上任何 fitter 輸出的漂移。</p>
+
+<h2 id="s6">6. Procedure 契約與 registry</h2>
+<h3>6.1 契約</h3>
+<pre>class Procedure(Protocol):
+    kind: str
+    def describe(self) -&gt; ProcedureDescriptor            # kind、config 欄位摘要、是否提交 run
+    def validate(self, node: NodeSpec, ctx: ValidationContext) -&gt; list[str]   # V7 委派；空 = OK
+    def plan(self, inst: NodeInstance, ctx: ExecutionContext) -&gt; tuple[RunConfig, ...]  # dry-run 可見；derive 回 ()
+    def execute(self, inst: NodeInstance, ctx: ExecutionContext, submit: SubmitPort) -&gt; NodeOutcome
+
+SubmitPort = Callable[[RunConfig], RunResult]     # 失敗 raise SubmitFailure(fault: Fault)
+
+@dataclass(frozen=True) class NodeOutcome:
+    quantities: dict[str, float]          # 本次 procedure 的暫時事實（scan_fit: RunResult.fit）
+    proposals: tuple[Proposal, ...]       # (target_key, value, unit, strategy, source, data_source, r_squared, run_id)
+    verdict: Verdict                      # accepted: bool, reasons: tuple[str, ...]
+    run_ids: tuple[str, ...]
+    claim_level: ClaimLevel               # min over runs；derive 繼承上游最小值
+    fault: Fault | None
+    notes: tuple[str, ...]</pre>
+<p><b>契約三不變式</b>：(1) 不執行就能宣告 reads / produces；(2) <code>plan()</code> 回會提交的 RunConfig（不提交）；(3) 回固定型別 <code>NodeOutcome</code>。runner 的 retry / loop / staging 對所有 kind 一視同仁。<code>ExecutionContext</code> 提供：repository（唯讀 <code>read(key)</code>）、view、now、scope、graph_sha256、maintain_id、dry_run、adapter override、seed policy、cancel flag、budget。</p>
+
+<h3>6.2 內建 kinds</h3>
+<table>
+<tr><th style="width:12%">kind</th><th style="width:36%">plan()</th><th>execute() → NodeOutcome</th><th>validate() 額外規則</th></tr>
+<tr><td class="k">scan_fit</td><td>1 個 <code>RunConfig(profile_id, adapter, axes=[ScanAxis(address, start, stop, points)], shots, qubits=scope 目標, seed, analysis, label, extras.model_parameters=synthetic_truth)</code></td><td>quantities = <code>RunResult.fit</code>（server-owned fit，不重算）；proposals = 對每個 update 套 strategy(source→value)；verdict = accept_when ∧ fit 有限；claim_level = evidence.claim_level</td><td>fitter 存在；<code>source</code> ∈ fitter outputs；axis 位址可解析；per_pair 時 qubits=(i,j) 且 fitter 若需 joint counts（<code>parity_phase</code>）需 2 qubits</td></tr>
+<tr><td class="k">check</td><td>1 個 points=1 的 RunConfig（<code>explicit_values=(x0,)</code>），analysis 預設 <code>snapshot</code></td><td>quantities = fit；proposals = ()；verdict = accept_when</td><td>produces 必為空（check_only）</td></tr>
+<tr><td class="k">derive</td><td>()（不提交）</td><td>quantities = 讀上游 scoped 值；proposals = strategy(source 上游 key)；verdict = 上游皆存在且有限；data_source = 上游最弱者；claim_level = 上游最小</td><td><code>source</code> ∈ 祖先 produces；strategy ∈ {scaled, inverse, offset, direct}</td></tr>
+<tr><td class="k">adaptive_search</td><td colspan="3"><span class="tag warn">seam only</span> 每輪一個 RunConfig、optimizer 選下一點、產出 argmin。參考圖用不到，本輪只保留 registry 位置與契約測試骨架。</td></tr>
+</table>
+
+<h3>6.3 Fitter descriptor（<code>analysis.fits</code> registry 擴充）</h3>
+<pre>register("rabi", fit_rabi, descriptor=FitterDescriptor(
+    outputs=(Output("t_pi", unit="axis"), Output("amplitude"), Output("offset"), Output("r_squared", unit="1")),
+    min_points=3, input_kind="scalar_y", deterministic=True))</pre>
+<p>向下相容：未給 descriptor 的舊註冊以「實跑一次合成資料取欄位集」自動推導並記 <code>inferred=True</code>；conformance kit 對每個 fitter 斷言：宣告欄位必存在、全部有限、<code>r_squared</code>∈[0,1]、同 input 同 bytes、退化輸入 raise。</p>
+
+<h3>6.4 Strategy registry</h3>
+<table>
+<tr><th>strategy</th><th>value =</th><th>宣告參數</th></tr>
+<tr><td class="k">direct</td><td>q[source]</td><td>—</td></tr>
+<tr><td class="k">offset</td><td>q[source] + offset</td><td>offset</td></tr>
+<tr><td class="k">scaled</td><td>q[source] × multiplier + offset</td><td>multiplier, offset</td></tr>
+<tr><td class="k">inverse</td><td>numerator / q[source] + offset（q=0 → 拒絕）</td><td>numerator, offset</td></tr>
+<tr><td class="k">conditional</td><td>q[source] 若 q[quality_field] ≥ threshold，否則不提案</td><td>quality_field, threshold</td></tr>
+</table>
+<p>套用順序（runner 內、對所有 kind 相同）：strategy → <code>bounds</code> 夾取（越界即 rejected，不靜默夾）→ <code>max_delta</code>（相對現行 view 值；無現行值時跳過）→ drift 檢查（|Δ| &gt; drift_threshold 記 note，不擋）→ propose。所有係數在 JSON 明碼可審。</p>
+
+<h3>6.5 謂詞文法（accept_when / skip_if / exit_when）</h3>
+<pre>predicate := {"field": &lt;name&gt;, "op": "&gt;"|"&lt;"|"&gt;="|"&lt;="|"=="|"!=", "value": &lt;finite number&gt;}
+clause    := predicate | [predicate, ...]     // 陣列 = AND
+skip_if   := {"node": &lt;ancestor node_id&gt;, ...predicate}   // 對該實例的 quantities
+</pre>
+
+<h3>6.6 Conformance kits（<code>tisl.plugin_testing</code> 同款）</h3>
+<ul>
+<li><b>fitter kit</b>：§6.3 五條斷言。</li>
+<li><b>procedure kit</b>：<code>plan()</code> 純（呼叫兩次相同）、dry-run 不呼叫 submit、<code>execute()</code> 對 SubmitFailure 回帶 fault 的 NodeOutcome 而非拋出、proposals 的 target ⊆ produces、claim_level ≤ lane ceiling。</li>
+<li><b>graph kit</b>：V1–V13 每條至少一個負例；bundled graph 通過全部；plan 決定性。</li>
+</ul>
+
+<h2 id="s7">7. 判斷層</h2>
+<h3>7.1 Staleness 演算法</h3>
+<pre>evaluate(graph, instances(拓撲序), repo, view, now_h):
+  for inst in instances:
+    if not inst.node.produces: state=check_only; continue
+    if inst.node.procedure is None: state=unverified(no_procedure); continue
+    entries = {k: repo.latest(k, view) for k in inst.scoped_keys()}
+    if all(e and e.data_source==manual for e in entries.values()): state=unverified(manual); continue
+    reasons=[]
+    for k,e in entries: if e is None: reasons+=missing(k)
+                        elif now_h - e.recorded_at_h &gt; e.valid_hours: reasons+=ttl_expired(k)
+    for d in deps(inst):
+      if status[d]==stale: reasons+=upstream_stale(d)
+      elif status[d]==unverified: notes+=upstream_unverified(d)      # 不阻擋
+      elif status[d]==check_only: pass
+      else: for dk in d.scoped_keys():
+              cur=repo.latest(dk, view)
+              if cur is None: reasons+=upstream_missing(dk)
+              elif any(e.upstream_hashes.get(dk)!=cur.content_hash for e in entries.values() if e): reasons+=upstream_hash_changed(dk)
+    state = stale if reasons else fresh</pre>
+<p>與 Optimus check_state 的對應：(a) timeout=ttl_expired；(b) 上游重校=upstream_hash_changed（用 hash 而非時間戳，能抓同秒內重校與值未變的假重校）；(c) never_calibrated=missing；(d) 祖先傳播=upstream_stale。判準②（失敗未解決）刻意不做：失敗留在 journal，不改 node 狀態（D12 可再議）。<b>scoped key 無 global fallback</b>（D11）：per_qubit 實例沒有 <code>.q3</code> 值就是 missing。</p>
+
+<h3>7.2 Planner</h3>
+<pre>plan_maintain(graph, target, repo, *, qubit|pair, view, now_h, force=False) -&gt; MaintainPlan
+  node_ids = ancestors(target) + [target]         # 拓撲序，宣告順序 tie-break → 決定性
+  instances = instantiate(node_ids, qubit|pair)   # per_pair 相依展開兩成員；per_pair target 必帶 pair
+  statuses  = evaluate(...)
+  planned   = [i for i in instances if status(i)==stale or (force and i.node.procedure)]
+  skipped   = {fresh:[...], unverified:[...], check_only:[...]}
+  cost      = Σ planned: runs_upper_bound = len(plan()) × retry.max_attempts × (loop.max_iterations or 1)
+  if cost &gt; budget: raise BudgetExceeded（執行前拒絕）</pre>
+<p><code>MaintainPlan</code> 含 planned（附 reasons）、skipped 三類、warnings、statuses、cost、graph_sha256、view、now。同輸入同輸出（測試鎖）。</p>
+
+<h2 id="s8">8. 執行層：runner</h2>
+<pre>run_maintain(plan, repo, submit, *, dry_run, stop_on_error=True, budget, cancel, clock, actor) -&gt; MaintainReport
+  maintain_id = repo.begin_maintain(plan)
+  for bucket in group_by_scope(plan.planned):        # 順序 = 計畫首次出現：global → 成員 qubit → pair
+    for inst in bucket:                               # 每個實例一台 §3.3 FSM，全部 journal
+      if skip_if(inst): SKIPPED; continue
+      loop over attempts / iterations per T3-2 / T3-3:
+        outcome = procedure.execute(inst, ctx, submit if not dry_run else no_submit)
+        classify fault → FaultKind（SubmitFailure.fault / 非有限 fit → fit_failed / verdict 不過 → quality_low 或 failed_acceptance）
+      on SUCCEEDED and not dry_run: for p in outcome.proposals: repo.propose(apply strategies/bounds/max_delta/drift, actor)
+      repo.record_node_outcome(...)
+      if STOPPED: break all
+      if FAILED and not retryable and stop_on_error: abort bucket + rest
+  report = build_report(...); repo.end_maintain(...); return report</pre>
+<ul>
+<li><b>submit port</b> 由 composition root 注入：<code>lambda cfg: manager.submit(cfg, now=…, blocking=True)</code> 轉成 RunResult；<code>handle.error</code> / 非 completed terminal → <code>SubmitFailure(Fault(kind…))</code>，kind 沿用 tisl run 失敗分類。</li>
+<li><b>dry_run</b>：procedure 收到 <code>no_submit</code>，只回 plan()；報告標 <code>dry_run: true</code>；不寫 parameter_values，但寫 maintain_runs（可稽核「預演過」）。</li>
+<li><b>併行</b>：serial（D8）。adapter 併發宣告是未來併行政策的輸入。</li>
+<li><b>取消</b>：cancel flag 每個 attempt 前檢查；已提交的 run 交由 RunManager cancel；收斂到 interrupted。</li>
+<li><b>預算</b>：<code>MaintainBudget(max_runs, max_wall_s, max_shots)</code>，planner 先估、runner 執行中再守（超限 → FAILED(config)，不靜默）。</li>
+</ul>
+
+<h2 id="s9">9. 介面</h2>
+<h3>9.1 CLI（<code>tisl autocal …</code>）</h3>
+<pre>tisl autocal graph      [--graph ID] [--json]                       # 節點、邊、hash、warnings
+tisl autocal status     [--view staged|baseline] [--qubit N | --pair I,J] [--target NODE] [--json]
+tisl autocal plan       TARGET [--qubit N | --pair I,J] [--force] [--json]
+tisl autocal maintain   TARGET [--qubit N | --pair I,J] [--dry-run] [--yes] [--force]
+                               [--adapter sim] [--stop-on-error/--no-stop-on-error] [--budget-runs N]
+tisl autocal values     [--key K] [--tier T] [--history]
+tisl autocal seed       KEY VALUE --note "..."                        # T2-4，manual
+tisl autocal accept     KEY --run-id R --content-hash H               # T2-3；bundled 無 trusted provider → 拒絕（同 HTTP 409）
+tisl autocal export/import PATH ; tisl autocal store verify|backup PATH
+共同：--store PATH（預設 tree 外）；非互動環境無 --yes 直接拒跑（exit 2）；每次輸出末尾印 evidence 等級與 does_not_prove。</pre>
+<h3>9.2 HTTP（本輪唯讀＋值查詢；執行走 CLI，D8）</h3>
+<table>
+<tr><th>Route</th><th>語意</th></tr>
+<tr><td><code>GET  /api/v1/autocalibration/graph</code></td><td>既有；改由 loader 供應，含 <code>graph_sha256</code>、warnings、<code>view</code> 與 wall-clock now 的 statuses</td></tr>
+<tr><td><code>GET  /api/v1/autocalibration/status?view=&amp;qubit=&amp;pair=&amp;target=</code></td><td>NodeStatus 清單 + summary；<b>必回 view</b></td></tr>
+<tr><td><code>POST /api/v1/autocalibration/plans</code></td><td>{target, qubit|pair, force} → MaintainPlan（無副作用；compute route）</td></tr>
+<tr><td><code>GET  /api/v1/autocalibration/values?key=&amp;tier=</code> / <code>…/values/{key}/history</code></td><td>ValueRecord 投影（值不進 log）</td></tr>
+<tr><td><code>GET  /api/v1/autocalibration/recipes</code>、<code>POST …/previews</code></td><td>既有；recipes 由 graph 派生</td></tr>
+<tr><td><code>POST /api/v1/autocalibration/commits</code></td><td>既有；恆 409（無 trusted-real provider）</td></tr>
+</table>
+<p>handler 放 <code>ComputeRoutes</code>；<code>api.py</code> ROUTES 與 <code>api_schemas.py</code> 同步；契約測試涵蓋 400/404/409。GUI AutoCal workspace 接 status/plan：P5。</p>
+
+<h2 id="s10">10. 證據與報告</h2>
+<pre>MaintainReport {
+  schema_version: "tisl.autocal-report/v1", maintain_id, target, scope_label, view, graph_sha256,
+  started_at, ended_at, dry_run, outcome: completed|failed|interrupted (stop-wins),
+  node_outcomes: [ {instance_id, node_id, attempt, iteration, phase, outcome, fault_kind, run_ids, quantities, verdict, proposals_staged: [...]} ],
+  staged: [ {key, value, unit, data_source, r_squared, run_id} ],
+  budget: {runs_used, shots_used, wall_s},
+  claim_level: min over run evidence（sim lane = software_simulated）,
+  does_not_prove: [ "the true value of any physical calibration parameter",
+                    "that a staged value is safe to promote to the calibration baseline",
+                    "gate or state fidelity", ... ] }</pre>
+<p>不自組 <code>EvidenceBundle</code>（A6）；每個 run 的證據由 run_id 回查。凡有「完成」輸出的地方一律印證據等級（DECISIONS 2026-08-12）。</p>
+
+<h2 id="s11">11. 架構規則與品質閘</h2>
+<table>
+<tr><th style="width:10%">規則</th><th>內容</th></tr>
+<tr><td class="k">A1</td><td>contracts 純資料：新增型別全部進 <code>contracts/calibration.py</code>，不 import repo 內模組。</td></tr>
+<tr><td class="k">A2</td><td>core 不碰檔案系統：loader、repository 都在 <code>calibration/</code>。</td></tr>
+<tr><td class="k">層向</td><td><code>calibration/</code> 不 import <code>service/</code>；submit 為注入 port。</td></tr>
+<tr><td class="k">A3</td><td>service 無業務規則：routes 只 delegate。</td></tr>
+<tr><td class="k">A6</td><td>不在 core.evidence 之外組 EvidenceBundle。</td></tr>
+<tr><td class="k"><b>A7（新增）</b></td><td><b>engine ignorance</b>：<code>calibration/{graph,staleness,planner,runner,dag,repository}.py</code> 的 import 不得含 <code>calibration/procedures/*</code>、<code>calibration/strategies</code> 的具體實作、<code>analysis/fits</code> 之外的具體 fitter；只可經 registry API 解析。測試同 A2 寫法。</td></tr>
+<tr><td class="k">HTTP</td><td>handler 歸屬窮舉測試不變；新 handler 進 ComputeRoutes。</td></tr>
+<tr><td class="k">閘</td><td>ruff、mypy strict、coverage ≥ 82、<code>render_ssot --check</code>、<code>check_publication --tree-only</code>、<code>tools/local_ci.py</code>。</td></tr>
+</table>
+
+<h2 id="s12">12. FR → NFR（對照 <code>quality_attributes.yaml</code> id）</h2>
+<table>
+<tr><th style="width:18%">功能軸</th><th style="width:20%">NFR</th><th>機制 / 自動檢查 / 驗收</th></tr>
+<tr><td class="k">新增 fitter</td><td>extensibility, reproducibility, fail_closed, testability, documentation_quality</td><td>1 次 register、既有檔改動 0；conformance kit（決定性、有限、欄位存在、退化 raise）；descriptor 進 SSOT</td></tr>
+<tr><td class="k">新增 procedure kind</td><td>extensibility, configuration_management, safety, traceability, operability</td><td>A7 架構測試；V7/V9/V10 fail-closed；只能提案不能寫 baseline；bounds/max_delta；run_ids→evidence；每 FaultKind 有 user_message/suggested_action</td></tr>
+<tr><td class="k">新增 graph</td><td>correctness, configuration_management, scalability, reliability, fail_closed, observability, automation, security</td><td>V1–V13；plan 決定性；packaging 禁覆寫；graph_sha256 進報告；預算執行前拒絕；bounded retry/loop；maintain_id→instance→run_id 關聯；<b>一次 maintain 人工介入 ≤ 1（僅 --yes）</b>；graph 只從檔案系統載入</td></tr>
+<tr><td class="k">持久化</td><td>reliability, maintainability, reproducibility, security, portability</td><td>WAL+FULL、交易、journal append-only；schema 進 <code>schema_impact</code>；<code>as_of</code> 快照；DB 在 tree 外、值不進 log；wall clock、無絕對路徑</td></tr>
+<tr><td class="k">lane 綁定</td><td>portability, fail_closed</td><td>同圖可換 adapter；claim_level 取 lane ceiling，圖不能抬高</td></tr>
+</table>
+
+<h2 id="s13">13. 分階段交付與驗收</h2>
+<table>
+<tr><th style="width:7%">Phase</th><th style="width:40%">交付</th><th>done_when</th></tr>
+<tr><td class="k">P1</td><td>contracts 型別（Scope/scoped_key/Tier/NodeSpec/ProcedureSpec/enums/VALID_TRANSITIONS）；graph.py 擴充（scope、instantiate、單調性）；<code>dag.py</code> loader V1–V13；bundled <code>graphs/reference.json</code>；fitter descriptor + fitter kit；procedure registry + <code>scan_fit</code>/<code>check</code>/<code>derive</code> 的 <code>validate()</code>；recipes 由 graph 派生（修 phase_turns 漂移）；A7 測試</td><td>graph kit 每條 V 有負例；bundled graph 全過；既有 <code>test_autocalibration</code>/D4 不變綠；A7 綠；mypy/ruff 綠</td></tr>
+<tr><td class="k">P2</td><td><code>repository.py</code>（SQLite、DDL、pragmas、verify/backup/export/import）；<code>baseline_gate()</code> 抽出、store.py 共用；staleness（unverified/check_only、per-key、hash）；wall clock；<code>GET status</code>、values 路由</td><td>T2-1…T2-4 各有測試；<code>ux_pv_current</code> 生效；跨執行緒 stage 一致；<code>test_calibration_gate</code> 一行不改仍綠；四判準各有測試；status 契約測試回 view</td></tr>
+<tr><td class="k">P3</td><td>planner（含預算）；strategies + predicates；scan_fit/check/derive 的 plan/execute；runner（T3-1…T3-5）；procedure kit；CLI <code>graph/status/plan/maintain/values/seed/accept/export/import</code>；synthetic model <code>parity_fringe</code></td><td>dry-run 全鏈（桶序、scoped 後綴）；quality_low 不重試、infra 有界重試；loop 收斂/上限；stop_on_error 斷桶；取消→interrupted；<b>maintain → stale=0（producing nodes 全 fresh，check-only 中性）→ 第二輪 plan 為空</b>；plan 決定性；預算超限執行前拒絕</td></tr>
+<tr><td class="k">P4</td><td>D4 demo 升級閉環（含 drift 注入、409 保留）；<code>POST plans</code>；SSOT（capabilities +6、demos D4、quality_attributes automation planned→current）；DECISIONS.md §14 條目；<code>render_ssot</code>；docs 索引；<code>check_publication</code></td><td><code>tools/local_ci.py</code> 全綠；D4 artifacts 含 claim_level 與 does_not_prove；README 重生；<code>physical_ion_verified = 0</code> 明示</td></tr>
+<tr><td class="k">P5<br><span class="sub">可選</span></td><td>HTTP 非同步 maintenance job + SSE；GUI AutoCal workspace；<code>adaptive_search</code>；併行政策</td><td>另立</td></tr>
+</table>
+<p class="sub">每 phase 結束：<code>tools/local_ci.py</code> → Codex <code>/review</code> → 修 → 才進下一 phase（鐵律 6/7）。</p>
+
+<h3>13.1 P1 交付紀錄（2026-08-17）——與計畫的偏差如實列出</h3>
+<table>
+<tr><th style="width:26%">項目</th><th>實際</th></tr>
+<tr><td class="k">交付</td><td><code>contracts/calibration.py</code>（Scope / scoped_key / Predicate / UpdateSpec / ProcedureSpec / SkipIf / LoopSpec / NodeSpec）、<code>calibration/graph.py</code>（NodeSpec-based、instantiate、scope 單調性、legacy 視圖保留）、<code>calibration/dag.py</code>（V1–V13、packaging、graph_sha256）、<code>calibration/graphs/reference.json</code>（10 節點）、<code>calibration/procedures/</code>（registry + scan_fit / check / derive 的 describe/validate）、<code>calibration/strategies.py</code>（P1 提前，loader 需要）、<code>calibration/conformance.py</code>（fitter / kind / graph 三個 kit）、<code>analysis/fits.py</code> FitterDescriptor（7 個內建 fitter 全部宣告）、A7 架構測試、<code>pyproject</code> package-data。</td></tr>
+<tr><td class="k">API 變動</td><td><code>CalibrationNode</code> 現為 <code>NodeSpec</code> 的別名；關鍵字 <code>dependencies→depends_on</code>、<code>ttl_hours→valid_hours</code>（0.x，CHANGELOG 於 P4 記）。graph 路由輸出保留舊欄位（key / dependencies / ttl_hours / stale_reasons / recalibration_plan）並加 node_id / scope / produces / title。</td></tr>
+<tr><td class="k">與 §5–§7 的偏差</td><td>① 拓撲 tie-break 採<b>宣告順序</b>而非字母序（同樣決定性、尊重作者排序）。② V6 的位址解析只代入佔位（<code>{q}</code>→0、<code>{i}{j}</code>→0,1），<b>不加</b>儲存後綴——後綴不是 schedule 位址字彙的一部分；儲存 key 仍由 <code>scoped_key()</code> 單一規則產生。③ <code>scan_fit</code> 允許 produces 與 updates 同時為空＝verify 節點（§6.2 表格的 verify 情境）。④ 契約層 <code>node_id</code> 允許 <code>.</code>（舊式圖以 key 當 id）；宣告式 loader 對新圖要求嚴格識別字。⑤ kind 以 <code>ProcedureDescriptor.default_analysis</code> 宣告預設分析——A7 測試抓到 loader 曾寫死 <code>"check"</code>，已改由 descriptor 提供。</td></tr>
+<tr><td class="k">延後</td><td>recipes 由 graph 派生（§5.3）延到 P4，與 D4 一起切換：既有 2-recipe 面被 <code>test_service_http</code> / D4 整合測試釘住，P1 不動共用測試。</td></tr>
+<tr><td class="k">kit 抓到的既有行為</td><td><code>linear</code> fitter 對單點回 slope=0、r²=1.0；39 個呼叫點（含 hardware-control smoke request）依賴此寬鬆行為。P1 <b>不改</b>，descriptor 誠實宣告 <code>min_points=1</code>；要不要收緊另議。</td></tr>
+<tr><td class="k">Codex 複審（P1）</td><td>4 個 P1 + 8 個 P2，全部成立、全部修正並各加回歸測試：① per_qubit/per_pair 的 produces 或 axis 若寫死 <code>qubit:N</code> 位址 → 拒絕（<code>scoped_key</code> 與 <code>resolve_address</code> 雙重）；② pair 模板只含 <code>{i}</code> 或 <code>{j}</code> 其一 → 拒絕（不同 pair 會共用 key）；③ strategy 未宣告的 parameters（typo）→ 拒絕，descriptor 的 required ∪ optional 為白名單；④ profile 查 <code>profile_store.available()</code>（含 <code>TISL_PROFILE_DIR</code>），外部 graph 可對外部 profile；⑤ 所有 <code>from_dict</code> 先驗容器型別再轉換，loader 另以廣網攔截，一個壞檔不會讓 <code>available()</code> 整批炸；⑥ <code>parity_phase</code> descriptor 移除條件性輸出 <code>closure_error</code>，kit 改為「宣告 ⊆ 實際」；⑦ 移除 <code>produced_keys</code> 的 legacy fallback——check/verify 的 <code>produces=()</code> 是明確宣告，舊式節點改由 <code>CalibrationNode()</code> 工廠填 produces；⑧ <code>defaults</code>/<code>_notes</code> 只有 <code>null</code>/缺省套預設，其他型別拒絕；⑨ <code>seed</code> 依 RunConfig 契約（非負整數）；⑩ 移除未使用的 <code>run.qubits</code>；⑪ fitter kit 一律用 <code>min_points-1</code> 個點探測（含 0 點），<code>linear</code> 空輸入改為 ValueError；⑫ procedure kit 實際對裸節點呼叫 <code>validate()</code>，證明「不拋例外、回 tuple[str]」。</td></tr>
+<tr><td class="k">驗證</td><td>修正後 <code>tools/local_ci.py --quick</code> 9/9 gates PASS（3.14：1613 tests、無 skip、SSOT、profiles、lint、mypy strict、publication scan、API-without-Qt）；新碼覆蓋率 ≥ 91%。</td></tr>
+</table>
+
+<h3>13.2 P2 交付紀錄（2026-08-17）</h3>
+<table>
+<tr><th style="width:26%">項目</th><th>實際</th></tr>
+<tr><td class="k">交付</td><td><code>contracts/calibration.py</code> + <code>Tier / View / NodeState / Proposal / ProposalGuards / ValueRecord / NodeStatus / unit_of_key</code>；<code>calibration/repository.py</code>（SQLite、§4.2 DDL、WAL+FULL、<code>user_version</code>、開檔 verify、partial unique index、T2-1…T2-4、journal、<code>as_of</code>、maintain 執行表、verify/backup/export/import、<code>:memory:</code> 單連線 vs 檔案每操作一連線）；<code>store.baseline_gate()</code> 抽出、兩處共用；<code>calibration/staleness.py</code>（四判準 + unverified / check_only + view）；<code>InstantiatedGraph.effective_dependencies()</code>；HTTP <code>GET autocalibration/status</code>、<code>GET autocalibration/values</code>（ComputeRoutes、schema catalog、query 欄位）；<code>make_server(calibration_repository=…)</code>（預設 ephemeral memory store，status 明示 <code>persistent</code>）；graph 路由改 wall clock；<code>schema_impact</code> 登記 graph / store 兩個 schema；<code>.gitignore</code> 排除 <code>*.sqlite3*</code>、<code>*.db*</code>；mypy strict 範圍加入 <code>src/tisl/calibration</code>。</td></tr>
+<tr><td class="k">與 §3/§7 的偏差</td><td>① <b>check-only 節點對傳播透明</b>：<code>effective_dependencies()</code> 穿過 check 節點找最近的產出祖先，否則 <code>doppler_freq → state_prep_check → qubit_freq</code> 會切斷傳播（實作時發現）。② <b>無 scope 評估 per_qubit/per_pair 節點</b> → <code>unverified(scope_required)</code>：<code>{q}</code> 模板沒有 base key，宣稱 missing 會誤導；預設 status（無 qubit/pair）只實質評估 global 節點。③ 值升 baseline 是 <b>UPDATE 同一列的 tier</b>（保留 value_id 與 content_hash），不另插一列——升格不會讓下游誤判 upstream_hash_changed。④ <code>parity_phase</code> 的 <code>closure_error</code> 不在契約內（P1 複審結論延續）。</td></tr>
+<tr><td class="k">實作時抓到</td><td>SQLite online backup 不能在 BEGIN IMMEDIATE 內跑（Python 的 <code>Connection.backup</code> 遇 LOCKED 會無限重試 → 測試掛住 120 s）；<code>executescript</code> 會提前 COMMIT 我們的交易——schema 建立移到交易包裝之外。</td></tr>
+<tr><td class="k">Codex 複審（P2）</td><td>1 P1 + 6 P2，全部成立、全部修正並加回歸測試：① <b>import_json 可繞過 baseline gate</b>（改：逐列驗 enum、重算 content_hash 比對、baseline 列過 <code>baseline_gate</code>，任一不過整批拒絕）；② <code>as_of</code> 回的 tier 是列現在的 tier而非當時的（改：以 journal 進入的 tier 回報）；③ schema verify 只比表名／索引名（改：逐表比對欄位、索引須 unique+partial 且欄位為 (key, tier)）；④ 預設 memory repository 沒跟 server 一起關（改：bootstrap 自建者在 <code>server_close</code> 一併關；注入者由呼叫端負責）；⑤ <code>?qubit=N</code> 無 target 撞 per_pair 節點 400（改：略過 pair 節點並回 <code>skipped_pair_nodes</code>）；⑥ <code>history=treu</code> 靜默當 false（改：只接受 0/1/true/false）；⑦ <code>autocal_graph</code> schema 沒有 producer（改：登記 <code>LoadedGraph.to_dict</code>）。</td></tr>
+<tr><td class="k">驗證</td><td>修正後 <code>tools/local_ci.py --quick</code> 9/9 PASS（3.14：1650 tests）；新增測試：repository 14、staleness 8、HTTP 契約 6（含 10 條 400/404 參數化）；prose/route count 42→44 同步（<code>capabilities.yaml</code>、CONTROL_STACK、ROADMAP、PRE_HARDWARE_READINESS）。</td></tr>
+</table>
+
+<h3>13.3 P3 交付紀錄（2026-08-17）</h3>
+<table>
+<tr><th style="width:26%">項目</th><th>實際</th></tr>
+<tr><td class="k">交付</td><td><code>contracts</code> + 執行 FSM 型別（<code>NodeExecPhase/Outcome</code>、<code>NODE_EXEC_TRANSITIONS</code>、<code>derive_node_exec_status</code>、<code>Verdict / NodeOutcome / MaintainBudget / PlannedNode / MaintainPlan / NodeExecutionRecord / MaintainReport</code>）；<code>procedures</code> 契約補 <code>plan()/execute()</code>、<code>ExecutionContext</code>、<code>NodeInstanceRef</code>、<code>SubmitPort / SubmitFailure</code>；scan_fit / check / derive 三 kind 的執行；<code>planner.py</code>（target+祖先、check 節點作為 gate 一併排入、force、預算 worst-case 含 loop 回跳區段）；<code>runner.py</code>（T3-1…T3-5、桶序、每次提交前預留 run 預算、牆鐘檢查、原子 staging、journal、報告含證據等級）；<code>calibration/cli.py</code>（graph/status/plan/maintain/values/seed/accept/export/import/store-verify/store-backup）與 <code>tisl.cli</code> 的 submit port 注入；合成模型 <code>parity_fringe</code> + sim adapter parity readout；參考圖 verify 節點接上。</td></tr>
+<tr><td class="k">與 §7/§8 的偏差</td><td>① check-only 祖先若 gate 到任何 planned 節點就<b>一併排入</b>（role=check），verify 目標永遠排入——否則重校時 gate 會被靜默跳過。② 執行期一律讀 <b>staged view</b>（本輪 staged 的值必須讓後續節點看到），staleness 的 view 只決定「誰要跑」。③ dry-run <b>不呼叫 <code>execute()</code></b>：只呼叫 <code>plan()</code>、submit port 拒絕、不 stage——第三方 kind 忽略 <code>ctx.dry_run</code> 也提交不了。④ 一個節點的多個 proposals 以 <code>propose_all()</code> 原子 staged；任一被 guard 拒 → 全部記 rejected、零 staged。⑤ shots 用量 = 每點 shots × points。</td></tr>
+<tr><td class="k">Codex 複審（P3）</td><td>3 P1 + 6 P2，全部成立、全部修正並加回歸測試：① CLI <code>accept</code> 從字串偽造 <code>TrustedEvidence</code>（改：只有 composition root 注入 <code>TrustedEvidenceProvider</code> 才能 accept；bundled CLI 一律拒絕，同 HTTP 409）；② dry-run 仍呼叫 <code>execute()</code>；③ shots 少算 points 倍；④ 多 proposal 非原子；⑤ baseline view maintain 讀不到本輪 staged 值；⑥ run 預算只在節點前檢查、失敗的提交不計；⑦ loop 回跳區段未計入預算；⑧ <code>--force</code> 拉不回 manual-unverified 節點；⑨ <code>maintain --json</code> 混入文字。</td></tr>
+<tr><td class="k">延後（明列）</td><td>legacy <code>recipes/previews</code> 面仍由 <code>autocal.py</code> 的兩個 recipe 供應（GUI 與既有測試釘住其形狀）；宣告式層有自己的 status/plans/values 路由。統一到 graph 派生留給之後的 GUI 工作（P5）。</td></tr>
+<tr><td class="k">驗證</td><td>修正後 <code>tools/local_ci.py --quick</code> 9/9 PASS（3.14：1680+ tests）；新增測試：runner 17（dry-run 隔離、retry 分類、guard 拒絕、loop 上限、cancel、預算、skip_if、原子 staging、baseline-view maintain、force）、CLI 5；閉環 e2e：11 節點 / 10 runs / 0.7 s，第二輪 plan 為空。</td></tr>
+</table>
+
+<h3>13.4 P4 交付紀錄（2026-08-17）</h3>
+<table>
+<tr><th style="width:26%">項目</th><th>實際</th></tr>
+<tr><td class="k">交付</td><td>D4 demo 升級為閉環（plan → maintain → stale=0（check-only 節點中性）→ 空的第二輪計畫；drift 注入：小漂移 staged 帶註記、超過 max_delta 拒絕）並產五份新 artifact；<code>POST /api/v1/autocalibration/plans</code>（compute route，無副作用，400/404/409）；SSOT：<code>capabilities.yaml</code> +6（declarative_graph / procedure_registry / staged_store / maintain_planner / maintain_runner / update_strategies）並更新既有四筆的過期行號路徑，<code>demos.yaml</code> D4，<code>quality_attributes.yaml</code> automation planned→<b>shipped/current</b>（acceptance「一次 maintain 人工介入 ≤ 1」由 --yes 這一個核准點滿足）；DECISIONS.md 五條；CHANGELOG <code>[Unreleased]</code>；SYSTEM_USAGE §2.4 與 FR-13；route count 44→45、QA 敘述 9→10 同步；README 重生。</td></tr>
+<tr><td class="k">實作時抓到</td><td>planner 的 pair scope label 沒有正規化（<code>[1,0]</code> 標成 <code>q1_q0</code>）——由 HTTP 契約測試抓到，已改為與 <code>scoped_key</code> 同一 (min, max) 規則。</td></tr>
+<tr><td class="k">Codex 複審（P4）</td><td>2 P2 + 1 P3，全部是 SSOT／文件的準確性：① 「staged → 全 fresh」不可達（check-only 節點依設計不進 fresh；D4 實際 fresh=4/stale=0/check_only=1）→ 全部改寫為「stale=0、producing nodes fresh」；② README 英文投影仍指向不存在的 <code>tests/test_agent_policy.py</code> → 更新 <code>QUALITY_TEXT_EN</code> 並重生；③ QUALITY_ATTRIBUTES.md 的 current 清單漏列 Automation → 補上。</td></tr>
+<tr><td class="k">Codex GitHub 複審（pull request 全量）</td><td>2 P1 + 1 P2，全部成立、全部修正並加回歸測試：① <code>import_json</code> 沒驗 journal 列——<code>as_of</code> 靠 journal 重建歷史，可被偽造（改：逐列驗型別／事件字彙／value_id 參照／事件與 tier_to 一致，且每筆值的 tier 必須由其最後一筆 journal 事件解釋）；② 同 scope 兩個節點宣告同一 produces key 沒被擋（新增 <b>V14</b>：每個 (scope, key) 只能有一個 owner）；③ runner 只在提交前預留 run 數、沒預留 shots（改：run 與 shots 都在提交前預留）。</td></tr>
+<tr><td class="k">刻意未做（P5 起）</td><td>legacy recipes/previews 由 graph 派生；HTTP 非同步 maintain job + SSE；GUI AutoCal workspace 接 status/plans；<code>adaptive_search</code> kind；併行；無人值守觸發（D12）。</td></tr>
+<tr><td class="k">驗證</td><td><code>tools/local_ci.py --quick</code> 9/9 PASS（3.14：1690+ tests）；完整 <code>tools/local_ci.py</code> 59/59 PASS（GitHub Actions 當時給不出 runner）；<code>render_ssot --check</code>、<code>check_publication --tree-only</code> 綠。</td></tr>
+</table>
+
+<h2 id="s14">14. 決策紀錄（將以條目寫入 DECISIONS.md）</h2>
+<div class="card dec"><b>D1 三台狀態機分離；node 狀態派生不落盤。</b> 寫入源不同；派生視圖不可能脫節（同 lifecycle 原則）。resume 因此免費：重跑 plan 會跳過已 fresh 者。</div>
+<div class="card dec"><b>D2 值兩層 tier；staged 收環，baseline gate 不變。</b> 合成值可 staged 讓 staleness 收斂；<code>DataSource.may_persist</code> 與 <code>TrustedEvidence</code> 規則一行不動；bundled 無 provider → baseline 恆空。</div>
+<div class="card dec"><b>D3 SQLite（stdlib）專屬 DB + repository port；JSON 僅交換。</b> 跨 process 一致、交易、journal、時點快照。不併入 control store。</div>
+<div class="card dec"><b>D4 Procedure registry + engine ignorance（A7）。</b> node = 外殼 + 契約化 procedure；kinds 可任意新增，引擎零改動。</div>
+<div class="card dec"><b>D5 parameter key = profile schedule 位址 + scoped 後綴。</b> 不另建參數目錄；loader 以 <code>addresses()</code> 驗證；校準值天然可套回 run（未來可投影為 profile session override）。</div>
+<div class="card dec"><b>D6 MANUAL 值 = unverified。</b> 不觸發、不傳播；避免第一次 maintain 要求重跑全世界。</div>
+<div class="card dec"><b>D7 MS 鏈採 reference ordering：sideband(scan) → detuning(scan) → gate_time(derive, τ = K/δ) → parity verify(loop→detuning)。</b> 以現有合成模型可實作；係數 K 在 JSON 明碼；不是對任何實驗室的物理宣稱；改序 = 改 depends_on。</div>
+<div class="card dec"><b>D8 本輪 HTTP 唯讀 status/plans/values；maintain 執行走 CLI（同步、需 --yes）；HTTP 執行與 GUI 留 P5。</b></div>
+<div class="card dec"><b>D9 無人值守觸發歸 D12。</b></div>
+<div class="card dec"><b>D10 時間用 wall clock UTC（epoch 秒）；now 可注入。</b> monotonic 跨 process 無意義；既有 graph 路由改之。</div>
+<div class="card dec"><b>D11 scoped key 無 global fallback。</b> 嚴格：per_qubit 無 <code>.qN</code> 值即 missing。</div>
+
+<h2 id="s15">15. 已知限制與誠實邊界</h2>
+<div class="honest">
+<ul>
+<li>證據天花板 <code>software_simulated</code>；loop 證明「編排收斂、失敗分類、合成值不污染 baseline」，<b>不證明任何物理參數真值</b>。</li>
+<li>bundled 無 trusted-real provider：<code>accept</code>（CLI 與 HTTP）在 bundled 發行中永遠拒絕；baseline tier 為空是設計。</li>
+<li>loop / retry 計數不跨 maintain 持久：中途中斷後重跑，計數歸零（有界，接受）。</li>
+<li>Optimus 判準②（失敗未解決 → stale）不實作；失敗只留 journal。</li>
+<li>serial 執行；無階層子圖；無 HTTP 上傳 graph；無排程。</li>
+<li>valid_hours / bounds / synthetic_truth 全為合成參考值。</li>
+</ul></div>
+
+<h2 id="s16">16. 整合風險與衝突對策</h2>
+<p>AutoCal 的<b>核心是獨立子套件</b>（<code>src/tisl/calibration/**</code>、<code>tests/unit/test_calibration_*.py</code>、本文件），A7 鎖住引擎不 import 具體實作；現況對外消費者只有 <code>service/http_compute_routes.py</code>、<code>service/api.py</code>、D4 demo 與三個測試檔。<b>整合面</b>（contracts、fitter registry、routes、CLI、SSOT、CHANGELOG、pyproject）是共用區，衝突只會來自那裡。它不做成獨立 wheel：該獨立的是擴充點（procedure kind / graph / fitter / strategy 可由外部套件經 entry point 加），不是套件本身。</p>
+<table>
+<tr><th style="width:4%">#</th><th style="width:44%">風險</th><th>對策</th></tr>
+<tr><td>1</td><td><b>分支分岔</b>：<code>release/v0.4.0</code> 比 main 多兩個 commit（版號 / CHANGELOG / CI / PUBLICATION_BOUNDARY / release 測試；work_log ignore）；main 多一個大型 commit（circuit workflows + local CI，含 <code>render_ssot.py</code> 重寫）。release 併回 main 時 CHANGELOG.md、README（生成物）、capabilities.yaml 會撞。</td><td>CHANGELOG 條目放 <code>[Unreleased]</code>；README 只重生不手併；PR 前 rebase main。release 是否帶 main 新 commit 由維護者決定。work_log ignore 已先套進工作樹。</td></tr>
+<tr><td>2</td><td><b>既有 autocal 公開面被測試釘住</b>：recipes 的 <code>recipe_id</code>/<code>schema_version tisl.autocal/v1</code>、graph 路由的 <code>nodes[].key / dependencies / stale_reasons / recalibration_plan</code>（GUI structured view 也吃）、<code>preview()</code> 欄位、commits 409 訊息。</td><td>只做加法：舊 schema id 與欄位保留、新資訊走新路由（status / plans / values）；<code>rabi_pi_time</code> id 不變；legacy 2-recipe 面在 P4 與 D4 一起切到 graph 派生。</td></tr>
+<tr><td>3</td><td><code>pyproject.toml</code> package-data 只列 <code>device_db/*.json</code>、<code>automation_profiles/*.json</code>；bundled graph JSON 不加即 wheel 漏檔（CI wheel + demo job 才炸）。</td><td>P1 加 <code>calibration/graphs/*.json</code>。</td></tr>
+<tr><td>4</td><td><code>capabilities.yaml</code> 的 <code>source_paths</code> 帶行號範圍；<code>test_ssot</code> 只驗非空不驗行號，改檔後會靜默過期。</td><td>P4 逐筆更新（誠實問題）。</td></tr>
+<tr><td>5</td><td><code>schema_impact</code>（D11）目錄需登記新 schema（graph v1 / entry v1 / report v1）。</td><td>加法登記；既有測試查詢不受影響。</td></tr>
+<tr><td>6</td><td>既有 graph 路由用 <code>time.monotonic()</code>；改 wall clock 後 <code>now_h</code> 值變。</td><td>路由測試不驗數值；D10 改之並加測試。</td></tr>
+<tr><td>7</td><td>SQLite 連線衛生：control store 有「連線在 GC 前關閉」測試；3.12+ <code>sqlite3</code> autocommit 語意變更。</td><td>repository 照 <code>persistence.py</code> context-manager 寫法、明確 BEGIN/COMMIT，並加同款測試。</td></tr>
+<tr><td>8</td><td>DB 檔落在 tree 內會被 publication scanner 視為 calibration capture。</td><td>預設路徑 tree 外；<code>.gitignore</code> 加 <code>*.db</code>、<code>*.db-wal</code>、<code>*.db-shm</code>。</td></tr>
+<tr><td>9</td><td>coverage ≥ 82 與 mypy strict 對新增 ~2k 行。</td><td>純函式 + 注入 port；每 phase 跑 <code>tools/local_ci.py</code>。</td></tr>
+<tr><td>10</td><td>README 的測試數是量出來的：每加測試都改 README；系統 <code>python3</code> 無 PyQt6 會讓 <code>render_ssot</code> 在收集測試時失敗。</td><td>commit 前一律 <code>.venv/bin/python tools/render_ssot.py</code>。</td></tr>
+<tr><td>11</td><td>平行 session 同時改共用區（api / api_schemas / http_compute_routes / cli / 三本 YAML / DECISIONS / CHANGELOG）。</td><td>P1–P3 幾乎只碰獨佔區，共用區改動集中 P4 一次收；PR 前 rebase。</td></tr>
+</table>
+
+<h2 id="appA">附錄 A：參考圖草案（tisl 詞彙、全合成）</h2>
+<div class="wrap">
+<table>
+<tr><th>node</th><th>scope</th><th>kind</th><th>axis / source</th><th>analysis / strategy</th><th>produces</th><th>depends_on</th><th>ttl</th></tr>
+<tr><td>detection_freq</td><td>global</td><td>scan_fit</td><td><code>block:detection.freq_mhz</code></td><td>lorentzian → center</td><td><code>block:detection.freq_mhz</code></td><td>—</td><td>24</td></tr>
+<tr><td>doppler_freq</td><td>global</td><td>scan_fit</td><td><code>block:doppler_cooling.freq_mhz</code></td><td>lorentzian → center</td><td><code>block:doppler_cooling.freq_mhz</code></td><td>detection_freq</td><td>24</td></tr>
+<tr><td>state_prep_check</td><td>global</td><td>check</td><td>單點</td><td>snapshot → mean_probability ≥ θ</td><td>—</td><td>doppler_freq</td><td>—</td></tr>
+<tr><td>qubit_freq</td><td>per_qubit</td><td>scan_fit</td><td><code>block:gate_operation.detuning_mhz</code></td><td>lorentzian → center</td><td><code>block:gate_operation.detuning_mhz</code> (.q{q})</td><td>state_prep_check</td><td>24</td></tr>
+<tr><td>rabi_pi_time</td><td>per_qubit</td><td>scan_fit</td><td><code>block:gate_operation.duration_us</code></td><td>rabi → t_pi</td><td><code>qubit:{q}.t_pi_us</code></td><td>qubit_freq</td><td>12</td></tr>
+<tr><td>readout_check</td><td>per_qubit</td><td>check</td><td>單點</td><td>snapshot → contrast</td><td>—</td><td>rabi_pi_time</td><td>—</td></tr>
+<tr><td>ms_sideband_freq</td><td>per_pair</td><td>scan_fit</td><td><code>global.motional_mode_khz</code></td><td>lorentzian → center</td><td><code>global.motional_mode_khz</code> (.q{i}_q{j})</td><td>rabi_pi_time（成員）</td><td>12</td></tr>
+<tr><td>ms_detuning</td><td>per_pair</td><td>scan_fit</td><td><code>global.ms_detuning_khz</code></td><td>lorentzian → center</td><td><code>global.ms_detuning_khz</code> (.q{i}_q{j})</td><td>ms_sideband_freq</td><td>12</td></tr>
+<tr><td>ms_gate_time</td><td>per_pair</td><td>derive</td><td>source <code>global.ms_detuning_khz</code></td><td>inverse: 1000·K / δ[kHz] → µs（K=1）</td><td><code>global.xx_gate_us</code> (.q{i}_q{j})</td><td>ms_detuning</td><td>8</td></tr>
+<tr><td>ms_parity_verify</td><td>per_pair</td><td>scan_fit</td><td><code>block:gate_operation.phase_turns</code></td><td>parity_phase → amplitude；loop back_to ms_detuning, exit_when amplitude ≥ θ, max 3</td><td>—（verify）</td><td>ms_gate_time</td><td>—</td></tr>
+</table>
+</div>
+<p class="sub">位址皆已在 <code>raman-reference</code> 參考 schedule 的 <code>addresses()</code> 中確認存在（global.* / qubit:N.* / block:*.*）。<code>ms_parity_verify</code> 需新增合成模型 <code>parity_fringe</code>（P3）。verify 節點 produces 為空但有 procedure → 以 check_only 參與，loop 由 runner 處理。</p>
+
+<h2 id="appB">附錄 B：模組配置</h2>
+<pre>src/tisl/contracts/calibration.py        [+] Scope, scoped_key, Tier, View, NodeSpec, ProcedureSpec, UpdateSpec, Predicate,
+                                             NodeExecPhase/Outcome + VALID_TRANSITIONS, ValueRecord, Proposal, Verdict,
+                                             NodeOutcome, MaintainPlan, MaintainReport, TrustedEvidence(移入)
+src/tisl/calibration/
+  graph.py            [改] nodes / instances / topo / instantiate / scope 單調性
+  staleness.py        [新] evaluate / summarize（§7.1）
+  dag.py              [新] loader V1–V13、packaging、graph_sha256
+  graphs/reference.json [新]
+  repository.py       [新] CalibrationRepository port + SqliteCalibrationRepository + export/import
+  store.py            [改] baseline_gate() 抽出；行為不變
+  autocal.py          [改] recipes/DEFAULT_GRAPH 由 graph 派生；preview/commit 不變
+  procedures/__init__.py [新] registry；scan_fit.py / check.py / derive.py
+  strategies.py       [新]   predicates.py [新]   planner.py [新]   runner.py [新]   report.py [新]
+src/tisl/analysis/fits.py                [改] FitterDescriptor（向下相容）
+src/tisl/simulation/experiments.py       [+] parity_fringe
+src/tisl/plugin_testing.py               [+] fitter / procedure / graph kits
+src/tisl/service/{api,api_schemas,http_compute_routes}.py [改] 路由
+src/tisl/cli.py                          [改] autocal 子命令
+tests/architecture/test_dependency_rules.py [+] A7
+tests/unit/test_calibration_{dag,staleness,repository,planner,runner,strategies,procedures}.py [新]
+tests/contracts/test_service_http.py     [+]     demos/d04_scan_autocal/run.py [改]
+capabilities.yaml / demos.yaml / quality_attributes.yaml / DECISIONS.md / tools/render_ssot.py(docs 索引) [改]</pre>
+
+<footer>本文件不含任何非公開來源的程式碼、設定、校正數值或量測證據；引用文獻為公開 arXiv 論文。所有 node、位址、閾值、模型參數為合成參考值。</footer>
+</main></body></html>

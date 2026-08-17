@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 from ..contracts.automation import AutomationPlan, AutomationProfile
 from ..contracts.device import DeviceProfile
@@ -295,7 +296,182 @@ class ComputeRoutes(WorkspaceRoutes):
     def _h_autocalibration_graph(self, _params: dict[str, str], _payload: dict[str, Any]) -> None:
         from ..calibration.autocal import DEFAULT_GRAPH
 
-        self._json(200, DEFAULT_GRAPH.to_dict({}, now_h=time.monotonic() / 3600.0))
+        # Wall clock, not the process-relative monotonic clock: freshness must mean the
+        # same thing across restarts and to every process sharing the store (D10).
+        self._json(200, DEFAULT_GRAPH.to_dict({}, now_h=time.time() / 3600.0))
+
+    # --- declarative graph status / values (P2) --------------------------------------
+
+    def _autocal_query(self) -> dict[str, str]:
+        raw = parse_qs(urlparse(self.path).query, keep_blank_values=True)
+        return {key: values[-1] for key, values in raw.items()}
+
+    def _autocal_scope(self, query: dict[str, str]) -> tuple[int | None, tuple[int, int] | None]:
+        qubit_raw, pair_raw = query.get("qubit"), query.get("pair")
+        if qubit_raw is not None and pair_raw is not None:
+            raise _ClientError("pass qubit or pair, not both")
+        try:
+            qubit = None if qubit_raw is None else int(qubit_raw)
+            pair = None
+            if pair_raw is not None:
+                first, second = pair_raw.split(",")
+                pair = (int(first), int(second))
+        except ValueError as exc:
+            raise _ClientError("qubit must be an integer and pair must be 'i,j'") from exc
+        if qubit is not None and qubit < 0:
+            raise _ClientError("qubit must be non-negative")
+        if pair is not None and (pair[0] < 0 or pair[1] < 0 or pair[0] == pair[1]):
+            raise _ClientError("pair members must be distinct non-negative integers")
+        return qubit, pair
+
+    def _h_autocalibration_status(self, _params: dict[str, str], _payload: dict[str, Any]) -> None:
+        from ..calibration import dag, staleness
+        from ..calibration.graph import CalibrationGraphError
+        from ..contracts import View
+
+        query = self._autocal_query()
+        unknown = sorted(set(query) - {"view", "qubit", "pair", "target", "graph"})
+        if unknown:
+            raise _ClientError(f"unknown query parameters {unknown}")
+        try:
+            view = View(query.get("view", View.STAGED.value))
+        except ValueError as exc:
+            raise _ClientError("view must be 'staged' or 'baseline'") from exc
+        qubit, pair = self._autocal_scope(query)
+        try:
+            loaded = dag.load(query.get("graph", dag.DEFAULT_GRAPH_ID))
+        except dag.GraphValidationError as exc:
+            raise _ClientError(str(exc), 404) from exc
+        target = query.get("target")
+        skipped_pair_nodes: list[str] = []
+        try:
+            if target is not None:
+                node_ids: tuple[str, ...] | None = (target,)
+            elif qubit is not None:
+                # A single-qubit view of the whole graph: pair nodes cannot be
+                # instantiated for one qubit, so they are reported as skipped.
+                skipped_pair_nodes = [
+                    node_id for node_id in loaded.graph.topological_order
+                    if loaded.graph.nodes[node_id].scope.value == "per_pair"
+                ]
+                node_ids = tuple(
+                    node_id for node_id in loaded.graph.topological_order
+                    if node_id not in skipped_pair_nodes
+                )
+            else:
+                node_ids = None
+            instantiated = loaded.graph.instantiate(node_ids, qubit=qubit, pair=pair)
+        except CalibrationGraphError as exc:
+            raise _ClientError(str(exc), 404 if target and target not in loaded.graph.nodes else 400) from exc
+        repository = self.calibration_repository
+        now = time.time()
+        statuses = staleness.evaluate(instantiated, repository, view=view, now=now)
+        self._json(200, {
+            "schema_version": "tisl.autocal-status/v1",
+            "graph_id": loaded.graph_id,
+            "graph_sha256": loaded.sha256,
+            "view": view.value,
+            "now": now,
+            "store": {"persistent": bool(getattr(repository, "persistent", False))},
+            "scope": {"qubit": qubit, "pair": None if pair is None else list(pair), "target": target},
+            "skipped_pair_nodes": skipped_pair_nodes,
+            "summary": staleness.summarize(statuses),
+            "instances": [statuses[i.instance_id].to_dict() for i in instantiated.instances],
+            "does_not_prove": [
+                "the true value of any physical calibration parameter",
+                "that a staged value is safe to promote to the calibration baseline",
+            ],
+        })
+
+    def _h_plan_autocalibration(self, _params: dict[str, str], payload: dict[str, Any]) -> None:
+        """Derive a maintain plan (no side effects: nothing is submitted or staged)."""
+        from ..calibration import dag, planner
+        from ..contracts import MaintainBudget, View
+
+        unknown = sorted(set(payload) - {"target", "qubit", "pair", "view", "graph", "force", "budget_runs"})
+        if unknown:
+            raise _ClientError(f"unknown fields {unknown}")
+        target = payload.get("target")
+        if not isinstance(target, str) or not target:
+            raise _ClientError("field 'target' is required")
+        qubit = payload.get("qubit")
+        pair = payload.get("pair")
+        if qubit is not None and (isinstance(qubit, bool) or not isinstance(qubit, int) or qubit < 0):
+            raise _ClientError("qubit must be a non-negative integer")
+        if pair is not None:
+            if (not isinstance(pair, list) or len(pair) != 2
+                    or any(isinstance(v, bool) or not isinstance(v, int) or v < 0 for v in pair) or pair[0] == pair[1]):
+                raise _ClientError("pair must be [i, j] with distinct non-negative integers")
+            pair = (int(pair[0]), int(pair[1]))
+        if qubit is not None and pair is not None:
+            raise _ClientError("pass qubit or pair, not both")
+        try:
+            view = View(payload.get("view", View.STAGED.value))
+        except ValueError as exc:
+            raise _ClientError("view must be 'staged' or 'baseline'") from exc
+        force = payload.get("force", False)
+        if not isinstance(force, bool):
+            raise _ClientError("force must be a boolean")
+        budget = None
+        budget_runs = payload.get("budget_runs")
+        if budget_runs is not None:
+            if isinstance(budget_runs, bool) or not isinstance(budget_runs, int) or budget_runs < 1:
+                raise _ClientError("budget_runs must be a positive integer")
+            budget = MaintainBudget(max_runs=budget_runs)
+        try:
+            loaded = dag.load(str(payload.get("graph", dag.DEFAULT_GRAPH_ID)))
+        except dag.GraphValidationError as exc:
+            raise _ClientError(str(exc), 404) from exc
+        try:
+            plan = planner.plan_maintain(
+                loaded, target, self.calibration_repository, view=view, now=time.time(),
+                qubit=qubit, pair=pair, force=force, budget=budget,
+            )
+        except planner.PlanError as exc:
+            status = 404 if "unknown calibration node" in str(exc) else 409 if "over the budget" in str(exc) else 400
+            raise _ClientError(str(exc), status) from exc
+        self._json(200, {
+            **plan.to_dict(),
+            "summary_lines": planner.summarize(plan),
+            "does_not_prove": [
+                "that executing this plan will converge on any physical apparatus",
+                "the true value of any physical calibration parameter",
+            ],
+        })
+
+    def _h_autocalibration_values(self, _params: dict[str, str], _payload: dict[str, Any]) -> None:
+        from ..contracts import View
+
+        query = self._autocal_query()
+        unknown = sorted(set(query) - {"key", "view", "history", "limit"})
+        if unknown:
+            raise _ClientError(f"unknown query parameters {unknown}")
+        key = query.get("key")
+        if not key:
+            raise _ClientError("query parameter 'key' is required")
+        try:
+            view = View(query.get("view", View.STAGED.value))
+            limit = int(query.get("limit", "50"))
+        except ValueError as exc:
+            raise _ClientError("view must be 'staged' or 'baseline' and limit must be an integer") from exc
+        if not 1 <= limit <= 1000:
+            raise _ClientError("limit must be between 1 and 1000")
+        history_flag = query.get("history", "0")
+        if history_flag not in {"0", "1", "true", "false"}:
+            raise _ClientError("history must be one of 0, 1, true, false")
+        repository = self.calibration_repository
+        if history_flag in {"1", "true"}:
+            records = repository.history(key, limit=limit)
+        else:
+            latest = repository.latest(key, view=view)
+            records = () if latest is None else (latest,)
+        self._json(200, {
+            "schema_version": "tisl.autocal-values/v1",
+            "key": key,
+            "view": view.value,
+            "store": {"persistent": bool(getattr(repository, "persistent", False))},
+            "records": [record.to_dict() for record in records],
+        })
 
     def _h_preview_autocalibration(self, _params: dict[str, str], payload: dict[str, Any]) -> None:
         from ..calibration.autocal import AutoCalibrationError, preview

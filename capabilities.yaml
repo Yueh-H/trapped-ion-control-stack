@@ -178,21 +178,120 @@ capabilities:
     known_limitations: ["已安裝 execution plugin 與 subprocess worker 是受信任程式碼，不是 OS sandbox", "remote bridge 只有 client contract；實際 gateway、TLS、allowlist、interlock 與硬體驗收由部署提供", "bundled dense readout 仍受 12-qubit admission boundary 限制"]
 
   - id: calib.dag_staleness
-    name: Calibration DAG + staleness evaluation
+    name: Calibration DAG + staleness evaluation (scope instances, hash + TTL, staged/baseline views)
     source_system: tisl
-    source_paths: ["src/tisl/calibration/graph.py:42-135"]
+    source_paths: ["src/tisl/calibration/graph.py", "src/tisl/calibration/staleness.py"]
     functional_category: calibration
     quality_attributes: [automation, correctness]
-    interfaces: [python]
-    tests: ["tests/unit/test_autocalibration.py", "tests/contracts/test_service_http.py"]
+    interfaces: [python, http, cli]
+    tests: ["tests/unit/test_calibration_graph.py", "tests/unit/test_calibration_staleness.py", "tests/contracts/test_autocal_http.py"]
     evidence: []
-    claim_level: unit_tested
-    claim_caveat: 這是 dependency/staleness preview，不會自行驅動實體校正
+    claim_level: integration_tested
+    claim_caveat: 新鮮度是派生的軟體判定（TTL、上游 content hash、缺值、傳播），不是任何物理參數的正確性
     demo_ids: [D4]
     public_strategy: clean_room_reimplementation
     redaction_requirements: []
     implementation_status: shipped
-    known_limitations: ["沒有 trusted-real provider 時只產 recalibration plan，不提交實體校正"]
+    known_limitations: ["node 狀態永不落盤——每次由值與時鐘算出；per_qubit/per_pair 節點無 scope 時回 unverified(scope_required)"]
+
+  - id: calib.declarative_graph
+    name: Declarative calibration graph loader (V1–V13 fail-closed validation, packaging, content hash)
+    source_system: tisl
+    source_paths: ["src/tisl/calibration/dag.py", "src/tisl/calibration/graphs/reference.json", "src/tisl/contracts/calibration.py"]
+    functional_category: calibration
+    quality_attributes: [configuration_management, correctness, extensibility]
+    interfaces: [python, cli]
+    tests: ["tests/unit/test_calibration_dag.py", "tests/unit/test_calibration_contracts.py"]
+    evidence: []
+    claim_level: integration_tested
+    claim_caveat: 驗證的是宣告與 registry（fitter 輸出欄位、合成模型參數、adapter、strategy、profile 位址）的一致，不是任何校正程序的物理正確性
+    demo_ids: [D4]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations: ["bundled reference graph 的所有範圍、TTL、界限、合成真值都是示意值", "外部圖只能從檔案系統載入（TISL_AUTOCAL_GRAPH_DIR），不接受 HTTP 上傳"]
+
+  - id: calib.procedure_registry
+    name: Procedure kind registry (scan_fit / check / derive) behind a plan/execute contract
+    source_system: tisl
+    source_paths: ["src/tisl/calibration/procedures/__init__.py", "src/tisl/calibration/procedures/scan_fit.py", "src/tisl/calibration/procedures/check.py", "src/tisl/calibration/procedures/derive.py", "src/tisl/calibration/conformance.py"]
+    functional_category: extensibility
+    quality_attributes: [extensibility, maintainability, fail_closed]
+    interfaces: [python]
+    tests: ["tests/unit/test_calibration_dag.py", "tests/unit/test_calibration_runner.py", "tests/architecture/test_dependency_rules.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D4]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations: ["adaptive_search kind 只保留 seam，未實作", "第三方 kind 目前以 Python 註冊，尚無 entry-point 探索"]
+
+  - id: calib.staged_store
+    name: Two-tier calibration state store (SQLite, staged/baseline, journal, atomic staging, gate-only promotion)
+    source_system: tisl
+    source_paths: ["src/tisl/calibration/repository.py", "src/tisl/calibration/store.py"]
+    functional_category: calibration
+    quality_attributes: [fail_closed, traceability, reliability]
+    interfaces: [python, http, cli]
+    tests: ["tests/unit/test_calibration_repository.py", "tests/unit/test_calibration_gate.py", "tests/contracts/test_autocal_http.py"]
+    evidence: []
+    claim_level: integration_tested
+    claim_caveat: staged 值讓閉環收斂；baseline 只接受 server-side TrustedEvidence 且 data_source=real——bundled 發行沒有 provider，baseline 恆空
+    demo_ids: [D4]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: [calibration_values]
+    implementation_status: shipped
+    known_limitations: ["匯入只接受空 store 且逐列重算 content hash / 過 baseline gate", "預設路徑在 repo tree 外；服務未注入 repository 時為 ephemeral memory store 並在 status 明示"]
+
+  - id: calib.maintain_planner
+    name: Maintain planner (stale ancestor chain, gating checks, worst-case run/shot budget)
+    source_system: tisl
+    source_paths: ["src/tisl/calibration/planner.py"]
+    functional_category: orchestration
+    quality_attributes: [automation, scalability, correctness]
+    interfaces: [python, http, cli]
+    tests: ["tests/unit/test_calibration_runner.py", "tests/contracts/test_autocal_http.py", "tests/unit/test_calibration_cli.py"]
+    evidence: []
+    claim_level: integration_tested
+    demo_ids: [D4]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations: ["無 check_data 中間層：stale 即排入重校", "計畫只派生，執行前需人類（或 --yes）確認"]
+
+  - id: calib.maintain_runner
+    name: Maintain runner (bounded retry by fault kind, bounded loops, skip_if, stop_on_error, cancel, budget, journal, evidence-graded report)
+    source_system: tisl
+    source_paths: ["src/tisl/calibration/runner.py", "src/tisl/calibration/cli.py"]
+    functional_category: orchestration
+    quality_attributes: [automation, reliability, fail_closed, observability]
+    interfaces: [python, cli]
+    tests: ["tests/unit/test_calibration_runner.py", "tests/unit/test_calibration_cli.py", "tests/integration/test_demo_d03_d04_d08.py"]
+    evidence: []
+    claim_level: integration_tested
+    claim_caveat: 在 software-sim lane 端到端收斂（maintain → 全 fresh → 第二輪 plan 為空）；不證明任何物理參數真值
+    demo_ids: [D4]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations: ["serial 執行", "loop / retry 計數不跨 maintain 持久", "HTTP 只開唯讀 status/plans/values；執行走 CLI"]
+
+  - id: calib.update_strategies
+    name: Update strategy registry (direct / offset / scaled / inverse / conditional) with declared parameters
+    source_system: tisl
+    source_paths: ["src/tisl/calibration/strategies.py"]
+    functional_category: calibration
+    quality_attributes: [extensibility, safety]
+    interfaces: [python]
+    tests: ["tests/unit/test_calibration_dag.py"]
+    evidence: []
+    claim_level: unit_tested
+    demo_ids: [D4]
+    public_strategy: clean_room_reimplementation
+    redaction_requirements: []
+    implementation_status: shipped
+    known_limitations: ["係數必須在 graph JSON 宣告；未宣告的參數名在載入時拒絕", "界限／單步最大變化由 store guard 套用，策略本身不夾取"]
 
   - id: calib.fit_registry
     name: Registry-driven fit models
@@ -215,11 +314,11 @@ capabilities:
   - id: calib.bkv_provenance
     name: Best-known-value store with provenance (R2 / RID / valid_hours)
     source_system: tisl
-    source_paths: ["src/tisl/calibration/store.py:37-117"]
+    source_paths: ["src/tisl/calibration/store.py", "src/tisl/calibration/repository.py"]
     functional_category: calibration
     quality_attributes: [traceability, reproducibility]
     interfaces: [python]
-    tests: ["tests/unit/test_calibration_gate.py"]
+    tests: ["tests/unit/test_calibration_gate.py", "tests/unit/test_calibration_repository.py"]
     evidence: []
     claim_level: unit_tested
     demo_ids: [D4, D10, D11]
@@ -233,7 +332,7 @@ capabilities:
   - id: calib.fail_closed_persistence
     name: Fail-closed BKV persistence gate
     source_system: tisl
-    source_paths: ["src/tisl/calibration/autocal.py:131-176", "src/tisl/calibration/store.py:37-117"]
+    source_paths: ["src/tisl/calibration/autocal.py", "src/tisl/calibration/store.py", "src/tisl/calibration/repository.py"]
     functional_category: safety
     quality_attributes: [safety, fail_closed, correctness]
     interfaces: [python]
@@ -275,7 +374,7 @@ capabilities:
     tests: ["tests/contracts/test_service_http.py", "tests/contracts/test_service_boundary_http.py", "tests/contracts/test_pre_hardware_operations_contract.py", "tests/architecture/test_frontend_backend_split.py"]
     evidence: []
     claim_level: unit_tested
-    counts: {application_routes: 42, framework_routes_excluded: 0}
+    counts: {application_routes: 45, framework_routes_excluded: 0}
     count_command: "python -c \"from tisl.service import ROUTE_COUNT; print(ROUTE_COUNT)\""
     demo_ids: [D1]
     public_strategy: clean_room_reimplementation
@@ -553,7 +652,7 @@ capabilities:
     tests: ["tests/contracts/test_service_http.py", "tests/contracts/test_service_boundary_http.py", "tests/contracts/test_hardware_control_http.py", "tests/contracts/test_pre_hardware_operations_contract.py", "tests/architecture/test_frontend_backend_split.py"]
     evidence: []
     claim_level: integration_tested
-    counts: {routes: 42, physical_control_routes: 3, maintenance_read_routes: 1}
+    counts: {routes: 45, physical_control_routes: 3, maintenance_read_routes: 1}
     count_command: "python -c \"from tisl.service import ROUTE_COUNT; print(ROUTE_COUNT)\""
     demo_ids: [D1, D11]
     public_strategy: clean_room_reimplementation
@@ -666,7 +765,7 @@ capabilities:
   - id: calib.autocal_preview
     name: AutoCal dependency preview with trusted-real writeback gate
     source_system: tisl
-    source_paths: ["src/tisl/calibration/autocal.py", "src/tisl/service/app.py"]
+    source_paths: ["src/tisl/calibration/autocal.py", "src/tisl/service/http_compute_routes.py"]
     functional_category: calibration
     quality_attributes: [fail_closed, safety, traceability]
     interfaces: [python, http, gui]

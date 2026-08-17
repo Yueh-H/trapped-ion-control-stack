@@ -33,7 +33,7 @@ def _run(
 
 def test_catalog_exposes_distinct_physics_shaped_models():
     assert {item["model_id"] for item in experiment_catalog()} == {
-        "exponential_decay", "lorentzian", "ms_population", "rabi", "ramsey",
+        "exponential_decay", "lorentzian", "ms_population", "parity_fringe", "rabi", "ramsey",
     }
 
 

@@ -16,6 +16,8 @@ from .graph import (
     CalibrationGraphError,
     CalibrationNode,
     CalibrationState,
+    InstantiatedGraph,
+    NodeInstance,
 )
 from .store import MIN_FIT_QUALITY, CalibrationStore
 
@@ -30,6 +32,8 @@ __all__ = [
     "CalibrationState",
     "CalibrationStore",
     "Candidate",
+    "InstantiatedGraph",
+    "NodeInstance",
     "Recipe",
     "TrustedEvidence",
     "commit",

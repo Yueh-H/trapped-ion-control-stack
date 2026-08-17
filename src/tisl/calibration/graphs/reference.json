@@ -1,0 +1,233 @@
+{
+  "schema_version": "tisl.autocal-graph/v1",
+  "graph_id": "reference",
+  "profile_id": "raman-reference",
+  "defaults": {"adapter": "sim", "shots": 200},
+  "_notes": [
+    "Reference calibration graph for the synthetic raman-reference profile.",
+    "Every axis range, TTL, bound and synthetic_truth value is an illustrative synthetic number; none was measured on any apparatus.",
+    "Parameter keys are schedule addresses of the declared profile; per_qubit / per_pair keys gain a storage suffix (.qN / .qI_qJ) unless the address itself carries the scope.",
+    "The MS chain ordering (sideband -> detuning -> derived gate time -> parity verify) is a reference ordering, not a claim about any laboratory; reorder by editing depends_on."
+  ],
+  "nodes": [
+    {
+      "node_id": "detection_freq",
+      "title": "Detection frequency (Lorentzian line centre)",
+      "scope": "global",
+      "produces": ["block:detection.freq_mhz"],
+      "depends_on": [],
+      "valid_hours": 24,
+      "procedure": {
+        "kind": "scan_fit",
+        "run": {
+          "axis": {"address": "block:detection.freq_mhz", "start": 195.0, "stop": 225.0, "points": 31},
+          "experiment_model": "lorentzian"
+        },
+        "analysis": "lorentzian",
+        "updates": [
+          {"target": "block:detection.freq_mhz", "strategy": "direct", "source": "center",
+           "bounds": [150.0, 300.0], "max_delta": 5.0, "drift_threshold": 0.5}
+        ],
+        "accept_when": [{"field": "r_squared", "op": ">=", "value": 0.9}],
+        "retry": {"max_attempts": 2},
+        "synthetic_truth": {"center": 210.0, "half_width": 3.0, "contrast": 0.9, "offset": 0.03}
+      }
+    },
+    {
+      "node_id": "doppler_freq",
+      "title": "Doppler cooling frequency (Lorentzian line centre)",
+      "scope": "global",
+      "produces": ["block:doppler_cooling.freq_mhz"],
+      "depends_on": ["detection_freq"],
+      "valid_hours": 24,
+      "procedure": {
+        "kind": "scan_fit",
+        "run": {
+          "axis": {"address": "block:doppler_cooling.freq_mhz", "start": 175.0, "stop": 205.0, "points": 31},
+          "experiment_model": "lorentzian"
+        },
+        "analysis": "lorentzian",
+        "updates": [
+          {"target": "block:doppler_cooling.freq_mhz", "strategy": "direct", "source": "center",
+           "bounds": [150.0, 300.0], "max_delta": 5.0, "drift_threshold": 0.5}
+        ],
+        "accept_when": [{"field": "r_squared", "op": ">=", "value": 0.9}],
+        "retry": {"max_attempts": 2},
+        "synthetic_truth": {"center": 190.0, "half_width": 3.0, "contrast": 0.9, "offset": 0.03}
+      },
+      "evidence": {"detection_freq": "Reference ordering: the cooling line is located after the detection line is known."}
+    },
+    {
+      "node_id": "state_prep_check",
+      "title": "State preparation check (single point)",
+      "scope": "global",
+      "produces": [],
+      "depends_on": ["doppler_freq"],
+      "procedure": {
+        "kind": "check",
+        "run": {
+          "axis": {"address": "block:initialization.duration_us", "explicit_values": [10.0]},
+          "experiment_model": "lorentzian"
+        },
+        "analysis": "snapshot",
+        "accept_when": [{"field": "mean_probability", "op": ">=", "value": 0.5}],
+        "synthetic_truth": {"center": 10.0, "half_width": 4.0, "contrast": 0.9, "offset": 0.03}
+      },
+      "evidence": {"doppler_freq": "Reference ordering: preparation is judged once cooling is on resonance."}
+    },
+    {
+      "node_id": "qubit_freq",
+      "title": "Qubit resonance offset per qubit (Lorentzian centre of the drive detuning)",
+      "scope": "per_qubit",
+      "produces": ["block:gate_operation.detuning_mhz"],
+      "depends_on": ["state_prep_check"],
+      "valid_hours": 24,
+      "procedure": {
+        "kind": "scan_fit",
+        "run": {
+          "axis": {"address": "block:gate_operation.detuning_mhz", "start": -1.0, "stop": 1.0, "points": 41},
+          "experiment_model": "lorentzian"
+        },
+        "analysis": "lorentzian",
+        "updates": [
+          {"target": "block:gate_operation.detuning_mhz", "strategy": "direct", "source": "center",
+           "bounds": [-5.0, 5.0], "max_delta": 0.5, "drift_threshold": 0.05}
+        ],
+        "accept_when": [{"field": "r_squared", "op": ">=", "value": 0.9}],
+        "retry": {"max_attempts": 2},
+        "synthetic_truth": {"center": 0.05, "half_width": 0.1, "contrast": 0.9, "offset": 0.03}
+      },
+      "evidence": {"state_prep_check": "Reference ordering: spectroscopy assumes a prepared state."}
+    },
+    {
+      "node_id": "rabi_pi_time",
+      "title": "Rabi pi-time per qubit",
+      "scope": "per_qubit",
+      "produces": ["qubit:{q}.t_pi_us"],
+      "depends_on": ["qubit_freq"],
+      "valid_hours": 12,
+      "procedure": {
+        "kind": "scan_fit",
+        "run": {
+          "axis": {"address": "block:gate_operation.duration_us", "start": 0.0, "stop": 12.0, "points": 25},
+          "experiment_model": "rabi"
+        },
+        "analysis": "rabi",
+        "updates": [
+          {"target": "qubit:{q}.t_pi_us", "strategy": "direct", "source": "t_pi",
+           "bounds": [0.5, 50.0], "max_delta": 2.0, "drift_threshold": 0.5}
+        ],
+        "accept_when": [{"field": "r_squared", "op": ">=", "value": 0.9}],
+        "retry": {"max_attempts": 2},
+        "synthetic_truth": {"t_pi": 4.4, "contrast": 0.95, "offset": 0.02}
+      },
+      "evidence": {"qubit_freq": "Reference ordering: a pi-time measurement assumes the drive is on resonance."}
+    },
+    {
+      "node_id": "readout_check",
+      "title": "Readout contrast check per qubit (single point)",
+      "scope": "per_qubit",
+      "produces": [],
+      "depends_on": ["rabi_pi_time"],
+      "procedure": {
+        "kind": "check",
+        "run": {
+          "axis": {"address": "block:detection.duration_us", "explicit_values": [400.0]},
+          "experiment_model": "lorentzian"
+        },
+        "analysis": "snapshot",
+        "accept_when": [{"field": "mean_probability", "op": ">=", "value": 0.5}],
+        "synthetic_truth": {"center": 400.0, "half_width": 50.0, "contrast": 0.9, "offset": 0.03}
+      },
+      "evidence": {"rabi_pi_time": "Reference ordering: readout is judged with a calibrated pi-pulse available."}
+    },
+    {
+      "node_id": "ms_sideband_freq",
+      "title": "Motional mode frequency for a pair (sideband line centre)",
+      "scope": "per_pair",
+      "produces": ["global.motional_mode_khz"],
+      "depends_on": ["rabi_pi_time"],
+      "valid_hours": 12,
+      "procedure": {
+        "kind": "scan_fit",
+        "run": {
+          "axis": {"address": "global.motional_mode_khz", "start": 950.0, "stop": 1050.0, "points": 41},
+          "experiment_model": "lorentzian"
+        },
+        "analysis": "lorentzian",
+        "updates": [
+          {"target": "global.motional_mode_khz", "strategy": "direct", "source": "center",
+           "bounds": [500.0, 2000.0], "max_delta": 50.0, "drift_threshold": 2.0}
+        ],
+        "accept_when": [{"field": "r_squared", "op": ">=", "value": 0.9}],
+        "retry": {"max_attempts": 2},
+        "synthetic_truth": {"center": 1000.0, "half_width": 5.0, "contrast": 0.9, "offset": 0.03}
+      },
+      "evidence": {"rabi_pi_time": "Reference ordering: pair calibrations assume both members are single-qubit calibrated."}
+    },
+    {
+      "node_id": "ms_detuning",
+      "title": "MS gate detuning for a pair (closed-loop condition line centre)",
+      "scope": "per_pair",
+      "produces": ["global.ms_detuning_khz"],
+      "depends_on": ["ms_sideband_freq"],
+      "valid_hours": 12,
+      "procedure": {
+        "kind": "scan_fit",
+        "run": {
+          "axis": {"address": "global.ms_detuning_khz", "start": 2.0, "stop": 8.0, "points": 31},
+          "experiment_model": "lorentzian"
+        },
+        "analysis": "lorentzian",
+        "updates": [
+          {"target": "global.ms_detuning_khz", "strategy": "direct", "source": "center",
+           "bounds": [0.5, 50.0], "max_delta": 2.0, "drift_threshold": 0.2}
+        ],
+        "accept_when": [{"field": "r_squared", "op": ">=", "value": 0.9}],
+        "retry": {"max_attempts": 2},
+        "synthetic_truth": {"center": 5.0, "half_width": 0.5, "contrast": 0.9, "offset": 0.03}
+      },
+      "evidence": {"ms_sideband_freq": "Reference ordering: the detuning is chosen relative to the measured mode."}
+    },
+    {
+      "node_id": "ms_gate_time",
+      "title": "MS gate time for a pair, derived from the detuning (tau = K / delta, K = 1 loop)",
+      "scope": "per_pair",
+      "produces": ["global.xx_gate_us"],
+      "depends_on": ["ms_detuning"],
+      "valid_hours": 8,
+      "procedure": {
+        "kind": "derive",
+        "updates": [
+          {"target": "global.xx_gate_us", "strategy": "inverse", "source": "global.ms_detuning_khz",
+           "parameters": {"numerator": 1000.0}, "bounds": [10.0, 2000.0], "max_delta": 100.0}
+        ]
+      },
+      "evidence": {"ms_detuning": "tau[us] = 1000 * K / delta[kHz] with K = 1 phase-space loop; the coefficient is declared here, not hidden in code."}
+    },
+    {
+      "node_id": "ms_parity_verify",
+      "title": "Parity fringe verification for a pair (loops back to the detuning until it converges)",
+      "scope": "per_pair",
+      "produces": [],
+      "depends_on": ["ms_gate_time"],
+      "procedure": {
+        "kind": "scan_fit",
+        "run": {
+          "axis": {"address": "block:gate_operation.phase_turns", "start": 0.0, "stop": 1.0, "points": 33},
+          "experiment_model": "parity_fringe"
+        },
+        "analysis": "parity_phase",
+        "accept_when": [{"field": "r_squared", "op": ">=", "value": 0.5}],
+        "retry": {"max_attempts": 2},
+        "synthetic_truth": {"contrast": 0.9}
+      },
+      "loop": {
+        "back_to": "ms_detuning",
+        "max_iterations": 3,
+        "exit_when": [{"field": "amplitude", "op": ">=", "value": 0.85}]
+      },
+      "evidence": {"ms_gate_time": "Verification measures the entangling operation defined by the derived gate time."}
+    }
+  ]
+}

@@ -7,6 +7,20 @@ external-plugin examples move together for this reference release.
 
 ### Added
 
+- A declarative AutoCal layer: calibration graphs as validated JSON documents (`tisl.autocal-graph/v1`,
+  loader rules V1–V13 against the fitter, synthetic-model, adapter, strategy and profile-address
+  registries), a procedure-kind registry (`scan_fit` / `check` / `derive`) behind a plan/execute contract
+  the engine never special-cases (architecture rule A7), scope instances (global / per_qubit / per_pair),
+  and a bundled ten-node reference graph.
+- A two-tier calibration state store on stdlib SQLite (`staged` / `baseline`, append-only journal,
+  one current value per key and tier, point-in-time snapshots); derived node freshness with the four
+  Optimus `check_state` criteria plus `unverified` / `check_only`; a maintain planner and runner with
+  bounded retries by fault kind, bounded loops, `skip_if`, `stop_on_error`, cancellation, run/shot/wall
+  budgets and evidence-graded reports; the `tisl autocal` CLI; `GET /api/v1/autocalibration/status`,
+  `GET …/values`, `POST …/plans` (read/compute only); a `parity_fringe` synthetic model with parity
+  readout in the software simulator; fitter output descriptors; and fitter / procedure / graph
+  conformance kits.  Demo D4 now closes the loop on the software-simulation lane and demonstrates drift
+  and max-delta rejection.  See `docs/AUTOCAL_DESIGN.html`.
 - Versioned QASM and scan control-script entry points with bounded JSONL/result transports,
   canonical evidence records, deterministic replay admission, and server-owned backend manifests.
 - Typed control input/event contracts and backend-onboarding examples for ARTIQ, QM, Qblox, AWG,
@@ -14,6 +28,10 @@ external-plugin examples move together for this reference release.
 
 ### Changed
 
+- `tisl.calibration.CalibrationNode` is now a constructor for the contracts-level `NodeSpec`; its
+  keyword arguments are `depends_on` / `valid_hours` (formerly `dependencies` / `ttl_hours`), and
+  `NodeSpec` carries scope, produces and an optional procedure.  The legacy `GET /autocalibration/graph`
+  and recipe surfaces keep their shapes; the graph route now uses wall-clock time.
 - Stateful bundled adapters now declare single-run concurrency, while stateless simulation keeps
   parallel execution.
 - Public HTTP, asynchronous run, hardware safe-state, lifecycle, and durable error projections no

@@ -166,3 +166,31 @@
 - 這與 repo 既有的拆法不一致：`scan_tab.py`／`fullstack_tab.py` 是薄 facade（各 <100 行），職責拆進 `scan_{layout,workspace,sequence,run}.py` 與 `fullstack_{layout,workspace,circuit,automation,control}.py` 這些 cohesive owner mixin。
 - 因此新增 `gui/window_start_actions.py`／`WindowStartActionMixin`，由 `ControlStudio` 以相同方式組合。`main_window.py` 回到 640 行，只留 composition、API wiring、parameter-workspace 與 run lifecycle。
 - `tests/architecture/test_gui_modularity.py` 原本只釘 tab facade，window 完全沒被涵蓋 —— 這正是漂移沒被發現的原因。現在補上 window 的行數上限（700，因為它比 tab facade 合理地大）與擁有權不重疊斷言；還原拆分會使該測試失敗。
+
+## 2026-08-17 — AutoCal 是三台狀態機：node 新鮮度派生、值的 tier 持久化、執行 journal
+
+- node 的 fresh / stale / unverified / check_only **永遠由值與時鐘算出**（同 `core/lifecycle` 的「單一寫入源、多視圖派生」）；落盤成獨立欄位一定會與值脫節。因此 resume 免費：重跑 plan 會跳過已 fresh 者。
+- 值有自己的 tier 狀態機（proposed → staged | rejected；staged → baseline 只經 `TrustedEvidence` + `DataSource.REAL` + 唯一的 `baseline_gate`）。合成值可 staged 讓閉環收斂；baseline gate 一行不動，bundled 發行沒有 trusted-real provider → baseline 恆空。
+- node 執行是第三台（phase × outcome，派生字串），全部 journal；報告聲明證據等級與 `does_not_prove`。
+- 完整設計與 P1–P4 交付紀錄：[`docs/AUTOCAL_DESIGN.html`](docs/AUTOCAL_DESIGN.html)。
+
+## 2026-08-17 — Procedure registry 與 engine ignorance（A7）
+
+- node = 外殼（scope / produces / depends_on / valid_hours）+ 受契約約束的 procedure（`describe / validate / plan / execute`）。kind 由 registry 提供；引擎（graph / dag / staleness / planner / runner / repository）不得 import 具體 kind，也不得依 kind id 分支——`tests/architecture` A7 鎖住。
+- 「任意擴展」的邊界是契約三不變式：不執行就能宣告 reads / produces；`plan()` 說會提交什麼；回固定型別 `NodeOutcome`。dry-run 只呼叫 `plan()`，submit port 拒絕，不 staging——第三方 kind 忽略 `dry_run` 也提交不了。
+
+## 2026-08-17 — 校正狀態用 SQLite（stdlib），自己的 DB，repository port
+
+- 需求是 CLI / service / GUI 多 process 同時讀寫、stage 與 journal 同交易、per-key 歷史與時點快照——JSON 整檔重寫在第一個需求就開始說謊。與 `service/persistence.py` 同一套判斷（WAL、FULL、`user_version`、開檔 verify 欄位與 partial unique index）。
+- 不併入 control store：層向會成環（`calibration/` 不得 import `service/`），且 run 關聯用 `run_id` 查回即可。JSON 只作 export / import 交換格式；匯入逐列重算 content hash 並過 baseline gate。
+
+## 2026-08-17 — 參數 key = profile schedule 位址 + scoped 後綴；MANUAL = unverified；scoped 節點無 scope 不評估
+
+- `produces` / `updates.target` / `run.axis.address` 必須是宣告 profile 上 `addresses()` 的位址（模板 `{q}` / `{i}{j}` 代入後）；per_qubit / per_pair 的儲存 key 由 `contracts.scoped_key()` 單一規則加後綴（位址已帶 scope 者不加）。寫死 `qubit:N` 的模板與只含單一 pair 佔位的模板都拒絕——它們會校到錯的 ion 或讓不同 pair 共用 key。
+- 操作者 seed 的值 `data_source=manual` → node `unverified`：不算 fresh、不觸發 maintain、不向下游傳播；`--force` 可把它拉回自動化。
+- per_qubit / per_pair 節點在沒有 qubit / pair 的 status 視圖中回 `unverified(scope_required)`，不宣稱 missing。check-only 節點對傳播透明（穿過去看最近的產出祖先）。
+
+## 2026-08-17 — MS 鏈採 reference ordering；HTTP 本輪唯讀；排程歸 D12
+
+- 參考圖 MS 鏈：sideband(scan) → detuning(scan) → gate_time(derive, τ = 1000·K/δ, K=1 在 JSON 明碼) → parity verify(loop back to detuning)。這是以現有合成模型可實作的參考順序，不是對任何實驗室的物理宣稱；改序 = 改 `depends_on`。
+- HTTP 只開 `GET status` / `GET values` / `POST plans`（無副作用）；執行 maintain 走 CLI，需 `--yes`（非互動）或互動確認——一次 maintain 恰好一個核准點（automation NFR 的 acceptance）。非同步 HTTP 執行、GUI 接線、`adaptive_search` kind、無人值守觸發（D12）留給之後。

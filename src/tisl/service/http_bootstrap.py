@@ -58,6 +58,7 @@ def compose_server(
     parameter_workspace_path: str | Path | None = None,
     hardware_control: HardwareControlPlane | None = None,
     observability: ObservabilityHub | None = None,
+    calibration_repository: object | None = None,
     http_max_workers: int = HTTP_MAX_WORKERS,
     http_connection_timeout_s: float = HTTP_CONNECTION_TIMEOUT_S,
     bounded_server_type: type[_BoundedThreadingHTTPServer] = _BoundedThreadingHTTPServer,
@@ -88,6 +89,16 @@ def compose_server(
         raise ValueError("hardware_control must coordinate the same RunManager")
     hub = observability or manager.observability or ObservabilityHub()
     manager.bind_observability(hub)
+    owned_repository = None
+    if calibration_repository is None:
+        # Ephemeral by default: the bundled service persists calibration state only
+        # when a composition root hands it a file-backed repository.  Status output
+        # always says which it is.  Because we created it, we also close it with
+        # the server; an injected repository stays the caller's to close.
+        from ..calibration.repository import SqliteCalibrationRepository
+
+        owned_repository = SqliteCalibrationRepository()
+        calibration_repository = owned_repository
     # The built-in stdlib service is never a network security perimeter. Keep
     # every composition on loopback; a deployment-owned local reverse proxy is
     # responsible for remote TLS, authentication, authorization, and limits.
@@ -106,6 +117,7 @@ def compose_server(
             "parameter_workspace": workspace,
             "hardware_control": hardware_control,
             "observability": hub,
+            "calibration_repository": calibration_repository,
             "sse_lock": threading.Lock(),
             "sse_active": {"run": 0, "follow": 0},
         },
@@ -119,6 +131,16 @@ def compose_server(
         connection_timeout_s=http_connection_timeout_s,
         observability=hub,
     )
+    if owned_repository is not None:
+        original_close = server.server_close
+
+        def _close_with_repository() -> None:
+            try:
+                original_close()
+            finally:
+                owned_repository.close()
+
+        server.server_close = _close_with_repository  # type: ignore[method-assign]
     if not bound_loopback_guard(server.server_address):
         server.server_close()
         raise ValueError(

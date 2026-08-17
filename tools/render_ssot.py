@@ -76,6 +76,7 @@ def shipped_demo_ids() -> set[str]:
 #: 清單就是這樣把 repo 裡最大的一份文件漏成孤兒的。
 DOC_DESCRIPTIONS: dict[str, str] = {
     "ARCHITECTURE_OPTIONS.md": "三個架構方案與選型理由",
+    "AUTOCAL_DESIGN.html": "AutoCal 三台狀態機、SQLite 持久化、可擴展 procedure registry 的正式設計（draft）",
     "CAPABILITY_MAP.html": "{cap_count} 項能力總表（由本工具生成）",
     "CONTROL_SCRIPTS_AND_BACKENDS.md": "QASM／scan entry points、event/result contract 與 backend onboarding 清單",
     "CONTROL_STACK.html": "完整架構、clean-room 相容性、安全邊界與已知限制",
@@ -100,6 +101,7 @@ DOC_DESCRIPTIONS: dict[str, str] = {
 
 DOC_DESCRIPTIONS_EN: dict[str, str] = {
     "ARCHITECTURE_OPTIONS.md": "Three architecture options and the selection rationale",
+    "AUTOCAL_DESIGN.html": "Formal AutoCal design (draft): three state machines, SQLite persistence, extensible procedure registry",
     "CAPABILITY_MAP.html": "Generated map of all {cap_count} capabilities",
     "CONTROL_SCRIPTS_AND_BACKENDS.md": "QASM/scan entry points, event/result contracts, and backend onboarding",
     "CONTROL_STACK.html": "Full architecture, clean-room compatibility, safety boundaries, and limitations",
@@ -173,9 +175,13 @@ QUALITY_TEXT_EN: dict[str, tuple[str, str, str]] = {
         "Both = 0 (new files and composition wiring are allowed)",
     ),
     "automation": (
-        "`tests/test_agent_policy.py` will assert that no input lets an agent bypass human approval for a hardware write",
-        "Human interventions per routine end-to-end workflow, excluding the intentional approval point",
-        "<= 1 (approval only)",
+        "`tests/unit/test_calibration_runner.py` asserts the maintain loop converges on the sim lane (second plan empty, "
+        "stale = 0), that quality_low is never retried while infra faults retry within the bound, that loops stop at "
+        "max_iterations, that cancellation converges, that the budget refuses before execution and that a dry run "
+        "neither submits nor stages; `tests/unit/test_calibration_cli.py` asserts non-interactive maintain refuses "
+        "without --yes and accept refuses without a trusted-real provider",
+        "Human interventions per maintain run, excluding the intentional approval point",
+        "<= 1 (the --yes / interactive confirmation only)",
     ),
     "reliability": (
         "`tests/test_failure_lab.py` will assert terminal state and evidence completeness for all nine failures",

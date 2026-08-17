@@ -47,9 +47,9 @@ def test_request_dict_cannot_claim_real_and_trusted_real_test_fixture_persists(t
 
 def test_ttl_hash_propagation_order_and_cycle_rejection():
     graph = CalibrationGraph((
-        CalibrationNode("laser", ttl_hours=8),
-        CalibrationNode("rabi", ("laser",), ttl_hours=4),
-        CalibrationNode("ms", ("rabi",), ttl_hours=2),
+        CalibrationNode("laser", valid_hours=8),
+        CalibrationNode("rabi", ("laser",), valid_hours=4),
+        CalibrationNode("ms", ("rabi",), valid_hours=2),
     ))
     states = {
         "laser": CalibrationState("laser-new", 0),

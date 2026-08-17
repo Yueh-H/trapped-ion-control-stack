@@ -151,17 +151,17 @@ demos:
     effort_days: 6
 
   - id: D4
-    title: Scan to AutoCal — 從掃描到 preview 與 fail-closed writeback
-    engineering_problem: 一次掃描的最佳值要滿足什麼條件才准許成為系統的新校正基準？
+    title: Scan to AutoCal — 從掃描到 preview、fail-closed writeback 與收斂的 maintain 閉環
+    engineering_problem: 一次掃描的最佳值要滿足什麼條件才准許成為系統的新校正基準？而一張校正依賴圖怎麼在不碰 baseline 的前提下自動收斂？
     audience: [實驗室操作員, 控制軟體工程師]
     source_evidence:
-      capabilities: [calib.autocal_preview, calib.fit_registry, calib.bkv_provenance, calib.fail_closed_persistence, calib.retry_classification, calib.dag_staleness, service.http_api]
+      capabilities: [calib.autocal_preview, calib.fit_registry, calib.bkv_provenance, calib.fail_closed_persistence, calib.retry_classification, calib.dag_staleness, calib.declarative_graph, calib.procedure_registry, calib.staged_store, calib.maintain_planner, calib.maintain_runner, calib.update_strategies, service.http_api]
     inputs: [bundled synthetic Rabi RUN_REQUEST, deterministic seed]
-    execution_steps: [HTTP 掃描, server-owned 擬合, AutoCal preview, 品質閘, 合成來源寫入拒絕, 新鮮度與有界重試決策]
+    execution_steps: [HTTP 掃描, server-owned 擬合, AutoCal preview, 品質閘, 合成來源寫入拒絕, 新鮮度與有界重試決策, 宣告式圖載入與 maintain 計畫, 閉環執行到 stale=0（check-only 節點依設計不進 fresh）, 第二輪計畫為空, drift 注入（小漂移 staged 帶註記；超過 max_delta 拒絕）]
     cli_path: "python demos/d04_scan_autocal/run.py --out <dir>"
-    api_path: ["POST /api/v1/runs", "GET /api/v1/runs/{run_id}", "POST /api/v1/autocalibration/previews", "POST /api/v1/autocalibration/commits"]
+    api_path: ["POST /api/v1/runs", "GET /api/v1/runs/{run_id}", "POST /api/v1/autocalibration/previews", "POST /api/v1/autocalibration/commits", "GET /api/v1/autocalibration/status", "POST /api/v1/autocalibration/plans", "GET /api/v1/autocalibration/values"]
     gui_path: null
-    expected_output: [server-owned fit 與 R², 依賴圖與新鮮度狀態, 合成來源 HTTP 409, 被拒絕但可稽核的 history]
+    expected_output: [server-owned fit 與 R², 依賴圖與新鮮度狀態, 合成來源 HTTP 409, 被拒絕但可稽核的 history, maintain 計畫與帶證據等級的報告, 收斂後的 status（stale=0）與空的第二輪計畫, drift 注入結果與值的 tier 歷史]
     failure_injection:
       - id: low_fit_quality
         how: 餵雜訊資料使 R² 低於閾值
@@ -175,8 +175,14 @@ demos:
       - id: sim_source
         how: 用 sim 資料嘗試落盤
         expect: 拒絕（見 D2）
+      - id: small_drift
+        how: 把合成真值 t_pi 從 4.4 移到 5.0 µs 後強制重校
+        expect: staged，並帶 drift 註記（超過 drift_threshold、未超過 max_delta）
+      - id: large_jump
+        how: 把合成真值 t_pi 移到 8.0 µs 後強制重校
+        expect: 超過 max_delta → 提案記為 rejected、節點 failed_acceptance、store 現行值不變
     nfr_demonstrated: [automation, reliability, traceability, reproducibility, fail_closed]
-    evidence_artifacts: [AutoCal candidate JSON, scan evidence JSON, calibration graph JSON, rejected history JSON, commit rejection JSON]
+    evidence_artifacts: [AutoCal candidate JSON, scan evidence JSON, calibration graph JSON, rejected history JSON, commit rejection JSON, maintain plan JSON, maintain report JSON, autocal status JSON, second-round plan JSON, drift injection JSON]
     claim_level: software_simulated
     public_strategy: clean_room_reimplementation
     legal_risks: [校正數值必須是合成值]
@@ -184,6 +190,8 @@ demos:
       - 失敗分類決定重試與否，且每一類都有測試
       - 校正值帶 R²/run_id/valid_hours，缺一不得落盤
       - history 留下被拒絕提案的 run_id/R²/來源，但不宣稱已有 trusted-real 寫入與 rollback provider
+      - maintain 在 sim lane 收斂：目標鏈 stale=0（producing nodes 全 fresh、check-only 中性）後第二輪計畫為空；baseline tier 全程為空
+      - 每份 maintain 報告聲明證據等級與 does_not_prove
     effort_days: 6
 
   - id: D5

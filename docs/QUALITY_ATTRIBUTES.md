@@ -1,7 +1,7 @@
 # Quality Attributes
 
-> **Current status：20 項中 9 項為 `shipped/current`，11 項仍是 `planned`。**
-> Maintainability、Extensibility、Observability、Portability、Scalability、Configuration
+> **Current status：20 項中 10 項為 `shipped/current`，10 項仍是 `planned`。**
+> Maintainability、Extensibility、Automation、Observability、Portability、Scalability、Configuration
 > management、Security、CI/CD 與 Deployment 已有
 > current checks；其餘 mechanism、test、metric 與 acceptance 仍是目標規格。
 > 權威狀態以 `quality_attributes.yaml` 為準。
