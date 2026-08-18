@@ -10,13 +10,18 @@ preview, and an attempted writeback that is deliberately untrusted — claiming
 ``data_source=real`` in a request must not grant authority, so the bundled
 service rejects it with HTTP 409.
 
-Part two runs the declarative calibration graph as a *closed loop* on the
-software-simulation lane: plan the stale ancestor chain of ``rabi_pi_time`` for
-qubit 0, execute it, watch every node turn fresh in the staged tier, and confirm
-the second plan is empty.  Then two drift injections: a small drift is staged
-with a drift note; a jump beyond ``max_delta`` is rejected and the node fails —
-nothing plausible-but-wrong survives.  Everything stays ``software_simulated``;
-the baseline tier stays empty because no trusted-real provider exists here.
+Part two runs two explicit declarative calibration lanes on software simulation:
+
+* Rabi for qubit 0: detection/cooling/preparation -> qubit frequency -> pi-time.
+* MS gate for pair (0, 1): both qubits' Rabi prerequisites -> motional sideband ->
+  detuning -> derived gate time -> parity-fringe verification.
+
+The producing nodes become fresh in the staged tier.  Rabi's second plan is
+empty; the MS producing chain is also fresh while its check-only parity target is
+intentionally scheduled whenever verification is requested.  Two Rabi drift
+injections then exercise the bounded update path.  Everything stays
+``software_simulated``; both baseline tiers remain empty because no trusted-real
+provider exists here.
 """
 
 from __future__ import annotations
@@ -106,7 +111,7 @@ def submit_on_the_sim_lane(cfg: Any) -> Any:
 
 
 def closed_loop(out: Path) -> dict[str, Any]:
-    """Part two: plan -> maintain -> fresh -> empty second plan, then two drift injections."""
+    """Run independent Rabi and MS-gate lanes, then exercise Rabi drift guards."""
     loaded = dag.load()
     repository = SqliteCalibrationRepository()  # ephemeral: the demo never touches a real store
     now = time.time
@@ -124,8 +129,38 @@ def closed_loop(out: Path) -> dict[str, Any]:
     assert second.is_empty
     staged = repository.latest("qubit:0.t_pi_us", view=View.STAGED)
     assert staged is not None and staged.tier is Tier.STAGED
+    rabi_nominal_value = staged.value
     # The baseline tier is untouched: nothing measured on the sim lane can be promoted.
     assert repository.latest("qubit:0.t_pi_us", view=View.BASELINE) is None
+
+    # Independent cold-start MS lane.  Keeping a separate repository makes the
+    # artifact self-contained: its plan proves that both qubits' Rabi prerequisites
+    # are part of the pair calibration instead of inheriting hidden state from above.
+    ms_repository = SqliteCalibrationRepository()
+    ms_plan = planner.plan_maintain(
+        loaded, "ms_parity_verify", ms_repository, view=View.STAGED, now=now(), pair=(0, 1),
+    )
+    ms_report = MaintainRunner(
+        loaded, ms_repository, submit_on_the_sim_lane, clock=now, actor="demo-d04-ms",
+    ).run(ms_plan)
+    assert ms_report.outcome == "completed", ms_report.to_dict()
+    assert ms_report.claim_level == "software_simulated"
+    assert all(record.status == "succeeded" for record in ms_report.records)
+    ms_instantiated = loaded.graph.instantiate(("ms_parity_verify",), pair=(0, 1))
+    ms_status = staleness.evaluate(ms_instantiated, ms_repository, view=View.STAGED, now=now())
+    ms_summary = staleness.summarize(ms_status)
+    assert ms_summary["stale"] == 0
+    ms_second = planner.plan_maintain(
+        loaded, "ms_parity_verify", ms_repository, view=View.STAGED, now=now(), pair=(0, 1),
+    )
+    assert [item.instance_id for item in ms_second.planned] == ["ms_parity_verify[q0_q1]"]
+    sideband = ms_repository.latest("global.motional_mode_khz.q0_q1", view=View.STAGED)
+    detuning = ms_repository.latest("global.ms_detuning_khz.q0_q1", view=View.STAGED)
+    gate_time = ms_repository.latest("global.xx_gate_us.q0_q1", view=View.STAGED)
+    assert sideband is not None and detuning is not None and gate_time is not None
+    parity = next(record for record in ms_report.records if record.node_id == "ms_parity_verify")
+    assert parity.quantities["amplitude"] >= 0.85
+    assert ms_repository.latest("global.xx_gate_us.q0_q1", view=View.BASELINE) is None
 
     # Drift injection 1: the "world" moved by 0.6 us -> staged, with a drift note.
     drifted = json.loads(files_reference())
@@ -149,13 +184,28 @@ def closed_loop(out: Path) -> dict[str, Any]:
     assert big.outcome == "failed" and rabi_record.fault_kind == "failed_acceptance"
     assert repository.latest("qubit:0.t_pi_us", view=View.STAGED).value_id == after_small.value_id
     history_tiers = [record.tier.value for record in repository.history("qubit:0.t_pi_us")]
+    baseline_entries = [
+        value for value in repository.export_json()["values"] if value["tier"] == Tier.BASELINE.value
+    ]
+    ms_baseline_entries = [
+        value for value in ms_repository.export_json()["values"] if value["tier"] == Tier.BASELINE.value
+    ]
     repository.close()
+    ms_repository.close()
 
     write_json(out / "maintain-plan.json", plan.to_dict())
     write_json(out / "maintain-report.json", report.to_dict())
     write_json(out / "autocal-status.json", {"view": "staged", "summary": summary,
                                             "instances": [status[i.instance_id].to_dict() for i in instantiated.instances]})
     write_json(out / "maintain-second-plan.json", second.to_dict())
+    write_json(out / "ms-maintain-plan.json", ms_plan.to_dict())
+    write_json(out / "ms-maintain-report.json", ms_report.to_dict())
+    write_json(out / "ms-autocal-status.json", {
+        "view": "staged",
+        "summary": ms_summary,
+        "instances": [ms_status[item.instance_id].to_dict() for item in ms_instantiated.instances],
+    })
+    write_json(out / "ms-maintain-second-plan.json", ms_second.to_dict())
     write_json(out / "drift-injection.json", {
         "small_drift": {"truth_t_pi_us": 5.0, "outcome": small.outcome, "staged_reason": after_small.reason,
                         "value": after_small.value, "forced_plan": forced_plan},
@@ -164,12 +214,52 @@ def closed_loop(out: Path) -> dict[str, Any]:
         "history_tiers": history_tiers,
         "does_not_prove": list(report.does_not_prove),
     })
+    lanes = {
+        "schema_version": "tisl.autocal-dual-lane/v1",
+        "claim_level": "software_simulated",
+        "lanes": {
+            "rabi": {
+                "target": "rabi_pi_time",
+                "scope": "q0",
+                "outcome": report.outcome,
+                "nodes": len(report.records),
+                "runs": report.runs_used,
+                "shots": report.shots_used,
+                "t_pi_us": rabi_nominal_value,
+                "second_plan": [item.instance_id for item in second.planned],
+            },
+            "ms_gate": {
+                "target": "ms_parity_verify",
+                "scope": "q0_q1",
+                "outcome": ms_report.outcome,
+                "nodes": len(ms_report.records),
+                "runs": ms_report.runs_used,
+                "shots": ms_report.shots_used,
+                "motional_mode_khz": sideband.value,
+                "detuning_khz": detuning.value,
+                "gate_time_us": gate_time.value,
+                "parity_amplitude": parity.quantities["amplitude"],
+                "parity_phase_rad": parity.quantities["phase_rad"],
+                "parity_r_squared": parity.quantities["r_squared"],
+                "second_plan": [item.instance_id for item in ms_second.planned],
+                "second_plan_reason": "check-only parity verification runs on every request",
+            },
+        },
+        "baseline_entries": len(baseline_entries) + len(ms_baseline_entries),
+        "does_not_prove": list(ms_report.does_not_prove),
+    }
+    write_json(out / "dual-lane-summary.json", lanes)
     return {
-        "outcome": report.outcome, "claim_level": report.claim_level, "runs": report.runs_used,
-        "shots": report.shots_used, "nodes": len(report.records), "summary": summary,
-        "second_plan": [item.instance_id for item in second.planned],
-        "small_drift_value": after_small.value, "small_drift_reason": after_small.reason,
-        "large_jump": big.outcome, "history_tiers": history_tiers,
+        "rabi": {
+            "outcome": report.outcome, "claim_level": report.claim_level, "runs": report.runs_used,
+            "shots": report.shots_used, "nodes": len(report.records), "summary": summary,
+            "second_plan": [item.instance_id for item in second.planned],
+            "t_pi_us": rabi_nominal_value,
+            "small_drift_value": after_small.value, "small_drift_reason": after_small.reason,
+            "large_jump": big.outcome, "history_tiers": history_tiers,
+        },
+        "ms_gate": lanes["lanes"]["ms_gate"],
+        "baseline_entries": lanes["baseline_entries"],
     }
 
 
@@ -338,14 +428,24 @@ def main() -> int:
     for limit in candidate["does_not_prove"]:
         print(f"  - {limit}")
     print("  - real-hardware writeback or rollback (this service has no trusted-real provider)")
-    print(f"maintain loop      : {loop['outcome']} ({loop['nodes']} nodes, {loop['runs']} runs, "
-          f"{loop['shots']} shots, {loop['claim_level']})")
-    print(f"status after       : fresh={loop['summary']['fresh']} stale={loop['summary']['stale']} "
-          f"check_only={loop['summary']['check_only']}")
-    print(f"second plan        : {loop['second_plan']} (empty = converged)")
-    print(f"drift 4.4->5.0 us  : staged {loop['small_drift_value']:.3g} ({loop['small_drift_reason']})")
-    print(f"jump 4.4->8.0 us   : {loop['large_jump'].upper()} (rejected by max_delta; store unchanged)")
-    print(f"value history      : {loop['history_tiers']}")
+    rabi = loop["rabi"]
+    ms_gate = loop["ms_gate"]
+    print(f"Rabi AutoCal       : {rabi['outcome']} ({rabi['nodes']} nodes, {rabi['runs']} runs, "
+          f"{rabi['shots']} shots, t_pi={rabi['t_pi_us']:.4g} us)")
+    print(f"Rabi status        : fresh={rabi['summary']['fresh']} stale={rabi['summary']['stale']} "
+          f"check_only={rabi['summary']['check_only']}")
+    print(f"Rabi second plan   : {rabi['second_plan']} (empty = producing chain converged)")
+    print(f"MS-gate AutoCal    : {ms_gate['outcome']} ({ms_gate['nodes']} nodes, {ms_gate['runs']} runs, "
+          f"{ms_gate['shots']} shots)")
+    print(f"MS fitted/derived  : mode={ms_gate['motional_mode_khz']:.4g} kHz, "
+          f"detuning={ms_gate['detuning_khz']:.4g} kHz, gate={ms_gate['gate_time_us']:.4g} us")
+    print(f"MS parity verify   : amplitude={ms_gate['parity_amplitude']:.4f}, "
+          f"R2={ms_gate['parity_r_squared']:.4f}, phase={ms_gate['parity_phase_rad']:.4f} rad")
+    print(f"MS second plan     : {ms_gate['second_plan']} (check-only target intentionally re-runs)")
+    print(f"drift 4.4->5.0 us  : staged {rabi['small_drift_value']:.3g} ({rabi['small_drift_reason']})")
+    print(f"jump 4.4->8.0 us   : {rabi['large_jump'].upper()} (rejected by max_delta; store unchanged)")
+    print(f"value history      : {rabi['history_tiers']}")
+    print(f"dual baselines     : {loop['baseline_entries']} entries")
     print(f"artifacts           : {out}")
     return 0
 

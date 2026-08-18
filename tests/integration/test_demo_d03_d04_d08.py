@@ -29,6 +29,9 @@ def test_d04_scan_to_autocal_ignores_client_fit_and_rejects_untrusted_commit(tmp
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert "untrusted commit   : REJECTED HTTP 409" in completed.stdout
     assert "baseline entries   : 0" in completed.stdout
+    assert "Rabi AutoCal       : completed" in completed.stdout
+    assert "MS-gate AutoCal    : completed" in completed.stdout
+    assert "dual baselines     : 0 entries" in completed.stdout
 
     candidate = read_json(tmp_path / "autocal-candidate.json")
     evidence = read_json(tmp_path / "scan-evidence.json")
@@ -54,6 +57,22 @@ def test_d04_scan_to_autocal_ignores_client_fit_and_rejects_untrusted_commit(tmp
     maintain = read_json(tmp_path / "maintain-report.json")
     assert maintain["outcome"] == "completed" and maintain["claim_level"] == "software_simulated"
     assert read_json(tmp_path / "maintain-second-plan.json")["planned"] == []
+    ms_maintain = read_json(tmp_path / "ms-maintain-report.json")
+    assert ms_maintain["outcome"] == "completed" and ms_maintain["claim_level"] == "software_simulated"
+    assert len(ms_maintain["records"]) == 11 and ms_maintain["runs_used"] == 10
+    parity = next(record for record in ms_maintain["records"] if record["node_id"] == "ms_parity_verify")
+    assert parity["quantities"]["amplitude"] >= 0.85
+    assert parity["quantities"]["r_squared"] >= 0.5
+    ms_second = read_json(tmp_path / "ms-maintain-second-plan.json")
+    assert [item["instance_id"] for item in ms_second["planned"]] == ["ms_parity_verify[q0_q1]"]
+    dual = read_json(tmp_path / "dual-lane-summary.json")
+    assert dual["schema_version"] == "tisl.autocal-dual-lane/v1"
+    assert dual["claim_level"] == "software_simulated" and dual["baseline_entries"] == 0
+    assert dual["lanes"]["rabi"]["second_plan"] == []
+    assert 4.3 < dual["lanes"]["rabi"]["t_pi_us"] < 4.5
+    assert dual["lanes"]["ms_gate"]["gate_time_us"] == 200.0
+    assert dual["lanes"]["ms_gate"]["second_plan"] == ["ms_parity_verify[q0_q1]"]
+    assert dual["does_not_prove"]
     drift = read_json(tmp_path / "drift-injection.json")
     assert drift["small_drift"]["outcome"] == "completed" and "drift" in drift["small_drift"]["staged_reason"]
     assert drift["large_jump"]["outcome"] == "failed" and drift["large_jump"]["fault_kind"] == "failed_acceptance"

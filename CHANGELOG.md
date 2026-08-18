@@ -7,6 +7,12 @@ external-plugin examples move together for this reference release.
 
 ### Added
 
+- Recruiter-facing technical portfolio v3.2.0 adds a seventh `Calibration` route with separate
+  interactive software-simulated Rabi and MS-gate maintain loops, the bundled ten-node calibration
+  graph, fit/freshness/drift/parity failure injection and explicit staged-versus-baseline claim
+  boundaries. Demo D4 now emits a cold-start dual-lane artifact: Rabi frequency → π-time, plus both
+  qubits' Rabi prerequisites → MS sideband → detuning → derived gate time → parity verification.
+  The public verifier requires both lanes, the route version and fail-closed evidence markers.
 - A declarative AutoCal layer: calibration graphs as validated JSON documents (`tisl.autocal-graph/v1`,
   loader rules V1–V13 against the fitter, synthetic-model, adapter, strategy and profile-address
   registries), a procedure-kind registry (`scan_fit` / `check` / `derive`) behind a plan/execute contract

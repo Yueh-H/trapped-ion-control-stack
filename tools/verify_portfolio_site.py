@@ -16,6 +16,7 @@ EXPECTED_FILES = {
     ".nojekyll",
     "VERSION",
     "architecture.html",
+    "calibration.html",
     "fullstack.html",
     "index.html",
     "portfolio.html",
@@ -29,6 +30,7 @@ EXPECTED_PAGES = {
     "architecture.html",
     "verification.html",
     "fullstack.html",
+    "calibration.html",
     "scaleup.html",
 }
 PRIVATE_REPO_NAME = "trapped-ion-" + "systems-engineering"
@@ -135,10 +137,30 @@ def main() -> int:
             f"missing={sorted(EXPECTED_FILES - actual_files)}, "
             f"unexpected={sorted(actual_files - EXPECTED_FILES)}"
         )
-    if (SITE / "VERSION").read_text(encoding="utf-8").strip() != "v3.1.2":
-        fail("site/VERSION is not v3.1.2")
+    if (SITE / "VERSION").read_text(encoding="utf-8").strip() != "v3.2.0":
+        fail("site/VERSION is not v3.2.0")
     if (SITE / "index.html").read_bytes() != (SITE / "portfolio.html").read_bytes():
         fail("index.html must be the byte-identical public portfolio entry")
+
+    calibration = (SITE / "calibration.html").read_text(encoding="utf-8")
+    required_calibration_markers = {
+        'id="calibration"',
+        "data-calibration-demo",
+        "data-ms-calibration-demo",
+        'data-claim-level="software_simulated"',
+        'data-commit-eligible="false"',
+        'id="calibration-graph"',
+        "Rabi AutoCal",
+        "MS gate AutoCal",
+        "parity amplitude is a software acceptance metric",
+        "Trusted-real provider and physical ion",
+        "physical-ion verified capability count: 0",
+    }
+    missing_markers = {
+        marker for marker in required_calibration_markers if marker not in calibration
+    }
+    if missing_markers:
+        fail(f"calibration page misses claim-boundary markers: {sorted(missing_markers)}")
 
     for page in sorted(SITE.glob("*.html")):
         audit_page(page)

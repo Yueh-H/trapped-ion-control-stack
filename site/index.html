@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <title>Jen-Yueh Hsiao · Quantum Control Software Engineer</title>
-  <meta name="description" content="Jen-Yueh Hsiao builds quantum control systems from physical requirements to measurable evidence: pulse compilation, deterministic timing, hardware integration, instrument automation and photon acquisition.">
+  <meta name="description" content="Jen-Yueh Hsiao builds quantum control systems from physical requirements to measurable evidence: pulse compilation, deterministic timing, hardware integration, instrument automation, photon acquisition and evidence-gated calibration.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Jen-Yueh Hsiao · Quantum Control Software Engineer">
-  <meta property="og:description" content="Quantum control systems from physical requirements to measurable evidence—Python, deterministic timing, hardware adapters, instrumentation and photon acquisition.">
+  <meta property="og:description" content="Quantum control systems from physical requirements to measurable evidence—Python, deterministic timing, hardware adapters, instrumentation, photon acquisition and evidence-gated calibration.">
   <meta name="twitter:card" content="summary_large_image">
   <style>
     :root {
@@ -261,7 +261,7 @@
       border-left: 1px solid var(--line);
       border-top: 1px solid var(--line);
       display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       margin-top: 2.4rem;
     }
     .signal-card {
@@ -1252,6 +1252,18 @@
       html { scroll-behavior: auto; }
       .button { transition: none; }
     }
+    @media (max-width: 1120px) {
+      header.shell { align-items: flex-start; flex-direction: column; gap: .75rem; padding-block: 1rem; }
+      .header-actions { width: 100%; }
+      nav { flex: 1; gap: .85rem; overflow-x: auto; padding-bottom: .35rem; }
+      nav a { white-space: nowrap; }
+    }
+    @media (max-width: 680px) {
+      header.shell { min-height: auto; }
+      .header-actions { align-items: stretch; flex-direction: column-reverse; }
+      nav { display: flex; width: 100%; }
+      .github-top { align-self: flex-start; }
+    }
   </style>
 </head>
 <body class="page-home">
@@ -1267,6 +1279,7 @@
         <a href="architecture.html">Architecture</a>
         <a href="verification.html">Verification</a>
         <a href="fullstack.html">Full stack</a>
+        <a href="calibration.html">Calibration</a>
         <a href="scaleup.html">How to scale up</a>
       </nav>
       <a class="github-top" href="https://github.com/Yueh-H" target="_blank" rel="noopener" aria-label="Open Jen-Yueh Hsiao's GitHub profile">GitHub profile <span aria-hidden="true">↗</span></a>
@@ -1282,13 +1295,13 @@
         </div>
         <p>
           Python control software for pulse compilation, FPGA-timed execution, AWG/DDS adapters,
-          instrument automation, photon acquisition and fail-closed verification.
+          instrument automation, photon acquisition, evidence-gated calibration and fail-closed verification.
         </p>
       </div>
 
       <p class="implementation-note">Implemented with ARTIQ/Kasli-SoC; architected for portable FPGA and AWG/DDS backends.</p>
 
-      <div class="signal-grid" aria-label="Five engineering priorities">
+      <div class="signal-grid" aria-label="Six engineering priorities">
         <a class="signal-card" href="scope.html" style="--signal-color:#c55f34">
           <span class="signal-number">01 · TIMING</span>
           <h2>Measurement-aware pulse validation</h2>
@@ -1313,8 +1326,14 @@
           <p>Preserve circuit identity through primitive compilation, backend execution, photon acquisition and analysis.</p>
           <span class="signal-proof">Traceable circuit-to-photon ownership</span>
         </a>
+        <a class="signal-card" href="calibration.html" style="--signal-color:#a53f70">
+          <span class="signal-number">05 · CALIBRATION</span>
+          <h2>Measurement → guarded update</h2>
+          <p>Plan stale dependencies, consume server-owned fits, stage bounded candidates and block untrusted writeback.</p>
+          <span class="signal-proof">Declarative graph · R² gate · provenance</span>
+        </a>
         <a class="signal-card" href="scaleup.html" style="--signal-color:#9c6b24">
-          <span class="signal-number">05 · SCALE UP</span>
+          <span class="signal-number">06 · SCALE UP</span>
           <h2>Scalable control through bounded modules</h2>
           <p>Separate the global registry from active real-time working sets, controller shards and evidence-owned hand-offs.</p>
           <span class="signal-proof">Synthetic software envelope · physical throughput N/R</span>

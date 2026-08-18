@@ -2256,6 +2256,18 @@
       html { scroll-behavior: auto; }
       .button { transition: none; }
     }
+    @media (max-width: 1120px) {
+      header.shell { align-items: flex-start; flex-direction: column; gap: .75rem; padding-block: 1rem; }
+      .header-actions { width: 100%; }
+      nav { flex: 1; gap: .85rem; overflow-x: auto; padding-bottom: .35rem; }
+      nav a { white-space: nowrap; }
+    }
+    @media (max-width: 680px) {
+      header.shell { min-height: auto; }
+      .header-actions { align-items: stretch; flex-direction: column-reverse; }
+      nav { display: flex; width: 100%; }
+      .github-top { align-self: flex-start; }
+    }
   </style>
 </head>
 <body class="detail-page page-scaleup">
@@ -2271,6 +2283,7 @@
         <a href="architecture.html">Architecture</a>
         <a href="verification.html">Verification</a>
         <a href="fullstack.html">Full stack</a>
+        <a href="calibration.html">Calibration</a>
         <a href="scaleup.html" aria-current="page">How to scale up</a>
       </nav>
       <a class="github-top" href="https://github.com/Yueh-H" target="_blank" rel="noopener" aria-label="Open Jen-Yueh Hsiao's GitHub profile">GitHub profile <span aria-hidden="true">↗</span></a>
