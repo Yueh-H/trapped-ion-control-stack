@@ -92,13 +92,14 @@ def test_values_returns_current_and_history_records(server):
     key = "qubit:0.t_pi_us"
     _, empty = _get(base, f"{API_PREFIX}/autocalibration/values?key={key}")
     assert empty == {"schema_version": "tisl.autocal-values/v1", "key": key, "view": "staged",
-                     "store": {"persistent": False}, "records": []}
+                     "history": False, "limit": 50, "store": {"persistent": False}, "records": []}
     repository.propose(Proposal(key, 4.3, DataSource.SOFTWARE_SIM, 12, r_squared=0.99, measured_by_run="r1"), actor="t", now=1.0)
     repository.propose(Proposal(key, 4.5, DataSource.SOFTWARE_SIM, 12, r_squared=0.99, measured_by_run="r2"), actor="t", now=2.0)
     _, current = _get(base, f"{API_PREFIX}/autocalibration/values?key={key}")
     assert [r["value"] for r in current["records"]] == [4.5] and current["records"][0]["tier"] == "staged"
     _, history = _get(base, f"{API_PREFIX}/autocalibration/values?key={key}&history=1&limit=10")
     assert [r["tier"] for r in history["records"]] == ["staged", "superseded"]
+    assert history["history"] is True and history["limit"] == 10
     assert history["records"][0]["upstream_hashes"] == {}
     _, baseline = _get(base, f"{API_PREFIX}/autocalibration/values?key={key}&view=baseline")
     assert baseline["records"] == []

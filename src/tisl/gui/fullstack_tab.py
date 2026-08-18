@@ -30,6 +30,7 @@ class FullstackTab(
     compile_automation_requested = pyqtSignal(object, str, int)
     execute_automation_requested = pyqtSignal(object)
     preview_autocalibration_requested = pyqtSignal(object)
+    autocalibration_read_requested = pyqtSignal(str, object, int)
     automation_busy_changed = pyqtSignal(bool)
     apply_optimization_to_scan_requested = pyqtSignal(object)
     profile_changed = pyqtSignal(str)
@@ -62,6 +63,7 @@ class FullstackTab(
         self.automation_blocks: list[dict[str, Any]] = []
         self.automation_parameter_widgets: dict[str, QWidget] = {}
         self.autocalibration_recipes: list[dict[str, Any]] = []
+        self._init_autocal_read_state()
         self._automation_plan_sha256: str | None = None
         self._automation_autostart = False
         self._automation_execute_in_flight = False

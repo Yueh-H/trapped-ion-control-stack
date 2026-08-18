@@ -74,6 +74,41 @@ def test_automation_and_autocal_keep_related_snapshots_side_by_side(application)
     assert "candidate.value: 4.2" in autocal.candidate.toPlainText()
 
 
+def test_autocal_status_plan_and_values_are_separate_read_only_snapshots(application):
+    autocal = AutoCalibrationContractView("No candidate")
+    assert [autocal.tabs.tabText(i) for i in range(autocal.tabs.count())] == [
+        "Dependency Graph", "Graph Status", "Maintain Plan", "Value History", "Candidate Preview",
+    ]
+    autocal.tabs.setCurrentWidget(autocal.graph)
+
+    autocal.set_status({
+        "view": "staged", "summary": {"fresh": 1, "stale": 0},
+        "instances": [{"instance_id": "qubit_freq[q0]", "state": "fresh", "keys": ["qubit:0.f"]}],
+    }, focus=False)
+    assert autocal.tabs.currentWidget() is autocal.graph  # bootstrap fill keeps focus
+    assert "Instances" in autocal.status.section_names
+    assert "instances[0].state: fresh" in autocal.status.toPlainText()
+
+    autocal.set_plan({
+        "target": "rabi_pi_time", "estimated_runs": 3, "planned": [{"instance_id": "rabi_pi_time[q0]", "role": "calibrate"}],
+        "summary_lines": ["Maintain plan: target=rabi_pi_time"], "does_not_prove": ["convergence"],
+    })
+    assert autocal.tabs.currentWidget() is autocal.plan
+    assert "estimated_runs: 3" in autocal.plan.toPlainText()
+    assert {"Planned", "Summary lines", "Does not prove"} <= set(autocal.plan.section_names)
+
+    autocal.set_values({"key": "qubit:0.f", "view": "staged", "records": [{"tier": "staged", "value": 1.5}]})
+    assert autocal.tabs.currentWidget() is autocal.values
+    assert "records[0].tier: staged" in autocal.values.toPlainText()
+
+    exported = autocal.toPlainText()
+    for fragment in (
+        "Dependency graph is loading…", "instances[0].state: fresh", "estimated_runs: 3",
+        "records[0].value: 1.5", "No candidate",
+    ):
+        assert fragment in exported
+
+
 def test_nested_json_parameter_is_a_validated_table_not_a_text_editor(application):
     form = SchemaParameterForm()
     form.set_parameters([{

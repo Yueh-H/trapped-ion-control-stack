@@ -445,7 +445,7 @@ class ComputeRoutes(WorkspaceRoutes):
         })
 
     def _h_autocalibration_values(self, _params: dict[str, str], _payload: dict[str, Any]) -> None:
-        from ..contracts import View
+        from ..contracts import AUTOCAL_VALUES_LIMIT_DEFAULT, AUTOCAL_VALUES_LIMIT_MAX, View
 
         query = self._autocal_query()
         unknown = sorted(set(query) - {"key", "view", "history", "limit"})
@@ -456,16 +456,17 @@ class ComputeRoutes(WorkspaceRoutes):
             raise _ClientError("query parameter 'key' is required")
         try:
             view = View(query.get("view", View.STAGED.value))
-            limit = int(query.get("limit", "50"))
+            limit = int(query.get("limit", str(AUTOCAL_VALUES_LIMIT_DEFAULT)))
         except ValueError as exc:
             raise _ClientError("view must be 'staged' or 'baseline' and limit must be an integer") from exc
-        if not 1 <= limit <= 1000:
-            raise _ClientError("limit must be between 1 and 1000")
+        if not 1 <= limit <= AUTOCAL_VALUES_LIMIT_MAX:
+            raise _ClientError(f"limit must be between 1 and {AUTOCAL_VALUES_LIMIT_MAX}")
         history_flag = query.get("history", "0")
         if history_flag not in {"0", "1", "true", "false"}:
             raise _ClientError("history must be one of 0, 1, true, false")
         repository = self.calibration_repository
-        if history_flag in {"1", "true"}:
+        history = history_flag in {"1", "true"}
+        if history:
             records = repository.history(key, limit=limit)
         else:
             latest = repository.latest(key, view=view)
@@ -474,6 +475,10 @@ class ComputeRoutes(WorkspaceRoutes):
             "schema_version": "tisl.autocal-values/v1",
             "key": key,
             "view": view.value,
+            "history": history,
+            # Newest first; a history page of exactly ``limit`` rows may have older rows
+            # beyond it (there is no cursor), so clients can tell truncation from "all".
+            "limit": limit,
             "store": {"persistent": bool(getattr(repository, "persistent", False))},
             "records": [record.to_dict() for record in records],
         })

@@ -183,8 +183,8 @@ capabilities:
     source_paths: ["src/tisl/calibration/graph.py", "src/tisl/calibration/staleness.py"]
     functional_category: calibration
     quality_attributes: [automation, correctness]
-    interfaces: [python, http, cli]
-    tests: ["tests/unit/test_calibration_graph.py", "tests/unit/test_calibration_staleness.py", "tests/contracts/test_autocal_http.py"]
+    interfaces: [python, http, cli, gui]
+    tests: ["tests/unit/test_calibration_graph.py", "tests/unit/test_calibration_staleness.py", "tests/contracts/test_autocal_http.py", "tests/unit/test_fullstack_automation_ui.py"]
     evidence: []
     claim_level: integration_tested
     claim_caveat: 新鮮度是派生的軟體判定（TTL、上游 content hash、缺值、傳播），不是任何物理參數的正確性
@@ -233,7 +233,7 @@ capabilities:
     source_paths: ["src/tisl/calibration/repository.py", "src/tisl/calibration/store.py"]
     functional_category: calibration
     quality_attributes: [fail_closed, traceability, reliability]
-    interfaces: [python, http, cli]
+    interfaces: [python, http, cli, gui]
     tests: ["tests/unit/test_calibration_repository.py", "tests/unit/test_calibration_gate.py", "tests/contracts/test_autocal_http.py"]
     evidence: []
     claim_level: integration_tested
@@ -250,8 +250,8 @@ capabilities:
     source_paths: ["src/tisl/calibration/planner.py"]
     functional_category: orchestration
     quality_attributes: [automation, scalability, correctness]
-    interfaces: [python, http, cli]
-    tests: ["tests/unit/test_calibration_runner.py", "tests/contracts/test_autocal_http.py", "tests/unit/test_calibration_cli.py"]
+    interfaces: [python, http, cli, gui]
+    tests: ["tests/unit/test_calibration_runner.py", "tests/contracts/test_autocal_http.py", "tests/unit/test_calibration_cli.py", "tests/unit/test_fullstack_automation_ui.py"]
     evidence: []
     claim_level: integration_tested
     demo_ids: [D4]
@@ -686,6 +686,7 @@ capabilities:
       - "桌面 client 目前以單一 API base URL 連線，未提供多 server session 管理"
       - "ApiClient can attach a bearer token and exposes hardware status/prepare/start/inhibit/events helpers; JSON and SSE share a no-redirect opener so every 3xx becomes ApiError instead of forwarding credentials cross-origin or across an HTTPS-to-HTTP downgrade"
       - "the shipped GUI does not enable a physical START workflow"
+      - "AutoCal workspace 只讀 status / maintain plan / value history（GET status、POST plans、GET values）；plan 只顯示不執行，maintain 仍限 CLI"
       - "分離由測試強制（service 禁止 import Qt、screen 禁止繞過 ApiClient），不是靠慣例"
 
   - id: service.profile_store

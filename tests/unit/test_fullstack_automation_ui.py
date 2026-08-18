@@ -129,7 +129,12 @@ def tab(application: QApplication):
             "recipe_id": "rabi_pi_time", "fit_field": "t_pi",
         }],
         "autocalibration_graph": {
-            "nodes": [], "recalibration_plan": ["raman.t_pi_us"],
+            "nodes": [
+                {"node_id": "detection_freq", "scope": "global"},
+                {"node_id": "rabi_pi_time", "scope": "per_qubit"},
+                {"node_id": "ms_gate_time", "scope": "per_pair"},
+            ],
+            "recalibration_plan": ["raman.t_pi_us"],
         },
         "descriptor": {"schemas": {"optimization_request": {"passes": []}}},
     })
@@ -177,6 +182,209 @@ def test_autocalibration_preview_references_only_a_server_run(tab: FullstackTab)
         "recipe_id": "rabi_pi_time",
         "run_id": "20260806-000000-rabi-0001",
     }]
+
+
+BOOTSTRAP_STATUS = {
+    "schema_version": "tisl.autocal-status/v1",
+    "graph_id": "reference", "graph_sha256": "d" * 64, "view": "staged",
+    "store": {"persistent": False},
+    "scope": {"qubit": None, "pair": None, "target": None},
+    "skipped_pair_nodes": [],
+    "summary": {"fresh": 0, "stale": 1, "unverified": 0, "check_only": 0},
+    "instances": [{
+        "instance_id": "detection_freq", "node_id": "detection_freq",
+        "state": "stale", "view": "staged",
+        "reasons": ["missing(block:detection.freq_mhz)"], "notes": [],
+        "keys": ["block:detection.freq_mhz"],
+    }],
+}
+
+
+def test_autocal_status_plan_and_values_are_selector_bound_read_only_queries(tab: FullstackTab):
+    # set_catalog issued one best-effort status read (request 1) for the default selectors;
+    # its response fills the tab and the key list without stealing focus.
+    assert tab._autocal_request_ids["status"] == 1
+    assert tab.autocal_status_summary.text() == "Evaluating status…"
+    assert [tab.autocal_target.itemData(i) for i in range(tab.autocal_target.count())] == [
+        None, "detection_freq", "rabi_pi_time", "ms_gate_time",
+    ]
+    tab.show_autocalibration_status_error("cannot reach", request_id=1)
+    assert tab.autocal_status_summary.text() == "Status unavailable: cannot reach"
+    assert tab.autocal_result.tabs.currentWidget() is not tab.autocal_result.status  # no focus steal
+    tab.show_autocalibration_status(BOOTSTRAP_STATUS, request_id=1)
+    assert tab.autocal_result.tabs.currentWidget() is not tab.autocal_result.status
+    assert "stale 1" in tab.autocal_status_summary.text()
+    assert "in-memory store" in tab.autocal_status_summary.text()
+    assert tab.autocal_value_key.currentText() == "block:detection.freq_mhz"
+
+    statuses: list[tuple[dict, int]] = []
+    plans: list[tuple[dict, int]] = []
+    values: list[tuple[dict, int]] = []
+    sinks = {"status": statuses, "plan": plans, "values": values}
+    tab.autocalibration_read_requested.connect(
+        lambda kind, payload, rid: sinks[kind].append((payload, rid))
+    )
+
+    # Whole graph + staged is the default query; the whole-graph target cannot be planned.
+    tab._request_autocalibration_status()
+    assert statuses == [({"view": "staged"}, 2)]
+    tab._derive_autocalibration_plan()
+    assert plans == []
+    assert "Choose a target node" in tab.autocal_result.plan.toPlainText()
+
+    # Scope widgets follow the scope kind, and every query carries the selectors.
+    assert not tab.autocal_qubit.isEnabled() and not tab.autocal_pair_first.isEnabled()
+    tab.autocal_scope_kind.setCurrentIndex(tab.autocal_scope_kind.findData("pair"))
+    assert tab.autocal_pair_first.isEnabled() and tab.autocal_pair_second.isEnabled()
+    tab.autocal_pair_first.setValue(0)
+    tab.autocal_pair_second.setValue(1)
+    tab.autocal_view.setCurrentIndex(tab.autocal_view.findData("baseline"))
+    tab.autocal_target.setCurrentIndex(tab.autocal_target.findData("ms_gate_time"))
+    tab.autocal_force.setChecked(True)
+    tab._request_autocalibration_status()
+    tab._derive_autocalibration_plan()
+    assert statuses[-1] == ({"view": "baseline", "pair": [0, 1], "target": "ms_gate_time"}, 3)
+    assert plans == [({"target": "ms_gate_time", "view": "baseline", "force": True, "pair": [0, 1]}, 2)]
+
+    # A late response for a superseded status request (the bootstrap one included) is discarded.
+    tab.show_autocalibration_status(BOOTSTRAP_STATUS, request_id=1)
+    tab.show_autocalibration_status(
+        {"view": "staged", "summary": {"fresh": 9}, "instances": []}, request_id=2,
+    )
+    assert tab.autocal_status_summary.text() == "Evaluating status…"
+    tab.show_autocalibration_status({
+        "graph_id": "reference", "graph_sha256": "d" * 64, "view": "baseline",
+        "store": {"persistent": True},
+        "scope": {"qubit": None, "pair": [0, 1], "target": "ms_gate_time"},
+        "skipped_pair_nodes": [],
+        "summary": {"fresh": 2, "stale": 1, "unverified": 0, "check_only": 0},
+        "instances": [
+            {"instance_id": "qubit_freq[q0]", "state": "fresh", "keys": ["qubit:0.freq_mhz"]},
+            {"instance_id": "ms_gate_time[q0_q1]", "state": "stale", "keys": ["pair:0_1.ms_gate_us"]},
+        ],
+    }, request_id=3)
+    summary = tab.autocal_status_summary.text()
+    for fragment in ("baseline view", "pair 0,1", "target ms_gate_time", "fresh 2", "stale 1", "persistent store"):
+        assert fragment in summary
+    assert tab.autocal_result.tabs.currentWidget() is tab.autocal_result.status  # user request focuses
+    assert "Instances" in tab.autocal_result.status.section_names
+    assert [tab.autocal_value_key.itemText(i) for i in range(tab.autocal_value_key.count())] == [
+        "qubit:0.freq_mhz", "pair:0_1.ms_gate_us",
+    ]
+    assert tab.autocal_value_key.currentText() == "qubit:0.freq_mhz"
+
+    # Editing a selector while a read is in flight supersedes it by payload: the response
+    # is not shown under inputs that no longer describe it; editing it back re-validates.
+    pair_status = {
+        "view": "baseline", "summary": {"fresh": 1}, "scope": {"pair": [0, 1]},
+        "instances": [{"instance_id": "ms_gate_time[q0_q1]", "state": "fresh", "keys": ["pair:0_1.ms_gate_us"]}],
+    }
+    tab._request_autocalibration_status()  # request 4 for pair 0,1
+    tab.autocal_pair_second.setValue(2)
+    tab.show_autocalibration_status(pair_status, request_id=4)
+    assert tab.autocal_status_summary.text() == tab.STATUS_SELECTORS_CHANGED
+    tab.show_autocalibration_status_error("boom", request_id=4)
+    assert tab.autocal_status_summary.text() == tab.STATUS_SELECTORS_CHANGED
+    tab.autocal_pair_second.setValue(1)
+    tab.show_autocalibration_status(pair_status, request_id=4)
+    assert "pair 0,1" in tab.autocal_status_summary.text() and "fresh 1" in tab.autocal_status_summary.text()
+    tab._derive_autocalibration_plan()  # plan request 3 (force=True)
+    tab.autocal_force.setChecked(False)
+    tab.show_autocalibration_plan({"target": "ms_gate_time", "estimated_runs": 9, "planned": []}, request_id=3)
+    assert tab.autocal_result.plan.toPlainText() == tab.PLAN_SELECTORS_CHANGED
+    tab.autocal_force.setChecked(True)
+
+    # A local rejection supersedes the in-flight plan: its late response cannot replace the hint.
+    tab.autocal_target.setCurrentIndex(0)
+    tab._derive_autocalibration_plan()
+    assert tab._autocal_request_ids["plan"] == 4
+    tab.show_autocalibration_plan({"target": "ms_gate_time", "estimated_runs": 4, "planned": []}, request_id=3)
+    assert "Choose a target node" in tab.autocal_result.plan.toPlainText()
+    tab.autocal_target.setCurrentIndex(tab.autocal_target.findData("ms_gate_time"))
+    tab._derive_autocalibration_plan()  # plan request 5
+    tab.show_autocalibration_plan_error("target 'x' is a per_pair node", request_id=5)
+    assert tab.autocal_result.plan.toPlainText() == "Maintain plan rejected: target 'x' is a per_pair node"
+    tab.show_autocalibration_plan({"target": "ms_gate_time", "estimated_runs": 4, "planned": [], "summary_lines": ["nothing"]}, request_id=5)
+    assert "estimated_runs: 4" in tab.autocal_result.plan.toPlainText()
+
+    # Values carry key / view / history / limit; the note says when the page limit may hide rows.
+    tab.autocal_value_key.setCurrentText("pair:0_1.ms_gate_us")
+    tab.autocal_value_history.setChecked(True)
+    tab.autocal_value_limit.setValue(2)
+    tab._load_autocalibration_values()
+    assert values == [({"key": "pair:0_1.ms_gate_us", "view": "baseline", "history": True, "limit": 2}, 1)]
+    tab.show_autocalibration_values({
+        "key": "pair:0_1.ms_gate_us", "view": "baseline", "history": True, "limit": 2,
+        "records": [{"tier": "baseline", "value": 40.0}, {"tier": "superseded", "value": 39.5}],
+    }, request_id=1)
+    assert tab.autocal_result.tabs.currentWidget() is tab.autocal_result.values
+    assert "records[0].value: 40" in tab.autocal_result.values.toPlainText()
+    assert tab.autocal_values_note.text() == (
+        "2 history record(s), newest first · limit 2 reached: older records may exist; "
+        "raise the limit to see them"
+    )
+    tab.autocal_value_limit.setValue(50)
+    tab._load_autocalibration_values()
+    tab.show_autocalibration_values(
+        {"key": "pair:0_1.ms_gate_us", "view": "baseline", "history": True, "limit": 50,
+         "records": [{"tier": "baseline", "value": 40.0}]},
+        request_id=2,
+    )
+    assert tab.autocal_values_note.text() == "1 history record(s), newest first"
+
+    tab.autocal_value_limit.setValue(3)  # edited while request 2 is "in flight"
+    tab.show_autocalibration_values(
+        {"key": "pair:0_1.ms_gate_us", "view": "baseline", "history": True, "limit": 50, "records": []},
+        request_id=2,
+    )
+    assert tab.autocal_result.values.toPlainText() == tab.VALUES_SELECTORS_CHANGED
+    assert tab.autocal_values_note.text() == ""
+
+    # An empty key is a local rejection that also supersedes an in-flight values read.
+    tab.autocal_value_key.setCurrentText("")
+    tab._load_autocalibration_values()
+    assert len(values) == 2 and tab._autocal_request_ids["values"] == 3
+    assert "Enter a scoped calibration key" in tab.autocal_result.values.toPlainText()
+    tab.show_autocalibration_values({"key": "k", "history": False, "limit": 50, "records": []}, request_id=2)
+    assert "Enter a scoped calibration key" in tab.autocal_result.values.toPlainText()
+    tab.show_autocalibration_status_error("cannot reach", request_id=4)  # newest status read
+    assert tab.autocal_status_summary.text() == "Status unavailable: cannot reach"
+    assert tab.autocal_result.tabs.currentWidget() is tab.autocal_result.status  # user-issued: focus
+
+
+def test_settled_autocal_status_is_invalidated_immediately_when_selectors_change(
+    tab: FullstackTab,
+):
+    tab.show_autocalibration_status(BOOTSTRAP_STATUS, request_id=1)
+    assert "stale 1" in tab.autocal_status_summary.text()
+    assert tab.autocal_value_key.currentText() == "block:detection.freq_mhz"
+
+    tab.autocal_view.setCurrentIndex(tab.autocal_view.findData("baseline"))
+    assert tab.autocal_status_summary.text() == tab.STATUS_SELECTORS_CHANGED
+    assert tab.autocal_result.status.toPlainText() == tab.STATUS_SELECTORS_CHANGED
+    assert tab.autocal_value_key.count() == 0
+    assert tab.autocal_value_key.currentText() == ""
+
+    # A manually entered key is not a projection of the stale status and survives
+    # another scope change, while the status itself remains explicitly invalid.
+    tab.autocal_value_key.setCurrentText("manual.scoped.key")
+    tab.autocal_scope_kind.setCurrentIndex(tab.autocal_scope_kind.findData("qubit"))
+    assert tab.autocal_status_summary.text() == tab.STATUS_SELECTORS_CHANGED
+    assert tab.autocal_value_key.currentText() == "manual.scoped.key"
+
+    tab._request_autocalibration_status()
+    tab.show_autocalibration_status(
+        {
+            **BOOTSTRAP_STATUS,
+            "view": "baseline",
+            "scope": {"qubit": 0, "pair": None, "target": None},
+        },
+        request_id=2,
+    )
+    assert "qubit 0" in tab.autocal_status_summary.text()
+    tab.autocal_target.setCurrentIndex(tab.autocal_target.findData("rabi_pi_time"))
+    assert tab.autocal_status_summary.text() == tab.STATUS_SELECTORS_CHANGED
+    assert tab.autocal_value_key.currentText() == "manual.scoped.key"
 
 
 def test_circuit_profiles_include_honest_rb_and_2q_parity_samples(

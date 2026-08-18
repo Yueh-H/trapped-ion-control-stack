@@ -517,7 +517,21 @@ def test_desktop_bootstraps_both_native_workspaces_from_the_api(application, api
         assert [
             window.fullstack.autocal_sections.tabText(index)
             for index in range(window.fullstack.autocal_sections.count())
-        ] == ["Input Parameters", "Dependency Graph", "Candidate Preview"]
+        ] == [
+            "Input Parameters", "Dependency Graph", "Graph Status", "Maintain Plan",
+            "Value History", "Candidate Preview",
+        ]
+        assert (
+            window.fullstack.autocal_sections.currentWidget()
+            is window.fullstack.autocal_input_page
+        )
+        # Bootstrap requested status once (current selectors: staged, whole graph) as a
+        # separate best-effort read; it fills the tab without moving focus.
+        wait_until(
+            application,
+            lambda: "staged view" in window.fullstack.autocal_status_summary.text(),
+        )
+        assert "Instances" in window.fullstack.autocal_result.status.section_names
         assert (
             window.fullstack.autocal_sections.currentWidget()
             is window.fullstack.autocal_input_page
@@ -1374,6 +1388,90 @@ def test_header_start_chains_automation_preflight_and_gates_autocal_preview(
         window.start_button.click()
         assert "START AUTOCAL:" in window.statusBar().currentMessage()
         assert previews and previews[0]["run_id"] == "completed-software-run"
+    finally:
+        window.close()
+        window.pool.waitForDone(5000)
+
+
+def test_autocal_workspace_reads_status_plan_and_values_from_the_server(
+    application, api_server,
+):
+    """Status, maintain plan, and value history round-trip through the window wiring.
+
+    Every call is a read: the plan is derived server-side and shown, never executed;
+    the calibration store stays untouched, so the value history is empty.
+    """
+    window = ControlStudio(ApiClient(api_server))
+    try:
+        wait_for_workspace(application, window)
+        fullstack = window.fullstack
+        window.tabs.setCurrentWidget(window.autocal)
+        application.processEvents()
+        # The bootstrap status is the default query: staged view, whole graph.
+        wait_until(application, lambda: "whole graph" in fullstack.autocal_status_summary.text())
+        assert fullstack.autocal_target.findData("ms_gate_time") > 0
+
+        # A pair-scoped, baseline-view status for one target chain.
+        fullstack.autocal_view.setCurrentIndex(fullstack.autocal_view.findData("baseline"))
+        fullstack.autocal_scope_kind.setCurrentIndex(fullstack.autocal_scope_kind.findData("pair"))
+        fullstack.autocal_pair_first.setValue(0)
+        fullstack.autocal_pair_second.setValue(1)
+        fullstack.autocal_target.setCurrentIndex(fullstack.autocal_target.findData("ms_gate_time"))
+        fullstack.autocal_refresh_status.click()
+        wait_until(
+            application,
+            lambda: "target ms_gate_time" in fullstack.autocal_status_summary.text(),
+        )
+        status = fullstack.autocal_result.status.payload
+        assert status["view"] == "baseline"
+        assert status["scope"] == {"qubit": None, "pair": [0, 1], "target": "ms_gate_time"}
+        assert status["instances"][-1]["instance_id"] == "ms_gate_time[q0_q1]"
+        assert fullstack.autocal_result.tabs.currentWidget() is fullstack.autocal_result.status
+        assert fullstack.autocal_value_key.count() == len({
+            key for item in status["instances"] for key in item["keys"]
+        })
+
+        # Derive the maintain plan for the same target; it is displayed, not executed.
+        fullstack.autocal_derive_plan.click()
+        wait_until(application, lambda: fullstack.autocal_result.plan.payload is not None)
+        plan = fullstack.autocal_result.plan.payload
+        assert plan["target"] == "ms_gate_time" and plan["scope_label"] == "q0_q1"
+        assert plan["planned"] and plan["estimated_runs"] >= len(plan["planned"])
+        assert plan["summary_lines"][0].startswith("Maintain plan: target=ms_gate_time")
+        assert plan["does_not_prove"]
+        assert fullstack.autocal_result.tabs.currentWidget() is fullstack.autocal_result.plan
+        after = window.client.autocalibration_status(pair=(0, 1), target="ms_gate_time")
+        assert after["summary"]["fresh"] == 0  # deriving a plan staged nothing
+
+        # Keep one key from the pair-scoped status before changing selectors.  The GUI
+        # deliberately removes server-projected keys as soon as that status is stale.
+        key = fullstack.autocal_value_key.itemText(0)
+        assert key
+
+        # A per-pair target without a pair is refused by the server, and the GUI shows why.
+        fullstack.autocal_scope_kind.setCurrentIndex(fullstack.autocal_scope_kind.findData("global"))
+        assert fullstack.autocal_value_key.count() == 0
+        fullstack.autocal_derive_plan.click()
+        wait_until(
+            application,
+            lambda: fullstack.autocal_result.plan.toPlainText().startswith("Maintain plan rejected:"),
+        )
+        assert "per_pair" in fullstack.autocal_result.plan.toPlainText()
+
+        # Value history for one key from the status listing: no records were ever staged.
+        fullstack.autocal_value_key.setCurrentText(key)
+        fullstack.autocal_value_history.setChecked(True)
+        fullstack.autocal_value_limit.setValue(7)
+        fullstack.autocal_load_values.click()
+        wait_until(application, lambda: fullstack.autocal_result.values.payload is not None)
+        values = fullstack.autocal_result.values.payload
+        assert values == {
+            "schema_version": "tisl.autocal-values/v1",
+            "key": key, "view": "baseline", "history": True, "limit": 7,
+            "store": {"persistent": False}, "records": [],
+        }
+        assert fullstack.autocal_values_note.text() == "0 history record(s), newest first"
+        assert fullstack.autocal_result.tabs.currentWidget() is fullstack.autocal_result.values
     finally:
         window.close()
         window.pool.waitForDone(5000)

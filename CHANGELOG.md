@@ -27,6 +27,12 @@ external-plugin examples move together for this reference release.
   readout in the software simulator; fitter output descriptors; and fitter / procedure / graph
   conformance kits.  Demo D4 now closes the loop on the software-simulation lane and demonstrates drift
   and max-delta rejection.  See `docs/AUTOCAL_DESIGN.html`.
+- The desktop AutoCal workspace reads the declarative layer: view / scope / target selectors drive
+  `GET /autocalibration/status`, `POST …/plans` and `GET …/values` through `ApiClient`, projected into
+  Graph Status / Maintain Plan / Value History tabs with a one-line freshness summary.  Every call is
+  read-only — a plan is displayed, never executed from the GUI; `tisl autocal maintain` remains the
+  execution path.  `GET …/values` now echoes `history` and `limit` so clients can tell a full
+  history from a page that hit the limit.
 - Versioned QASM and scan control-script entry points with bounded JSONL/result transports,
   canonical evidence records, deterministic replay admission, and server-owned backend manifests.
 - Typed control input/event contracts and backend-onboarding examples for ARTIQ, QM, Qblox, AWG,

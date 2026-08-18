@@ -338,10 +338,17 @@ def test_live_success_and_error_payloads_validate_against_route_contracts(schema
     for path, handler in (
         ("/plugins", "plugins"),
         ("/parameters/workspace", "parameter_workspace"),
+        ("/autocalibration/status?pair=0,1&target=ms_gate_time", "autocalibration_status"),
+        ("/autocalibration/values?key=qubit:0.t_pi_us&history=1&limit=7", "autocalibration_values"),
     ):
         with urllib.request.urlopen(f"{schema_server}{API_PREFIX}{path}", timeout=5) as response:
             payload = json.loads(response.read())
         _assert_json_schema_subset(payload, _schema(document, handler, "response"))
+    # The values response declares its paging echo, so schema-driven clients can tell a
+    # complete history from a page that hit ``limit``.
+    values_schema = _schema(document, "autocalibration_values", "response")
+    assert {"history", "limit"} <= set(values_schema["required"])
+    assert values_schema["properties"]["limit"] == {"type": "integer", "minimum": 1, "maximum": 1000}
 
     body = json.dumps({
         "profile_id": "rabi_time_scan",

@@ -95,6 +95,44 @@ def test_bootstrap_loads_every_registry_needed_by_the_two_desktop_tabs(api_serve
         profile["device_id"] for profile in payload["profiles"]
     }
     assert payload["profile_details"]["magic-reference"]["qubits"]
+    # The derived AutoCal status is not a bootstrap dependency (a status failure must not
+    # take the whole desktop offline); the workspace requests it separately.
+    assert "autocalibration_status" not in payload
+
+
+def test_autocalibration_read_helpers_encode_scope_and_history_queries(api_server):
+    client = ApiClient(api_server)
+    status = client.autocalibration_status(view="baseline", pair=(0, 1), target="ms_gate_time")
+    assert status["view"] == "baseline"
+    assert status["scope"] == {"qubit": None, "pair": [0, 1], "target": "ms_gate_time"}
+    instance_ids = [item["instance_id"] for item in status["instances"]]
+    assert instance_ids[-1] == "ms_gate_time[q0_q1]"  # target chain, pair-scoped
+    assert "ms_parity_verify[q0_q1]" not in instance_ids  # downstream of the target
+
+    single = client.autocalibration_status(qubit=2)
+    assert single["scope"]["qubit"] == 2
+    assert single["skipped_pair_nodes"]
+
+    key = status["instances"][0]["keys"][0]
+    latest = client.autocalibration_values(key)
+    history = client.autocalibration_values(key, view="baseline", history=True, limit=5)
+    assert latest["key"] == history["key"] == key
+    assert latest["view"] == "staged" and history["view"] == "baseline"
+    assert latest["records"] == [] and history["records"] == []
+    assert (latest["history"], latest["limit"]) == (False, 50)
+    assert (history["history"], history["limit"]) == (True, 5)
+    with pytest.raises(ApiError, match="limit must be between 1 and 1000") as too_many:
+        client.autocalibration_values(key, history=True, limit=1001)
+    assert too_many.value.status == 400
+
+    with pytest.raises(ValueError, match="key is required"):
+        client.autocalibration_values("")
+    with pytest.raises(ApiError, match="view must be") as exc:
+        client.autocalibration_status(view="bogus")
+    assert exc.value.status == 400
+    with pytest.raises(ApiError, match="unknown calibration node") as missing:
+        client.autocalibration_status(target="not-a-node")
+    assert missing.value.status == 404
 
 
 def test_client_exposes_json_api_errors_without_html_or_transport_details(api_server):

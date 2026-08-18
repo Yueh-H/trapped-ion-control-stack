@@ -176,10 +176,18 @@ class FullstackWorkspaceMixin:
             self.autocal_recipe.addItem(
                 recipe["recipe_id"].replace("_", " ").title(), recipe["recipe_id"]
             )
+        graph = payload.get("autocalibration_graph", {})
         self.autocal_result.set_graph({
-            "graph": payload.get("autocalibration_graph", {}),
+            "graph": graph,
             "writeback": "disabled without server-side trusted-real evidence",
         })
+        self.set_autocalibration_targets(
+            list(graph.get("nodes", [])) if isinstance(graph, dict) else []
+        )
+        # Best-effort status for the current selectors through the same guarded request
+        # path as the button (a failure lands in the summary label, never in bootstrap),
+        # without stealing focus from the input page.
+        self._request_autocalibration_status(focus=False)
 
         pass_ids = payload["descriptor"].get("schemas", {}).get("optimization_request", {}).get("passes", [])
         for checkbox in self.pass_checks:

@@ -32,6 +32,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from ..contracts import AUTOCAL_VALUES_LIMIT_DEFAULT, AUTOCAL_VALUES_LIMIT_MAX
 from .circuit_svg import CircuitSvgView
 from .defaults import CIRCUIT_PRESETS
 from .livepoint import LivePointPanel
@@ -640,7 +641,7 @@ class FullstackSectionBuilder:
         tab = self.host
         page = QWidget()
         layout = QVBoxLayout(page)
-        autocal = QGroupBox("AutoCalibration preview")
+        autocal = QGroupBox("AutoCalibration · status, plans and previews are read-only")
         autocal_layout = QVBoxLayout(autocal)
         tab.autocal_result = AutoCalibrationContractView(
             "Synthetic candidates are preview-only; this service has no "
@@ -673,6 +674,7 @@ class FullstackSectionBuilder:
         input_form.addRow("Run ID", tab.autocal_run_id)
         input_form.addRow("", preview)
         input_layout.addWidget(inputs)
+        input_layout.addWidget(self._autocal_graph_controls())
         input_layout.addStretch()
 
         autocal_layout.addWidget(tab.autocal_result, 1)
@@ -688,6 +690,127 @@ class FullstackSectionBuilder:
             input_page=input_page,
             sections=tab.autocal_result.tabs,
         )
+
+    def _autocal_graph_controls(self) -> QWidget:
+        """Build the read-only status / maintain-plan / value-history query surface."""
+
+        tab = self.host
+        group = QGroupBox("Graph status, maintain plan && values · read-only")
+        group.setObjectName("autocalGraphControls")
+        layout = QVBoxLayout(group)
+        notice = QLabel(
+            "Status and plans are derived by the server from the declarative graph and "
+            "the calibration store; nothing here submits runs or stages values. Execute "
+            "a plan with `tisl autocal maintain` on the CLI."
+        )
+        notice.setWordWrap(True)
+        notice.setObjectName("analysisNotice")
+        layout.addWidget(notice)
+
+        form = QFormLayout()
+        tab.autocal_view = QComboBox()
+        tab.autocal_view.setAccessibleName("Calibration view")
+        tab.autocal_view.addItem("Staged (staged if present, else baseline)", "staged")
+        tab.autocal_view.addItem("Baseline only", "baseline")
+        form.addRow("View", tab.autocal_view)
+
+        scope_row = QHBoxLayout()
+        tab.autocal_scope_kind = QComboBox()
+        tab.autocal_scope_kind.setAccessibleName("Calibration scope kind")
+        tab.autocal_scope_kind.addItem("Whole graph (global)", "global")
+        tab.autocal_scope_kind.addItem("Single qubit", "qubit")
+        tab.autocal_scope_kind.addItem("Qubit pair", "pair")
+        tab.autocal_qubit = QSpinBox()
+        tab.autocal_qubit.setRange(0, 1023)
+        tab.autocal_qubit.setAccessibleName("Calibration scope qubit")
+        tab.autocal_pair_first = QSpinBox()
+        tab.autocal_pair_first.setRange(0, 1023)
+        tab.autocal_pair_first.setAccessibleName("Calibration scope pair first qubit")
+        tab.autocal_pair_second = QSpinBox()
+        tab.autocal_pair_second.setRange(0, 1023)
+        tab.autocal_pair_second.setValue(1)
+        tab.autocal_pair_second.setAccessibleName("Calibration scope pair second qubit")
+        tab.autocal_scope_kind.currentIndexChanged.connect(
+            lambda _index: tab._autocal_scope_kind_changed()
+        )
+        scope_row.addWidget(tab.autocal_scope_kind, 1)
+        scope_row.addWidget(QLabel("qubit"))
+        scope_row.addWidget(tab.autocal_qubit)
+        scope_row.addWidget(QLabel("pair"))
+        scope_row.addWidget(tab.autocal_pair_first)
+        scope_row.addWidget(tab.autocal_pair_second)
+        form.addRow("Scope", scope_row)
+
+        tab.autocal_target = QComboBox()
+        tab.autocal_target.setAccessibleName("Calibration target node")
+        tab.autocal_target.addItem("Whole graph (status only)", None)
+        form.addRow("Target node", tab.autocal_target)
+        tab.autocal_force = QCheckBox("Force: plan the whole target chain even when fresh")
+        form.addRow("", tab.autocal_force)
+        layout.addLayout(form)
+
+        actions = QHBoxLayout()
+        tab.autocal_refresh_status = QPushButton("Refresh status")
+        tab.autocal_refresh_status.clicked.connect(tab._request_autocalibration_status)
+        tab.autocal_derive_plan = QPushButton("Derive maintain plan")
+        tab.autocal_derive_plan.setToolTip(
+            "POST /autocalibration/plans: compute-only; the plan is shown, never executed."
+        )
+        tab.autocal_derive_plan.clicked.connect(tab._derive_autocalibration_plan)
+        actions.addWidget(tab.autocal_refresh_status)
+        actions.addWidget(tab.autocal_derive_plan)
+        actions.addStretch()
+        layout.addLayout(actions)
+        tab.autocal_status_summary = QLabel("Status has not been evaluated yet.")
+        tab.autocal_status_summary.setWordWrap(True)
+        tab.autocal_status_summary.setAccessibleName("Calibration status summary")
+        layout.addWidget(tab.autocal_status_summary)
+
+        values_row = QHBoxLayout()
+        tab.autocal_value_key = QComboBox()
+        tab.autocal_value_key.setEditable(True)
+        tab.autocal_value_key.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        tab.autocal_value_key.setAccessibleName("Calibration value key")
+        tab.autocal_value_key.lineEdit().setPlaceholderText(
+            "scoped key, e.g. block:detection.freq_mhz"
+        )
+        tab.autocal_value_history = QCheckBox("History, newest")
+        tab.autocal_value_history.setToolTip(
+            "Unchecked: the one current record for the view. Checked: the newest records "
+            "across every tier, up to the limit; the server has no pagination cursor."
+        )
+        tab.autocal_value_limit = QSpinBox()
+        tab.autocal_value_limit.setRange(1, AUTOCAL_VALUES_LIMIT_MAX)
+        tab.autocal_value_limit.setValue(AUTOCAL_VALUES_LIMIT_DEFAULT)
+        tab.autocal_value_limit.setAccessibleName("Calibration value history limit")
+        tab.autocal_load_values = QPushButton("Load values")
+        tab.autocal_load_values.clicked.connect(tab._load_autocalibration_values)
+        values_row.addWidget(QLabel("Key"))
+        values_row.addWidget(tab.autocal_value_key, 1)
+        values_row.addWidget(tab.autocal_value_history)
+        values_row.addWidget(tab.autocal_value_limit)
+        values_row.addWidget(tab.autocal_load_values)
+        layout.addLayout(values_row)
+        tab.autocal_values_note = QLabel("")
+        tab.autocal_values_note.setWordWrap(True)
+        tab.autocal_values_note.setObjectName("analysisNotice")
+        tab.autocal_values_note.setAccessibleName("Calibration value history note")
+        layout.addWidget(tab.autocal_values_note)
+
+        for selector in (tab.autocal_view, tab.autocal_scope_kind, tab.autocal_target):
+            selector.currentIndexChanged.connect(
+                lambda _index: tab._autocal_status_selectors_changed()
+            )
+        for selector in (
+            tab.autocal_qubit,
+            tab.autocal_pair_first,
+            tab.autocal_pair_second,
+        ):
+            selector.valueChanged.connect(
+                lambda _value: tab._autocal_status_selectors_changed()
+            )
+        tab._autocal_scope_kind_changed()
+        return group
 
 
 __all__ = ["EmbeddedInputWorkspace", "FullstackSectionBuilder"]

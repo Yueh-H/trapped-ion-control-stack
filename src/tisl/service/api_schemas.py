@@ -16,7 +16,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any, Protocol
 
-from ..contracts import API_VERSION, PARAMETER_WORKSPACE_SCHEMA
+from ..contracts import API_VERSION, AUTOCAL_VALUES_LIMIT_MAX, PARAMETER_WORKSPACE_SCHEMA
 from ..contracts.plugin import (
     EXECUTION_ADAPTER_ENTRY_POINT_GROUP,
     PLUGIN_CATALOG_SCHEMA,
@@ -340,6 +340,8 @@ _RESPONSE_FIELDS: dict[str, dict[str, Any]] = {
     "summary": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
     "instances": {"type": "array", "items": {"type": "object"}},
     "key": _NON_EMPTY_STRING,
+    "history": {"type": "boolean"},
+    "limit": {"type": "integer", "minimum": 1, "maximum": AUTOCAL_VALUES_LIMIT_MAX},
     "records": {"type": "array", "items": {"type": "object"}},
     "target": _NON_EMPTY_STRING,
     "planned": {"type": "array", "items": {"type": "object"}},
@@ -857,7 +859,7 @@ _RESPONSE_SHAPES: dict[str, dict[str, Any]] = {
     "autocalibration_recipes": _array(required_item_fields=("recipe_id", "schema_version")),
     "autocalibration_graph": _object("schema_version"),
     "autocalibration_status": _object("schema_version", "graph_id", "graph_sha256", "view", "summary", "instances"),
-    "autocalibration_values": _object("schema_version", "key", "view", "records"),
+    "autocalibration_values": _object("schema_version", "key", "view", "history", "limit", "records"),
     "plan_autocalibration": _object("schema_version", "target", "view", "graph_id", "graph_sha256", "planned"),
     "preview_autocalibration": _object("schema_version", "recipe_id", "provenance"),
     # The endpoint is deliberately disabled; no JSON instance can be a success.

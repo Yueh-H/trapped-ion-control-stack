@@ -346,5 +346,303 @@ class FullstackAutomationMixin:
             return
         self.autocal_result.setPlainText(f"AutoCalibration rejected: {message}")
 
+    # ------------------------------------------ graph status / maintain plan / values
+    #
+    # These three surfaces are read-only queries against the declarative graph and the
+    # calibration store.  Each kind keeps a monotonic request id so a late response
+    # for an older view/scope cannot replace the newer one.
+
+    def _init_autocal_read_state(self) -> None:
+        self._autocal_request_ids: dict[str, int] = {"status": 0, "plan": 0, "values": 0}
+        # The payload each in-flight read was built from; a response is applied only when
+        # the selectors still build the same payload (see _autocal_read_is_current).
+        self._autocal_requests: dict[str, dict[str, Any] | None] = {}
+        self._autocal_status_focus = True
+
+    def _autocal_scope_kind_changed(self) -> None:
+        kind = self.autocal_scope_kind.currentData()
+        self.autocal_qubit.setEnabled(kind == "qubit")
+        self.autocal_pair_first.setEnabled(kind == "pair")
+        self.autocal_pair_second.setEnabled(kind == "pair")
+
+    def _autocal_scope_arguments(self) -> dict[str, Any]:
+        kind = self.autocal_scope_kind.currentData()
+        if kind == "qubit":
+            return {"qubit": int(self.autocal_qubit.value())}
+        if kind == "pair":
+            return {
+                "pair": [
+                    int(self.autocal_pair_first.value()),
+                    int(self.autocal_pair_second.value()),
+                ],
+            }
+        return {}
+
+    def _next_autocal_request(self, kind: str, payload: dict[str, Any] | None) -> int:
+        self._autocal_request_ids[kind] += 1
+        self._autocal_requests[kind] = payload
+        return self._autocal_request_ids[kind]
+
+    def _autocal_response_is_current(self, kind: str, request_id: int) -> bool:
+        return request_id == self._autocal_request_ids[kind]
+
+
+    def set_autocalibration_targets(self, nodes: list[dict[str, Any]]) -> None:
+        """Offer every graph node as a status/plan target; keep the current pick if it survives."""
+
+        current = self.autocal_target.currentData()
+        self.autocal_target.blockSignals(True)
+        self.autocal_target.clear()
+        self.autocal_target.addItem("Whole graph (status only)", None)
+        for node in nodes:
+            if not isinstance(node, dict) or not isinstance(node.get("node_id"), str):
+                continue
+            node_id = str(node["node_id"])
+            scope = node.get("scope")
+            label = f"{node_id} · {scope}" if isinstance(scope, str) else node_id
+            self.autocal_target.addItem(label, node_id)
+        index = self.autocal_target.findData(current) if isinstance(current, str) else 0
+        self.autocal_target.setCurrentIndex(max(index, 0))
+        self.autocal_target.blockSignals(False)
+
+    def _autocal_status_query(self) -> dict[str, Any]:
+        query: dict[str, Any] = {
+            "view": str(self.autocal_view.currentData()),
+            **self._autocal_scope_arguments(),
+        }
+        target = self.autocal_target.currentData()
+        if isinstance(target, str):
+            query["target"] = target
+        return query
+
+    def _autocal_plan_body(self) -> dict[str, Any] | None:
+        target = self.autocal_target.currentData()
+        if not isinstance(target, str):
+            return None
+        return {
+            "target": target,
+            "view": str(self.autocal_view.currentData()),
+            "force": bool(self.autocal_force.isChecked()),
+            **self._autocal_scope_arguments(),
+        }
+
+    def _autocal_values_query(self) -> dict[str, Any] | None:
+        key = self.autocal_value_key.currentText().strip()
+        if not key:
+            return None
+        return {
+            "key": key,
+            "view": str(self.autocal_view.currentData()),
+            "history": bool(self.autocal_value_history.isChecked()),
+            "limit": int(self.autocal_value_limit.value()),
+        }
+
+    def _request_autocalibration_status(self, *, focus: bool = True) -> None:
+        query = self._autocal_status_query()
+        request_id = self._next_autocal_request("status", query)
+        # Only the newest request's response is applied, so this flag belongs to it.
+        self._autocal_status_focus = focus
+        self.autocal_status_summary.setText("Evaluating status…")
+        self.autocalibration_read_requested.emit("status", query, request_id)
+
+    def _derive_autocalibration_plan(self) -> None:
+        body = self._autocal_plan_body()
+        if body is None:
+            # A local rejection also supersedes any plan still in flight, so an older
+            # response cannot replace this message with a plan for a different target.
+            self._next_autocal_request("plan", None)
+            self.autocal_result.plan.setPlainText(
+                "Choose a target node to derive a maintain plan; the whole-graph "
+                "selection only reports status."
+            )
+            self.autocal_result.tabs.setCurrentWidget(self.autocal_result.plan)
+            return
+        request_id = self._next_autocal_request("plan", body)
+        self.autocalibration_read_requested.emit("plan", body, request_id)
+
+    def _load_autocalibration_values(self) -> None:
+        query = self._autocal_values_query()
+        if query is None:
+            self._next_autocal_request("values", None)  # supersede any in-flight values read
+            self.autocal_result.values.setPlainText(
+                "Enter a scoped calibration key (refresh status to list the graph's keys)."
+            )
+            self.autocal_result.tabs.setCurrentWidget(self.autocal_result.values)
+            return
+        request_id = self._next_autocal_request("values", query)
+        self.autocalibration_read_requested.emit("values", query, request_id)
+
+    @staticmethod
+    def _autocal_values_note(payload: dict[str, Any]) -> str:
+        """Say how many records came back and whether the page limit may hide older ones."""
+
+        records = payload.get("records")
+        count = len(records) if isinstance(records, list) else 0
+        limit = payload.get("limit")
+        if not payload.get("history"):
+            return f"{count} current record(s)"
+        text = f"{count} history record(s), newest first"
+        if isinstance(limit, int) and count >= limit:
+            text += f" · limit {limit} reached: older records may exist; raise the limit to see them"
+        return text
+
+    @staticmethod
+    def _autocal_status_summary_text(payload: dict[str, Any]) -> str:
+        counts = payload.get("summary") if isinstance(payload.get("summary"), dict) else {}
+        parts = [f"{payload.get('view', '?')} view"]
+        graph_id, sha = payload.get("graph_id"), payload.get("graph_sha256")
+        if isinstance(graph_id, str) and isinstance(sha, str):
+            parts.append(f"graph {graph_id}@{sha[:12]}")
+        scope = payload.get("scope") if isinstance(payload.get("scope"), dict) else {}
+        if scope.get("qubit") is not None:
+            parts.append(f"qubit {scope['qubit']}")
+        elif isinstance(scope.get("pair"), list):
+            parts.append("pair " + ",".join(str(item) for item in scope["pair"]))
+        else:
+            parts.append("whole graph")
+        if isinstance(scope.get("target"), str):
+            parts.append(f"target {scope['target']}")
+        for state in ("fresh", "stale", "unverified", "check_only"):
+            parts.append(f"{state.replace('_', '-')} {counts.get(state, 0)}")
+        skipped = payload.get("skipped_pair_nodes")
+        if isinstance(skipped, list) and skipped:
+            parts.append(f"{len(skipped)} pair node(s) skipped")
+        store = payload.get("store") if isinstance(payload.get("store"), dict) else {}
+        parts.append(
+            "persistent store" if store.get("persistent") else "in-memory store (not persistent)"
+        )
+        return " · ".join(parts)
+
+    def _refresh_autocal_value_keys(self, payload: dict[str, Any]) -> None:
+        keys: list[str] = []
+        for instance in payload.get("instances", []):
+            if not isinstance(instance, dict):
+                continue
+            for key in instance.get("keys", []):
+                if isinstance(key, str) and key not in keys:
+                    keys.append(key)
+        current = self.autocal_value_key.currentText()
+        self.autocal_value_key.blockSignals(True)
+        self.autocal_value_key.clear()
+        self.autocal_value_key.addItems(keys)
+        self.autocal_value_key.setCurrentText(current if current else (keys[0] if keys else ""))
+        self.autocal_value_key.blockSignals(False)
+
+    STATUS_SELECTORS_CHANGED = (
+        "Selectors changed while status was being evaluated; refresh status."
+    )
+    PLAN_SELECTORS_CHANGED = (
+        "Selectors changed while the maintain plan was being derived; derive it again."
+    )
+    VALUES_SELECTORS_CHANGED = (
+        "Inputs changed while values were loading; load them again."
+    )
+
+    def _autocal_status_selectors_changed(self) -> None:
+        """Invalidate a displayed status as soon as its query selectors diverge."""
+
+        requested = self._autocal_requests.get("status")
+        if requested is None or requested == self._autocal_status_query():
+            return
+
+        self.autocal_status_summary.setText(self.STATUS_SELECTORS_CHANGED)
+        self.autocal_result.status.setPlainText(self.STATUS_SELECTORS_CHANGED)
+
+        # Status responses populate this combo with scoped keys.  Do not leave those
+        # derived choices under a different scope/target.  Preserve only genuinely
+        # free-typed text, which was never part of the server-projected key list.
+        current = self.autocal_value_key.currentText()
+        projected = {
+            self.autocal_value_key.itemText(index)
+            for index in range(self.autocal_value_key.count())
+        }
+        typed = current if current and current not in projected else ""
+        self.autocal_value_key.blockSignals(True)
+        self.autocal_value_key.clear()
+        self.autocal_value_key.setCurrentText(typed)
+        self.autocal_value_key.blockSignals(False)
+
+    # Each response is applied only when it is the newest read of its kind *and* the
+    # selectors still build the payload it was requested with: a newer request supersedes
+    # by id, an edited selector supersedes by payload (editing it back re-validates), and
+    # a superseded-by-payload response leaves a hint instead of data under wrong inputs.
+
+    def _autocal_status_settled(self, request_id: int) -> bool:
+
+        if not self._autocal_response_is_current("status", request_id):
+            return False
+        if self._autocal_requests.get("status") != self._autocal_status_query():
+            self.autocal_status_summary.setText(self.STATUS_SELECTORS_CHANGED)
+            return False
+        return True
+
+    def show_autocalibration_status(
+        self, payload: dict[str, Any], *, request_id: int,
+    ) -> None:
+        if not self._autocal_status_settled(request_id):
+            return
+        self.autocal_result.set_status(payload, focus=self._autocal_status_focus)
+        self.autocal_status_summary.setText(self._autocal_status_summary_text(payload))
+        self._refresh_autocal_value_keys(payload)
+
+    def show_autocalibration_status_error(
+        self, message: str, *, request_id: int,
+    ) -> None:
+        if not self._autocal_status_settled(request_id):
+            return
+        self.autocal_status_summary.setText(f"Status unavailable: {message}")
+        self.autocal_result.status.setPlainText(f"Status rejected: {message}")
+        if self._autocal_status_focus:  # the best-effort catalog read never steals focus
+            self.autocal_result.tabs.setCurrentWidget(self.autocal_result.status)
+
+    def _autocal_plan_settled(self, request_id: int) -> bool:
+        if not self._autocal_response_is_current("plan", request_id):
+            return False
+        if self._autocal_requests.get("plan") != self._autocal_plan_body():
+            self.autocal_result.plan.setPlainText(self.PLAN_SELECTORS_CHANGED)
+            return False
+        return True
+
+    def show_autocalibration_plan(
+        self, payload: dict[str, Any], *, request_id: int,
+    ) -> None:
+        if not self._autocal_plan_settled(request_id):
+            return
+        self.autocal_result.set_plan(payload)
+
+    def show_autocalibration_plan_error(
+        self, message: str, *, request_id: int,
+    ) -> None:
+        if not self._autocal_plan_settled(request_id):
+            return
+        self.autocal_result.plan.setPlainText(f"Maintain plan rejected: {message}")
+        self.autocal_result.tabs.setCurrentWidget(self.autocal_result.plan)
+
+    def _autocal_values_settled(self, request_id: int) -> bool:
+        if not self._autocal_response_is_current("values", request_id):
+            return False
+        if self._autocal_requests.get("values") != self._autocal_values_query():
+            self.autocal_values_note.setText("")
+            self.autocal_result.values.setPlainText(self.VALUES_SELECTORS_CHANGED)
+            return False
+        return True
+
+    def show_autocalibration_values(
+        self, payload: dict[str, Any], *, request_id: int,
+    ) -> None:
+        if not self._autocal_values_settled(request_id):
+            return
+        self.autocal_result.set_values(payload)
+        self.autocal_values_note.setText(self._autocal_values_note(payload))
+
+    def show_autocalibration_values_error(
+        self, message: str, *, request_id: int,
+    ) -> None:
+        if not self._autocal_values_settled(request_id):
+            return
+        self.autocal_values_note.setText("")
+        self.autocal_result.values.setPlainText(f"Value query rejected: {message}")
+        self.autocal_result.tabs.setCurrentWidget(self.autocal_result.values)
+
 
 __all__ = ["FullstackAutomationMixin"]

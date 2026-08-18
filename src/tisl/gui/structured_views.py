@@ -283,7 +283,11 @@ class AutomationContractView(QWidget):
 
 
 class AutoCalibrationContractView(QWidget):
-    """Keep the dependency graph persistent while candidates are previewed."""
+    """Keep the dependency graph persistent while status, plans, values, and candidates are read.
+
+    Every tab projects one read-only API payload; the maintain plan is derived by
+    the server and never executed from here (execution stays on the CLI).
+    """
 
     def __init__(self, placeholder: str) -> None:
         super().__init__()
@@ -291,13 +295,42 @@ class AutoCalibrationContractView(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         self.tabs = QTabWidget()
         self.graph = StructuredContractView("Dependency graph is loading…", accessible_name="Calibration dependency graph")
+        self.status = StructuredContractView(
+            "Refresh status to evaluate node freshness for the chosen view and scope.",
+            accessible_name="Calibration graph status",
+        )
+        self.plan = StructuredContractView(
+            "Derive a maintain plan for a target node; the plan is read-only here and "
+            "runs only via `tisl autocal maintain`.",
+            accessible_name="Calibration maintain plan",
+        )
+        self.values = StructuredContractView(
+            "Load the latest record or history for one calibration key.",
+            accessible_name="Calibration value history",
+        )
         self.candidate = StructuredContractView(placeholder, accessible_name="Calibration candidate")
         self.tabs.addTab(self.graph, "Dependency Graph")
+        self.tabs.addTab(self.status, "Graph Status")
+        self.tabs.addTab(self.plan, "Maintain Plan")
+        self.tabs.addTab(self.values, "Value History")
         self.tabs.addTab(self.candidate, "Candidate Preview")
         root.addWidget(self.tabs)
 
     def set_graph(self, payload: dict[str, Any]) -> None:
         self.graph.set_payload(payload)
+
+    def set_status(self, payload: dict[str, Any], *, focus: bool = True) -> None:
+        self.status.set_payload(payload)
+        if focus:
+            self.tabs.setCurrentWidget(self.status)
+
+    def set_plan(self, payload: dict[str, Any]) -> None:
+        self.plan.set_payload(payload)
+        self.tabs.setCurrentWidget(self.plan)
+
+    def set_values(self, payload: dict[str, Any]) -> None:
+        self.values.set_payload(payload)
+        self.tabs.setCurrentWidget(self.values)
 
     def set_candidate(self, payload: dict[str, Any]) -> None:
         self.candidate.set_payload(payload)
@@ -308,7 +341,10 @@ class AutoCalibrationContractView(QWidget):
         self.tabs.setCurrentWidget(self.candidate)
 
     def toPlainText(self) -> str:  # noqa: N802
-        return f"{self.graph.toPlainText()}\n{self.candidate.toPlainText()}"
+        return "\n".join(
+            view.toPlainText()
+            for view in (self.graph, self.status, self.plan, self.values, self.candidate)
+        )
 
 
 class EventTimelineView(QWidget):

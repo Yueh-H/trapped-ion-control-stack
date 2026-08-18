@@ -181,7 +181,12 @@ class ApiClient:
         return self.request("PATCH", path, payload)
 
     def bootstrap(self) -> dict[str, Any]:
-        """Load all registry/schema data needed to construct both workspaces."""
+        """Load all registry/schema data needed to construct both workspaces.
+
+        The derived AutoCal status is deliberately not part of bootstrap: it is a
+        best-effort read the workspace requests itself, so a status failure cannot
+        mark the whole desktop unavailable.
+        """
         profiles = self.get("/profiles")
         profile_details = {
             str(profile["device_id"]): self.get(
@@ -206,6 +211,52 @@ class ApiClient:
             "autocalibration_recipes": self.get("/autocalibration/recipes"),
             "autocalibration_graph": self.get("/autocalibration/graph"),
         }
+
+    @staticmethod
+    def _query(path: str, params: dict[str, object]) -> str:
+        """Append the non-``None`` params to ``path`` as an encoded query string."""
+
+        present = {key: value for key, value in params.items() if value is not None}
+        if not present:
+            return path
+        return f"{path}?{urllib.parse.urlencode(present)}"
+
+    def autocalibration_status(
+        self,
+        *,
+        view: str | None = None,
+        qubit: int | None = None,
+        pair: tuple[int, int] | list[int] | None = None,
+        target: str | None = None,
+    ) -> dict[str, Any]:
+        """Read derived node freshness (read-only; nothing is submitted or staged)."""
+
+        if pair is not None:
+            first, second = pair
+            pair_value: str | None = f"{int(first)},{int(second)}"
+        else:
+            pair_value = None
+        return cast(dict[str, Any], self.get(self._query(
+            "/autocalibration/status",
+            {"view": view, "qubit": qubit, "pair": pair_value, "target": target},
+        )))
+
+    def autocalibration_values(
+        self,
+        key: str,
+        *,
+        view: str | None = None,
+        history: bool = False,
+        limit: int | None = None,
+    ) -> dict[str, Any]:
+        """Read the latest record for one key, or its history (read-only)."""
+
+        if not key:
+            raise ValueError("key is required")
+        return cast(dict[str, Any], self.get(self._query(
+            "/autocalibration/values",
+            {"key": key, "view": view, "history": "1" if history else None, "limit": limit},
+        )))
 
     def hardware_status(self) -> dict[str, Any]:
         """Return the authenticated physical-control status document."""

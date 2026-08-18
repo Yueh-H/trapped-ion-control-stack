@@ -27,6 +27,7 @@ from .api_client import PARAMETER_WORKSPACE_PATH, ApiClient
 from .fullstack_tab import FullstackTab
 from .parameter_manager import ParameterManagerTab
 from .scan_tab import ScanTab
+from .window_autocal_reads import WindowAutocalReadMixin
 from .window_start_actions import WindowStartActionMixin
 from .workers import ApiTask, SseTask
 
@@ -35,7 +36,7 @@ DEFAULT_WINDOW_WIDTH = 1440
 DEFAULT_WINDOW_HEIGHT = 840
 
 
-class ControlStudio(WindowStartActionMixin, QMainWindow):
+class ControlStudio(WindowStartActionMixin, WindowAutocalReadMixin, QMainWindow):
     """Desktop shell; business rules remain behind the versioned API."""
 
     def __init__(self, client: ApiClient) -> None:
@@ -123,7 +124,7 @@ class ControlStudio(WindowStartActionMixin, QMainWindow):
         self.tabs.addTab(self.fullstack, "Quantum Fullstack · circuit && optimization")
         self.tabs.addTab(self.scan, "Scan · parameter sweeps && evidence")
         self.tabs.addTab(self.automation, "Automation · device plans")
-        self.tabs.addTab(self.autocal, "AutoCal · calibration previews")
+        self.tabs.addTab(self.autocal, "AutoCal · status, plans && previews")
         self.tabs.currentChanged.connect(lambda _index: self._apply_start_action())
         root.addWidget(self.tabs)
         self.setCentralWidget(central)
@@ -217,6 +218,7 @@ class ControlStudio(WindowStartActionMixin, QMainWindow):
         self.fullstack.preview_autocalibration_requested.connect(
             self._preview_autocalibration
         )
+        self._wire_autocalibration_reads()
         self.fullstack.automation_busy_changed.connect(self._automation_busy_changed)
         self.fullstack.circuit_compile_ready_changed.connect(
             lambda _ready: self._apply_start_action()
