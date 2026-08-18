@@ -92,6 +92,7 @@ PAGES_ARTIFACT_FILES = frozenset({
     ".nojekyll",
     "VERSION",
     "architecture.html",
+    "calibration.html",
     "fullstack.html",
     "index.html",
     "portfolio.html",

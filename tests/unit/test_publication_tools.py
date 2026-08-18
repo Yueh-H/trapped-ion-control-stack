@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from tools import build_public_snapshot, check_publication
+from tools import build_public_snapshot, check_publication, verify_portfolio_site
 
 
 def _git(root: Path, *args: str) -> None:
@@ -79,6 +79,10 @@ def test_tree_scan_accepts_exact_claim_bounded_pages_artifact(tmp_path) -> None:
     _write_pages_artifact(tmp_path)
 
     assert check_publication.run(tmp_path, include_history=False) == []
+
+
+def test_pages_scanner_and_site_verifier_share_the_same_allowlist() -> None:
+    assert check_publication.PAGES_ARTIFACT_FILES == verify_portfolio_site.EXPECTED_FILES
 
 
 def test_pages_artifact_shape_and_boundaries_fail_closed(tmp_path) -> None:
