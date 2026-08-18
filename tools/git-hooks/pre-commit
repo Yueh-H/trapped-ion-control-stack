@@ -21,6 +21,12 @@ PY
 trap cleanup EXIT HUP INT TERM
 
 git -C "$repo_root" checkout-index --all --prefix="$staged_root/"
-git -C "$staged_root" init --quiet --initial-branch=main
-git -C "$staged_root" add --all
-"$python_cmd" "$repo_root/tools/check_publication.py" --root "$staged_root" --tree-only
+(
+    # Git exports repository-local variables to hooks.  Clear them before
+    # creating and scanning the temporary repository, especially when the
+    # commit originates from a linked worktree.
+    unset $(git rev-parse --local-env-vars)
+    git -C "$staged_root" init --quiet --initial-branch=main
+    git -C "$staged_root" add --all
+    "$python_cmd" "$repo_root/tools/check_publication.py" --root "$staged_root" --tree-only
+)

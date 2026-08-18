@@ -140,6 +140,56 @@ def test_local_hook_scans_staged_index_even_if_worktree_is_cleaned(tmp_path) -> 
     assert "credential" in (failed.stdout + failed.stderr).casefold()
 
 
+def test_local_hook_isolates_git_environment_in_linked_worktree(tmp_path) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    _clean_repository(source)
+    _copy_publication_guard(source)
+    _commit(source, "Install publication guard")
+    subprocess.run(
+        ["sh", "tools/install_git_hooks.sh"],
+        cwd=source,
+        check=True,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHON": sys.executable},
+    )
+
+    linked = tmp_path / "linked"
+    _git(source, "worktree", "add", "-b", "linked-test", str(linked))
+    (linked / "README.md").write_text("# Linked worktree update\n", encoding="utf-8")
+    _git(linked, "add", "README.md")
+    completed = subprocess.run(
+        [
+            "git",
+            "-c", "user.name=Publication Test",
+            "-c", "user.email=publication@example.invalid",
+            "commit", "-m", "Commit from linked worktree",
+        ],
+        cwd=linked,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHON": sys.executable},
+    )
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert subprocess.run(
+        ["git", "config", "--bool", "core.bare"],
+        cwd=source,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip() == "false"
+    for worktree in (source, linked):
+        assert subprocess.run(
+            ["git", "status", "--short"],
+            cwd=worktree,
+            check=False,
+            capture_output=True,
+            text=True,
+        ).returncode == 0
+
+
 def test_strict_publication_scan_checks_tree_and_every_history_blob(tmp_path) -> None:
     _clean_repository(tmp_path)
     sensitive = "\n".join(
