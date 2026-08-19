@@ -45,6 +45,10 @@ external-plugin examples move together for this reference release.
 
 ### Changed
 
+- The portfolio site has one deployment path: `site/` is copied verbatim onto the `gh-pages`
+  branch, which GitHub Pages serves directly. The `deploy-technical-portfolio-pages` Actions
+  workflow is removed; its `tools/verify_portfolio_site.py` gate now runs in the main `ci`
+  workflow on every push and pull request.
 - The legacy AutoCal recipe and dependency-graph surfaces (`GET /autocalibration/recipes`,
   `GET /autocalibration/graph`, `POST /autocalibration/previews`) are now projected from the bundled
   declarative graph instead of a separate two-recipe list: recipes are the run-submitting,

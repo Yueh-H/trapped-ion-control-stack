@@ -194,3 +194,15 @@
 
 - 參考圖 MS 鏈：sideband(scan) → detuning(scan) → gate_time(derive, τ = 1000·K/δ, K=1 在 JSON 明碼) → parity verify(loop back to detuning)。這是以現有合成模型可實作的參考順序，不是對任何實驗室的物理宣稱；改序 = 改 `depends_on`。
 - HTTP 只開 `GET status` / `GET values` / `POST plans`（無副作用）；執行 maintain 走 CLI，需 `--yes`（非互動）或互動確認——一次 maintain 恰好一個核准點（automation NFR 的 acceptance）。非同步 HTTP 執行、GUI 接線、`adaptive_search` kind、無人值守觸發（D12）留給之後。
+
+## 2026-08-19 — Portfolio 站只從 `gh-pages` 分支部署；刪除 `pages.yml`
+
+- GitHub Pages 的實際設定是 legacy「deploy from branch」，來源 = `gh-pages` 根目錄；
+  `.github/workflows/pages.yml`（actions/deploy-pages）是第二條從未真正生效的路徑，
+  留著只會讓「改了 main 的 `site/` 為何線上沒變」一再發生。刪掉，只留一條。
+- 部署 = 把 `site/` 原樣複製到 `gh-pages` 根目錄（`git worktree add <dir> gh-pages`，
+  `rsync -a --delete site/ <dir>/`，commit、push）。`gh-pages` 上不得有 `site/` 以外的東西；
+  `git diff --stat origin/main:site origin/gh-pages` 為空即代表 main 與線上一致。
+- `tools/verify_portfolio_site.py` 原本只在 `pages.yml` 跑；現改在 `ci.yml` 的 3.14 matrix
+  與 `check_publication --tree-only` 並列，每個 push / PR 都過。`tools/local_ci.sh pages`
+  不變，仍是本機對應。

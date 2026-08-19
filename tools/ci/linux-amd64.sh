@@ -77,7 +77,6 @@ runner_files=(
   tools/build_public_snapshot.py
   tools/verify_portfolio_site.py
   .github/workflows/ci.yml
-  .github/workflows/pages.yml
 )
 runner_manifest_before=$(for file in "${runner_files[@]}"; do
   shasum -a 256 "$file"

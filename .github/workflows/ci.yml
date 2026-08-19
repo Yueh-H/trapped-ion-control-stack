@@ -169,6 +169,12 @@ jobs:
         if: matrix.python-version == '3.14'
         run: python tools/check_publication.py --tree-only
 
+      # site/ is published by copying it verbatim onto the gh-pages branch; this is the only
+      # automated gate on that artifact, so it runs on every push and pull request.
+      - name: Portfolio site artifact is recruiter-safe
+        if: matrix.python-version == '3.14'
+        run: python tools/verify_portfolio_site.py
+
       - name: SSOT is in sync with its generated files
         run: python tools/render_ssot.py --check
 
