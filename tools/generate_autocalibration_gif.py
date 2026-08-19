@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """Generate the DDS AutoCalibration GIF used by the portfolio.
 
-Rendering is deterministic for a given host: the same machine regenerates the
-same bytes. It is not deterministic across hosts, because ``font()`` picks the
-first installed system font (macOS: SFNSMono / Arial; Debian-family Linux:
-DejaVu; otherwise Pillow's bitmap default) and glyph metrics differ between
-them. The committed ``site/autocalibration-flow.gif`` was rendered on macOS;
-regenerate it there, or bundle one font asset before expecting other hosts to
-reproduce it byte for byte.
+Rendering is reproducible across hosts: text uses only the DejaVu 2.37 fonts
+bundled under ``tools/fonts`` (never a system font), laid out with Pillow's
+basic engine, so the same Pillow release regenerates the committed
+``site/autocalibration-flow.gif`` byte for byte on macOS and Linux alike. A
+unit test compares a fresh render against the committed asset.
 """
 
 from __future__ import annotations
@@ -23,6 +21,13 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUTPUT = ROOT / "site" / "autocalibration-flow.gif"
+FONT_DIR = ROOT / "tools" / "fonts"
+FONT_FILES = {
+    (False, False): "DejaVuSans.ttf",
+    (True, False): "DejaVuSans-Bold.ttf",
+    (False, True): "DejaVuSansMono.ttf",
+    (True, True): "DejaVuSansMono-Bold.ttf",
+}
 
 WIDTH = 1280
 HEIGHT = 540
@@ -212,29 +217,12 @@ def font(
     bold: bool = False,
     mono: bool = False,
 ) -> ImageFont.FreeTypeFont:
-    if mono:
-        candidates = (
-            "/System/Library/Fonts/SFNSMono.ttf",
-            "/System/Library/Fonts/Supplemental/Courier New Bold.ttf"
-            if bold
-            else "/System/Library/Fonts/Supplemental/Courier New.ttf",
-            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"
-            if bold
-            else "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-        )
-    else:
-        candidates = (
-            "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
-            if bold
-            else "/System/Library/Fonts/Supplemental/Arial.ttf",
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-            if bold
-            else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        )
-    for candidate in candidates:
-        if Path(candidate).is_file():
-            return ImageFont.truetype(candidate, size=size)
-    return ImageFont.load_default()
+    """Load a bundled DejaVu face; no system-font fallback, so output is host-independent."""
+
+    path = FONT_DIR / FONT_FILES[(bold, mono)]
+    if not path.is_file():
+        raise FileNotFoundError(f"bundled font missing: {path}")
+    return ImageFont.truetype(str(path), size=size, layout_engine=ImageFont.Layout.BASIC)
 
 
 def ease(value: float) -> float:

@@ -21,9 +21,11 @@ external-plugin examples move together for this reference release.
 - `tools/generate_autocalibration_gif.py` renders `site/autocalibration-flow.gif` with Pillow (new
   `tools` / `dev` extra): sixteen phases of 340 ms frames walking the same measure → fit → gate →
   update → verify loop the Calibration page shows, with the reject / widen / retry path and the MS
-  lane. Output is reproducible on a given host (a unit test pins same-host byte determinism, frame
-  geometry, loop metadata and the ≥ 28 s runtime) but depends on the installed system font, so the
-  committed asset — rendered on macOS — is not yet reproducible byte for byte from Linux.
+  lane. Text uses only the DejaVu 2.37 faces bundled under `tools/fonts/` (Bitstream Vera licence,
+  `tools/fonts/LICENSE-DejaVu.txt`) with Pillow's basic layout engine, so the committed asset is
+  reproducible byte for byte on any host running the same Pillow release; a unit test compares a
+  fresh render against the committed file. The publication scanner accepts the four font files only
+  as their pinned SHA-256 digests.
 - A declarative AutoCal layer: calibration graphs as validated JSON documents (`tisl.autocal-graph/v1`,
   loader rules V1–V13 against the fitter, synthetic-model, adapter, strategy and profile-address
   registries), a procedure-kind registry (`scan_fit` / `check` / `derive`) behind a plan/execute contract

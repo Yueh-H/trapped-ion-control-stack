@@ -11,6 +11,7 @@ Git error into a pass.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import ipaddress
 import json
 import re
@@ -25,9 +26,27 @@ TEXT_SUFFIXES = {
     ".cfg", ".css", ".html", ".ini", ".js", ".json", ".md", ".py",
     ".qasm", ".sh", ".toml", ".txt", ".yaml", ".yml",
 }
+TRUETYPE_SIGNATURE = b"\x00\x01\x00\x00"
 ALLOWED_BINARY_ASSETS = {
     "autocalibration-flow.gif": (b"GIF87a", b"GIF89a"),
     "site/autocalibration-flow.gif": (b"GIF87a", b"GIF89a"),
+    "tools/fonts/DejaVuSans.ttf": (TRUETYPE_SIGNATURE,),
+    "tools/fonts/DejaVuSans-Bold.ttf": (TRUETYPE_SIGNATURE,),
+    "tools/fonts/DejaVuSansMono.ttf": (TRUETYPE_SIGNATURE,),
+    "tools/fonts/DejaVuSansMono-Bold.ttf": (TRUETYPE_SIGNATURE,),
+}
+# Bundled fonts have no metadata sanitizer; they are accepted only as the exact
+# public upstream release bytes (DejaVu 2.37). Any other byte string is a finding
+# until a reviewer updates the pin together with the file.
+PINNED_BINARY_SHA256 = {
+    "tools/fonts/DejaVuSans.ttf":
+        "7da195a74c55bef988d0d48f9508bd5d849425c1770dba5d7bfc6ce9ed848954",
+    "tools/fonts/DejaVuSans-Bold.ttf":
+        "e6476c1b80502924294eed40894c5b18e06c181444ca953e5334262df9c27724",
+    "tools/fonts/DejaVuSansMono.ttf":
+        "b4a6c3e4faab8773f4ff761d56451646409f29abedd68f05d38c2df667d3c582",
+    "tools/fonts/DejaVuSansMono-Bold.ttf":
+        "bce60f1b4421acd9ea51ba6623d7024ecbe6817a953e3654df62a5e6bdf8f769",
 }
 SKIP_DIRS = {".git", ".hypothesis", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".venv", "build", "dist", "__pycache__"}
 # Split private identifiers so the scanner source is not its own match.
@@ -328,6 +347,22 @@ def _gif_findings(location: str, raw: bytes) -> list[Finding]:
     return findings
 
 
+def _pinned_binary_findings(location: str, candidate: str, raw: bytes) -> list[Finding]:
+    """Accept an allowlisted opaque asset only as its pinned public bytes."""
+
+    signatures = ALLOWED_BINARY_ASSETS[candidate]
+    if not raw.startswith(signatures):
+        return [Finding("binary-format", location, "allowlisted binary has an invalid signature")]
+    if len(raw) > MAX_TEXT_BYTES:
+        return [Finding("bounded-binary", location, f"binary exceeds {MAX_TEXT_BYTES} bytes")]
+    expected = PINNED_BINARY_SHA256.get(candidate)
+    if expected is None:
+        return [Finding("binary-pin", location, "allowlisted binary has no pinned digest")]
+    if hashlib.sha256(raw).hexdigest() != expected:
+        return [Finding("binary-pin", location, "allowlisted binary does not match its pinned digest")]
+    return []
+
+
 def _content_findings(location: str, raw: bytes) -> list[Finding]:
     findings: list[Finding] = []
     if not _is_declared_text_path(location):
@@ -341,6 +376,8 @@ def _content_findings(location: str, raw: bytes) -> list[Finding]:
             ))
         elif candidate.endswith(".gif"):
             return _gif_findings(location, raw)
+        else:
+            return _pinned_binary_findings(location, candidate, raw)
     if b"\0" in raw:
         if _is_declared_text_path(location):
             findings.append(Finding("text-format", location, "declared text file contains NUL bytes"))

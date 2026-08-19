@@ -206,3 +206,16 @@
 - `tools/verify_portfolio_site.py` 原本只在 `pages.yml` 跑；現改在 `ci.yml` 的 3.14 matrix
   與 `check_publication --tree-only` 並列，每個 push / PR 都過。`tools/local_ci.sh pages`
   不變，仍是本機對應。
+
+## 2026-08-19 — Portfolio GIF 的字型 bundle 進 repo；scanner 用 SHA-256 pin 當 sanitizer
+
+- `generate_autocalibration_gif.py` 原本挑系統字型（macOS SFNSMono/Arial、Linux DejaVu），同一份
+  committed GIF 只有渲染它的那台機器重生得出來。改成只讀 `tools/fonts/` 的 DejaVu 2.37
+  （sans / mono × regular / bold 四檔，約 2.1 MB，未修改的上游檔）、`layout_engine=BASIC`；
+  沒 fallback——字型缺就 `FileNotFoundError`，不會靜默換字型。
+- 選未修改的上游檔而不是 subset：可對上游 checksum 稽核、不必多一個 fontTools 工具鏈；
+  體積代價可接受（GIF 本身 1.9 MB）。
+- 字型是 opaque binary，publication scanner 對它沒有 metadata sanitizer；採「只接受釘死的
+  SHA-256」：位元組不是那份公開檔就是 finding，改字型必須連 pin 一起改、一起 review。
+  `test_committed_gif_is_a_fresh_render_of_the_bundled_fonts` 是跨主機可重生的實際證據，
+  Pillow 版本（`pillow>=12,<13`）若改變 rasterization 會讓它紅——那正是要重生資產的訊號。

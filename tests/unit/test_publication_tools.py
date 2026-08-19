@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import subprocess
@@ -102,6 +103,58 @@ def test_tree_scan_rejects_gif_comment_metadata(tmp_path) -> None:
     findings = check_publication.run(tmp_path, include_history=False)
 
     assert any(finding.check == "gif-metadata" for finding in findings)
+
+
+def test_bundled_fonts_are_the_pinned_upstream_bytes() -> None:
+    project_root = Path(__file__).resolve().parents[2]
+    for relative, digest in check_publication.PINNED_BINARY_SHA256.items():
+        raw = (project_root / relative).read_bytes()
+        assert raw.startswith(check_publication.TRUETYPE_SIGNATURE), relative
+        assert hashlib.sha256(raw).hexdigest() == digest, relative
+
+
+def test_every_non_gif_binary_on_the_allowlist_is_pinned() -> None:
+    unpinned = {
+        path for path in check_publication.ALLOWED_BINARY_ASSETS
+        if not path.endswith(".gif") and path not in check_publication.PINNED_BINARY_SHA256
+    }
+    assert unpinned == set()
+
+
+def _write_bundled_font(root: Path) -> Path:
+    _clean_repository(root)
+    project_root = Path(__file__).resolve().parents[2]
+    relative = "tools/fonts/DejaVuSansMono.ttf"
+    target = root / relative
+    target.parent.mkdir(parents=True)
+    shutil.copy2(project_root / relative, target)
+    _git(root, "add", "--all")
+    return target
+
+
+def test_tree_scan_accepts_a_pinned_bundled_font(tmp_path) -> None:
+    _write_bundled_font(tmp_path)
+
+    assert check_publication.run(tmp_path, include_history=False) == []
+
+
+def test_tree_scan_rejects_font_bytes_that_drift_from_the_pin(tmp_path) -> None:
+    target = _write_bundled_font(tmp_path)
+    raw = target.read_bytes()
+    target.write_bytes(raw + b"\x00")
+
+    findings = check_publication.run(tmp_path, include_history=False)
+
+    assert any(finding.check == "binary-pin" for finding in findings)
+
+
+def test_tree_scan_rejects_a_font_that_is_not_truetype(tmp_path) -> None:
+    target = _write_bundled_font(tmp_path)
+    target.write_bytes(b"OTTO" + b"\x00" * 64)
+
+    findings = check_publication.run(tmp_path, include_history=False)
+
+    assert any(finding.check == "binary-format" for finding in findings)
 
 
 def test_pages_scanner_and_site_verifier_share_the_same_allowlist() -> None:

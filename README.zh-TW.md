@@ -165,8 +165,8 @@ python -m pip install -e '.[gui]'
 | Circuit catalog 情境 | 28 | `len(gui.defaults.CATALOG_PRESETS)` |
 | GUI 電路選項 | 33 | `len(gui.defaults.CIRCUIT_PRESETS)` |
 | 證據等級 | 8 | `len(ClaimLevel)` |
-| 測試函式 | 1207 | AST parse of `tests/**/*.py` |
-| 測試案例（參數化展開後） | 1688 | `pytest --collect-only -q` |
+| 測試函式 | 1214 | AST parse of `tests/**/*.py` |
+| 測試案例（參數化展開後） | 1695 | `pytest --collect-only -q` |
 | 盤點的能力 | 56 | `capabilities.yaml` |
 | 規劃的 demo | 14 | `demos.yaml` |
 | 非功能性需求 | 20 | `quality_attributes.yaml` |
