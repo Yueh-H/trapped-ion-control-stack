@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <title>Circuit-to-Photon Full Stack · Jen-Yueh Hsiao</title>
-  <meta name="description" content="A traceable quantum-control path from OpenQASM and primitive compilation through control admission, Spectrum AWG/DDS integration, photon acquisition and evidence.">
+  <meta name="description" content="Follow one quantum circuit from OpenQASM through compilation, control hardware and photon counting while keeping its identity and evidence limits attached.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Circuit-to-Photon Full Stack · Jen-Yueh Hsiao">
-  <meta property="og:description" content="OpenQASM to primitive gates, control hardware, PMT acquisition and traceable evidence boundaries.">
+  <meta property="og:description" content="A plain-English, end-to-end view of how a circuit becomes hardware commands, photon data and a traceable result.">
   <meta name="twitter:card" content="summary_large_image">
   <style>
     :root {
@@ -23,7 +23,7 @@
       --mint-soft: #dcebe4;
       --violet: #6653a4;
       --violet-soft: #ebe6f7;
-      --muted: #5c6e7a;
+      --muted: #4d5f6b;
       --line: rgba(8, 38, 62, .17);
       --shadow: 0 24px 70px rgba(8, 38, 62, .12);
     }
@@ -45,9 +45,9 @@
     .eyebrow, .label {
       color: var(--copper-2);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .72rem;
-      font-weight: 800;
-      letter-spacing: .14em;
+      font-size: .74rem;
+      font-weight: 700;
+      letter-spacing: .1em;
       text-transform: uppercase;
     }
 
@@ -60,12 +60,12 @@
     .identity { text-decoration: none; }
     .identity strong, .identity small { display: block; }
     .identity strong { font-size: .93rem; letter-spacing: -.02em; }
-    .identity small { color: var(--muted); font-size: .66rem; margin-top: .18rem; }
+    .identity small { color: var(--muted); font-size: .76rem; margin-top: .18rem; }
     .header-actions { align-items: center; display: flex; gap: 1.2rem; }
     nav { display: flex; gap: 1.05rem; }
     nav a {
       color: var(--muted);
-      font-size: .73rem;
+      font-size: .76rem;
       font-weight: 700;
       text-decoration: none;
     }
@@ -77,7 +77,7 @@
       border: 1px solid var(--navy);
       color: var(--white);
       display: inline-flex;
-      font-size: .7rem;
+      font-size: .72rem;
       font-weight: 800;
       gap: .45rem;
       min-height: 38px;
@@ -142,7 +142,7 @@
     .hero-card::before {
       background: linear-gradient(90deg, var(--copper), #e28c63);
       content: "";
-      height: 5px;
+      height: 1px;
       left: 0;
       position: absolute;
       right: 0;
@@ -187,13 +187,13 @@
     .hero-card li span {
       color: #ed9d75;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .68rem;
+      font-size: .72rem;
     }
     .snapshot {
       bottom: 1.7rem;
-      color: rgba(255,255,255,.58);
+      color: rgba(255,255,255,.64);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .65rem;
+      font-size: .7rem;
       left: 2rem;
       position: absolute;
     }
@@ -242,10 +242,10 @@
       padding: 1.15rem;
       position: relative;
     }
-    .expertise-boundary-card::before { background: var(--boundary-color); content: ""; height: 4px; left: 0; position: absolute; right: 0; top: 0; }
-    .expertise-boundary-card > span { color: var(--boundary-color); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .6rem; font-weight: 850; letter-spacing: .1em; }
+    .expertise-boundary-card::before { background: var(--boundary-color); content: ""; height: 1px; left: 0; position: absolute; right: 0; top: 0; }
+    .expertise-boundary-card > span { color: var(--boundary-color); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 850; letter-spacing: .1em; }
     .expertise-boundary-card strong { display: block; font-size: .9rem; line-height: 1.35; margin-top: 1.3rem; }
-    .expertise-boundary-card p { color: var(--muted); font-size: .7rem; line-height: 1.62; margin: .7rem 0 0; }
+    .expertise-boundary-card p { color: var(--muted); font-size: .76rem; line-height: 1.62; margin: .7rem 0 0; }
     .signal-grid {
       border-left: 1px solid var(--line);
       border-top: 1px solid var(--line);
@@ -266,11 +266,11 @@
       transition: background 160ms ease, transform 160ms ease;
     }
     .signal-card:hover, .signal-card:focus-visible { background: var(--white); transform: translateY(-3px); }
-    .signal-card::before { background: var(--signal-color); content: ""; height: 4px; left: 0; position: absolute; right: 0; top: 0; }
+    .signal-card::before { background: var(--signal-color); content: ""; height: 1px; left: 0; position: absolute; right: 0; top: 0; }
     .signal-card .signal-number {
       color: var(--signal-color);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .66rem;
+      font-size: .7rem;
       font-weight: 850;
       letter-spacing: .12em;
     }
@@ -279,7 +279,7 @@
     .signal-card .signal-proof {
       color: var(--navy-2);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .58rem;
+      font-size: .7rem;
       font-weight: 750;
       line-height: 1.35;
       margin-top: auto;
@@ -310,7 +310,7 @@
     .scope-frame {
       background: #061724;
       border: 1px solid rgba(126, 198, 170, .25);
-      box-shadow: 0 30px 90px rgba(8, 38, 62, .22);
+      box-shadow: none;
       color: var(--white);
       overflow: hidden;
     }
@@ -332,7 +332,7 @@
     .scope-status {
       color: #8cd7b9;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .66rem;
+      font-size: .7rem;
       letter-spacing: .1em;
     }
     .scope-status i {
@@ -350,7 +350,7 @@
     .scope-controls span {
       color: rgba(255,255,255,.6);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .68rem;
+      font-size: .72rem;
       min-width: 102px;
     }
     .scope-controls button {
@@ -358,7 +358,7 @@
       border: 1px solid rgba(255,255,255,.25);
       color: var(--white);
       cursor: pointer;
-      font-size: .68rem;
+      font-size: .76rem;
       font-weight: 750;
       min-height: 36px;
       padding: .5rem .75rem;
@@ -377,7 +377,7 @@
       background: rgba(255,255,255,.025);
       border: 0;
       border-right: 1px solid rgba(255,255,255,.13);
-      color: rgba(255,255,255,.54);
+      color: rgba(255,255,255,.64);
       cursor: pointer;
       min-height: 62px;
       padding: .65rem .45rem;
@@ -391,16 +391,16 @@
     .scope-stage-strip em {
       border: 1px solid rgba(255,255,255,.22);
       border-radius: 999px;
-      color: rgba(255,255,255,.58);
+      color: rgba(255,255,255,.64);
       display: inline-block;
-      font-size: .48rem;
+      font-size: .6rem;
       font-style: normal;
       margin-left: .32rem;
       padding: .08rem .24rem;
       vertical-align: .08rem;
     }
-    .scope-stage-strip strong { font-size: .7rem; letter-spacing: .02em; }
-    .scope-stage-strip small { color: rgba(255,255,255,.38); font-size: .58rem; margin-top: .22rem; }
+    .scope-stage-strip strong { font-size: .78rem; letter-spacing: .02em; }
+    .scope-stage-strip small { color: rgba(255,255,255,.64); font-size: .76rem; margin-top: .22rem; }
 
     .scope-scroll { overflow-x: auto; }
     .scope-chart {
@@ -424,10 +424,10 @@
       width: 100%;
     }
     .scope-label:hover, .scope-label:focus-visible, .scope-label.active { background: rgba(255,255,255,.055); }
-    .scope-label.active { box-shadow: inset 3px 0 var(--channel-color); }
+    .scope-label.active { box-shadow: inset 1px 0 var(--channel-color); }
     .scope-label strong, .scope-label small { display: block; }
-    .scope-label strong { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .67rem; }
-    .scope-label small { color: rgba(255,255,255,.42); font-size: .56rem; margin-top: .2rem; }
+    .scope-label strong { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .78rem; }
+    .scope-label small { color: rgba(255,255,255,.64); font-size: .76rem; margin-top: .2rem; }
     .scope-label > i { background: var(--channel-color); border-radius: 50%; height: 7px; width: 7px; }
     .scope-plot {
       background-color: #061724;
@@ -460,7 +460,7 @@
     .scope-separator { stroke: rgba(255,255,255,.16); stroke-dasharray: 3 5; stroke-width: 1; }
     .scope-cursor {
       background: rgba(255,221,132,.9);
-      box-shadow: 0 0 14px rgba(255,221,132,.7);
+      box-shadow: none;
       height: 100%;
       left: 0;
       pointer-events: none;
@@ -486,12 +486,12 @@
       grid-template-columns: 240px 1fr;
       min-height: 118px;
     }
-    .scope-selection { background: #081d2c; border-right: 1px solid rgba(255,255,255,.13); box-shadow: inset 3px 0 var(--selected-color, #8cd7b9); padding: 1.2rem; }
+    .scope-selection { background: #081d2c; border-right: 1px solid rgba(255,255,255,.13); box-shadow: inset 1px 0 var(--selected-color, #8cd7b9); padding: 1.2rem; }
     .scope-selection span {
       color: var(--selected-color, #8cd7b9);
       display: block;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .58rem;
+      font-size: .7rem;
       letter-spacing: .08em;
       text-transform: uppercase;
     }
@@ -499,7 +499,7 @@
     .scope-selection a {
       color: rgba(255,255,255,.6);
       display: inline-block;
-      font-size: .58rem;
+      font-size: .76rem;
       line-height: 1.4;
       margin-top: .7rem;
       text-decoration-color: rgba(255,255,255,.25);
@@ -508,9 +508,9 @@
     .scope-readout dl div { border-right: 1px solid rgba(255,255,255,.1); padding: 1.15rem; }
     .scope-readout dl div:last-child { border-right: 0; }
     .scope-readout dt {
-      color: rgba(255,255,255,.4);
+      color: rgba(255,255,255,.64);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .57rem;
+      font-size: .7rem;
       letter-spacing: .08em;
       text-transform: uppercase;
     }
@@ -519,28 +519,28 @@
     .scope-legend {
       align-items: center;
       border-top: 1px solid rgba(255,255,255,.1);
-      color: rgba(255,255,255,.55);
+      color: rgba(255,255,255,.64);
       display: flex;
       flex-wrap: wrap;
-      font-size: .61rem;
+      font-size: .7rem;
       gap: .95rem;
       padding: .85rem 1.2rem;
     }
     .scope-legend span { align-items: center; display: inline-flex; gap: .4rem; }
     .scope-legend i { background: var(--channel-color); border-radius: 50%; display: inline-block; height: 7px; width: 7px; }
-    .scope-legend small { color: rgba(255,255,255,.34); margin-left: auto; max-width: 560px; }
+    .scope-legend small { color: rgba(255,255,255,.64); margin-left: auto; max-width: 560px; font-size: 1em; }
     .scope-notation { border-bottom: 1px solid rgba(255,255,255,.1); flex-basis: 100%; line-height: 1.8; margin: 0 0 .15rem; padding: 0 0 .65rem; }
     .scope-notation var { color: #8cd7b9; font-family: "STIX Two Text", "Cambria Math", "Times New Roman", serif; font-size: .78rem; font-style: italic; }
-    .scope-sources { color: var(--muted); font-size: .68rem; line-height: 1.6; margin: 1rem 0 0; }
+    .scope-sources { color: var(--muted); font-size: .76rem; line-height: 1.6; margin: 1rem 0 0; }
     .scope-sources a { color: var(--navy-2); }
     .scope-composite-note {
       background: #fff8e9;
-      border-left: 3px solid #d6a33a;
       color: #65501f;
-      font-size: .72rem;
+      font-size: .78rem;
       line-height: 1.65;
       margin: 1rem 0 0;
       padding: .8rem 1rem;
+      border: 1px solid #d6a33a;
     }
 
     .pillar-section { padding-block: clamp(5rem, 9vw, 8rem); }
@@ -560,11 +560,11 @@
       color: var(--mint);
       display: inline-block;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .58rem;
-      font-weight: 800;
+      font-size: .7rem;
+      font-weight: 700;
       margin-top: 1rem;
-      padding: .32rem .55rem;
-      text-transform: uppercase;
+      padding: .36rem .7rem;
+      letter-spacing: .01em;
     }
     .claim-tag.planned { color: var(--violet); }
     .scale-map { display: grid; gap: 1rem; grid-template-columns: repeat(3, 1fr); }
@@ -574,10 +574,10 @@
       min-height: 285px;
       padding: 1.7rem;
     }
-    .scale-map article > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .62rem; font-weight: 800; }
+    .scale-map article > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 800; }
     .scale-map h3 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 1.8rem; font-weight: 500; margin: 3rem 0 .8rem; }
     .scale-map p { color: var(--muted); font-size: .8rem; line-height: 1.65; }
-    .scale-map code { background: var(--paper); color: var(--navy-2); font-size: .7rem; padding: .12rem .25rem; }
+    .scale-map code { background: var(--paper); color: var(--navy-2); font-size: .76rem; padding: .12rem .25rem; }
     .growth-path {
       align-items: stretch;
       background: var(--navy);
@@ -588,9 +588,9 @@
     }
     .growth-path div { border-right: 1px solid rgba(255,255,255,.16); min-height: 150px; padding: 1.35rem; position: relative; }
     .growth-path div:last-child { border-right: 0; }
-    .growth-path span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .58rem; }
+    .growth-path span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; }
     .growth-path strong { display: block; font-size: .9rem; margin-top: 2.7rem; }
-    .growth-path small { color: rgba(255,255,255,.55); display: block; font-size: .67rem; line-height: 1.5; margin-top: .5rem; }
+    .growth-path small { color: rgba(255,255,255,.64); display: block; font-size: .76rem; line-height: 1.5; margin-top: .5rem; }
     .growth-path div:not(:last-child)::after { color: #8cd7b9; content: "→"; font-size: 1.3rem; position: absolute; right: -.45rem; top: 50%; z-index: 2; }
     .agent-loop {
       border: 1px solid var(--line);
@@ -600,28 +600,28 @@
     }
     .agent-loop > strong { background: var(--mint-soft); padding: 1.5rem; }
     .agent-loop ol { align-items: center; display: grid; grid-template-columns: repeat(4, 1fr); list-style: none; margin: 0; padding: 0; }
-    .agent-loop li { border-left: 1px solid var(--line); color: var(--muted); font-size: .68rem; line-height: 1.5; padding: 1.2rem; }
+    .agent-loop li { border-left: 1px solid var(--line); color: var(--muted); font-size: .76rem; line-height: 1.5; padding: 1.2rem; }
     .agent-loop li b { color: var(--navy); display: block; font-size: .73rem; margin-bottom: .35rem; }
 
     .verification-grid { display: grid; gap: 1rem; grid-template-columns: repeat(2, 1fr); }
     .verification-lane { background: var(--white); border: 1px solid var(--line); min-height: 400px; padding: 2rem; }
     .verification-lane.electrical { background: var(--navy); color: var(--white); }
-    .verification-lane > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .62rem; font-weight: 800; }
+    .verification-lane > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .72rem; font-weight: 700; }
     .verification-lane.electrical > span { color: #ed9d75; }
     .verification-lane h3 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 2rem; font-weight: 500; line-height: 1.05; margin: 2.4rem 0 1.2rem; }
     .verification-lane p { color: var(--muted); font-size: .8rem; line-height: 1.65; }
     .verification-lane.electrical p { color: rgba(255,255,255,.62); }
     .verification-lane ul { list-style: none; margin: 1.7rem 0 0; padding: 0; }
-    .verification-lane li { border-top: 1px solid var(--line); font-size: .72rem; line-height: 1.5; padding: .75rem 0; }
+    .verification-lane li { border-top: 1px solid var(--line); font-size: .76rem; line-height: 1.5; padding: .75rem 0; }
     .verification-lane.electrical li { border-color: rgba(255,255,255,.17); }
     .verification-lane li::before { color: var(--mint); content: "✓"; font-weight: 900; margin-right: .6rem; }
     .verification-lane.electrical li::before { color: #8cd7b9; }
-    .verification-boundary { background: #fff8e9; border-left: 3px solid #d6a33a; color: #65501f; font-size: .72rem; line-height: 1.65; margin-top: 1rem; padding: 1rem 1.2rem; }
+    .verification-boundary { background: #fff8e9; color: #65501f; font-size: .78rem; line-height: 1.65; margin-top: 1rem; padding: 1rem 1.2rem; border: 1px solid #d6a33a; }
 
     .fullstack-svg-wrap {
       background: #061724;
       border: 1px solid rgba(126,198,170,.28);
-      box-shadow: 0 30px 90px rgba(8,38,62,.18);
+      box-shadow: none;
       overflow-x: auto;
     }
     .fullstack-svg { display: block; height: auto; min-width: 1120px; width: 100%; }
@@ -639,12 +639,12 @@
       font-weight: 800;
     }
     .fullstack-svg .node-title { fill: #fffdf8; font-family: Inter, ui-sans-serif, system-ui, sans-serif; font-size: 15px; font-weight: 780; }
-    .fullstack-svg .node-copy { fill: rgba(255,255,255,.52); font-family: Inter, ui-sans-serif, system-ui, sans-serif; font-size: 10.5px; }
-    .fullstack-svg .node-code { fill: #a9d9c7; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; }
-    .fullstack-svg .state-implemented { fill: #8cd7b9; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; font-weight: 800; letter-spacing: .7px; }
-    .fullstack-svg .state-target { fill: #c1b3ef; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; font-weight: 800; letter-spacing: .7px; }
-    .fullstack-svg .state-measured { fill: #f2a07a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; font-weight: 800; letter-spacing: .7px; }
-    .fullstack-svg-caption { color: var(--muted); font-size: .68rem; line-height: 1.6; margin: .8rem 0 0; }
+    .fullstack-svg .node-copy { fill: rgba(255,255,255,.52); font-family: Inter, ui-sans-serif, system-ui, sans-serif; font-size: 11px; }
+    .fullstack-svg .node-code { fill: #a9d9c7; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; }
+    .fullstack-svg .state-implemented { fill: #8cd7b9; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9.5px; font-weight: 800; letter-spacing: .7px; }
+    .fullstack-svg .state-target { fill: #c1b3ef; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9.5px; font-weight: 800; letter-spacing: .7px; }
+    .fullstack-svg .state-measured { fill: #f2a07a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9.5px; font-weight: 800; letter-spacing: .7px; }
+    .fullstack-svg-caption { color: var(--muted); font-size: .74rem; line-height: 1.6; margin: .8rem 0 0; }
     .backend-reference {
       background: var(--white);
       border: 1px solid var(--line);
@@ -653,23 +653,23 @@
       margin-top: 1.2rem;
     }
     .backend-chain { background: var(--navy); color: var(--white); padding: 1.7rem; }
-    .backend-chain > span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .58rem; font-weight: 800; letter-spacing: .08em; }
+    .backend-chain > span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 800; letter-spacing: .08em; }
     .backend-chain h3 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 1.9rem; font-weight: 520; line-height: 1.08; margin: 2rem 0 1.2rem; }
-    .backend-chain code { color: #a9d9c7; display: block; font-size: .66rem; line-height: 1.85; white-space: normal; }
+    .backend-chain code { color: #a9d9c7; display: block; font-size: .76rem; line-height: 1.85; white-space: normal; }
     .backend-details { padding: 1.7rem; }
-    .backend-details > p { color: var(--muted); font-size: .72rem; line-height: 1.65; margin: 0; }
+    .backend-details > p { color: var(--muted); font-size: .76rem; line-height: 1.65; margin: 0; }
     .backend-symbols { display: grid; grid-template-columns: repeat(5, 1fr); margin-top: 1rem; }
     .backend-symbols span { border: 1px solid var(--line); border-right: 0; min-height: 72px; padding: .65rem; }
     .backend-symbols span:last-child { border-right: 1px solid var(--line); }
     .backend-symbols var { color: var(--navy); display: block; font-family: "STIX Two Text", "Cambria Math", "Times New Roman", serif; font-size: 1rem; font-style: italic; }
-    .backend-symbols small { color: var(--muted); display: block; font-size: .52rem; line-height: 1.35; margin-top: .35rem; }
+    .backend-symbols small { color: var(--muted); display: block; font-size: .76rem; line-height: 1.35; margin-top: .35rem; }
     .backend-spec-grid { display: grid; grid-template-columns: repeat(3, 1fr); margin: 1.25rem 0; }
     .backend-spec-grid div { border-left: 1px solid var(--line); min-height: 88px; padding: .75rem; }
     .backend-spec-grid strong { display: block; font-size: .72rem; line-height: 1.45; }
-    .backend-spec-grid span { color: var(--muted); display: block; font-size: .6rem; line-height: 1.45; margin-top: .45rem; }
-    .backend-refs { border-top: 1px solid var(--line); font-size: .64rem; line-height: 1.7; margin-top: 1rem; padding-top: 1rem; }
+    .backend-spec-grid span { color: var(--muted); display: block; font-size: .7rem; line-height: 1.45; margin-top: .45rem; }
+    .backend-refs { border-top: 1px solid var(--line); font-size: .76rem; line-height: 1.7; margin-top: 1rem; padding-top: 1rem; }
     .backend-refs a { color: var(--navy); font-weight: 760; text-decoration-color: var(--mint); text-underline-offset: .18rem; }
-    .backend-boundary { background: #fff8e9; color: #65501f; font-size: .62rem; line-height: 1.55; margin-top: .9rem; padding: .7rem .8rem; }
+    .backend-boundary { background: #fff8e9; color: #65501f; font-size: .76rem; line-height: 1.55; margin-top: .9rem; padding: .7rem .8rem; }
     .publication-bridge {
       border-top: 1px solid var(--line);
       margin-top: clamp(4rem, 7vw, 6.5rem);
@@ -702,7 +702,7 @@
     .translation-strip div { border-right: 1px solid rgba(255,255,255,.15); min-height: 124px; padding: 1.25rem; position: relative; }
     .translation-strip div:last-child { border-right: 0; }
     .translation-strip div:not(:last-child)::after { color: #8cd7b9; content: "→"; position: absolute; right: -.38rem; top: 50%; z-index: 2; }
-    .translation-strip span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .56rem; font-weight: 800; letter-spacing: .08em; }
+    .translation-strip span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 800; letter-spacing: .08em; }
     .translation-strip strong { display: block; font-size: .76rem; line-height: 1.45; margin-top: 2rem; }
     .publication-grid { display: grid; gap: 1rem; grid-template-columns: repeat(3, 1fr); margin-top: 1rem; }
     .publication-card {
@@ -713,22 +713,22 @@
       min-height: 390px;
       padding: 1.7rem;
     }
-    .publication-card:nth-child(1) { border-top: 4px solid #77a9ff; }
-    .publication-card:nth-child(2) { border-top: 4px solid #d881c7; }
-    .publication-card:nth-child(3) { border-top: 4px solid #75d3a7; }
-    .publication-type { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .58rem; font-weight: 820; letter-spacing: .08em; }
+    .publication-card:nth-child(1) { border: 1px solid #77a9ff; }
+    .publication-card:nth-child(2) { border: 1px solid #d881c7; }
+    .publication-card:nth-child(3) { border: 1px solid #75d3a7; }
+    .publication-type { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 820; letter-spacing: .08em; }
     .publication-card h4 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 1.45rem; font-weight: 520; line-height: 1.15; margin: 1.6rem 0 .8rem; }
-    .publication-meta { color: var(--muted); font-size: .66rem; line-height: 1.55; margin: 0; }
+    .publication-meta { color: var(--muted); font-size: .76rem; line-height: 1.55; margin: 0; }
     .publication-translation { border-top: 1px solid var(--line); color: var(--muted); font-size: .7rem; line-height: 1.62; margin: 1.5rem 0 0; padding-top: 1.25rem; }
     .publication-translation strong { color: var(--navy); display: block; font-size: .72rem; margin-bottom: .4rem; }
-    .publication-contribution { background: var(--mint-soft); color: var(--navy-2); font-size: .65rem; line-height: 1.5; margin-top: .9rem; padding: .65rem .75rem; }
-    .publication-link { color: var(--navy); font-size: .68rem; font-weight: 800; margin-top: auto; padding-top: 1.4rem; text-decoration: none; }
+    .publication-contribution { background: var(--mint-soft); color: var(--navy-2); font-size: .76rem; line-height: 1.5; margin-top: .9rem; padding: .65rem .75rem; }
+    .publication-link { color: var(--navy); font-size: .76rem; font-weight: 800; margin-top: auto; padding-top: 1.4rem; text-decoration: none; }
     .publication-link::after { color: var(--copper-2); content: " ↗"; }
-    .publication-boundary { color: var(--muted); font-size: .65rem; line-height: 1.6; margin: 1rem 0 0; }
+    .publication-boundary { color: var(--muted); font-size: .76rem; line-height: 1.6; margin: 1rem 0 0; }
     .scope-proof-grid { display: grid; gap: 1rem; grid-template-columns: repeat(3, 1fr); margin-top: 1rem; }
     .scope-proof-grid article { border: 1px solid var(--line); min-height: 150px; padding: 1.3rem; }
     .scope-proof-grid strong { font-size: .76rem; }
-    .scope-proof-grid p { color: var(--muted); font-size: .68rem; line-height: 1.55; margin: .75rem 0 0; }
+    .scope-proof-grid p { color: var(--muted); font-size: .76rem; line-height: 1.55; margin: .75rem 0 0; }
     .scope-system-study {
       background: var(--white);
       border: 1px solid var(--line);
@@ -748,7 +748,7 @@
       color: var(--copper-2);
       display: block;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .58rem;
+      font-size: .7rem;
       font-weight: 850;
       letter-spacing: .09em;
       text-transform: uppercase;
@@ -781,12 +781,12 @@
       top: 1.05rem;
       z-index: 1;
     }
-    .scope-path b { display: block; font-size: .72rem; line-height: 1.35; }
-    .scope-path small { color: var(--muted); display: block; font-size: .61rem; line-height: 1.5; margin-top: .65rem; }
+    .scope-path b { display: block; font-size: .8rem; line-height: 1.35; }
+    .scope-path small { color: var(--muted); display: block; font-size: .76rem; line-height: 1.5; margin-top: .65rem; }
     .scope-taps { list-style: none; margin: 1.15rem 0 0; padding: 0; }
-    .scope-taps li { border-top: 1px solid rgba(255,255,255,.13); font-size: .64rem; line-height: 1.52; padding: .72rem 0; }
+    .scope-taps li { border-top: 1px solid rgba(255,255,255,.13); font-size: .76rem; line-height: 1.52; padding: .72rem 0; }
     .scope-taps li:last-child { padding-bottom: 0; }
-    .scope-taps strong { color: #8cd7b9; display: block; font-size: .66rem; margin-bottom: .2rem; }
+    .scope-taps strong { color: #8cd7b9; display: block; font-size: .78rem; margin-bottom: .2rem; }
     .scope-system-verdict {
       align-items: start;
       background: var(--mint-soft);
@@ -796,9 +796,9 @@
       margin-top: 1rem;
       padding: 1.25rem 1.4rem;
     }
-    .scope-system-verdict p { color: var(--navy-2); font-size: .7rem; line-height: 1.62; margin: 0; }
-    .scope-system-verdict small { color: var(--muted); display: block; font-size: .6rem; grid-column: 2; line-height: 1.5; }
-    .scope-study-sources { color: var(--muted); font-size: .62rem; line-height: 1.65; margin: 1rem 0 0; }
+    .scope-system-verdict p { color: var(--navy-2); font-size: .76rem; line-height: 1.62; margin: 0; }
+    .scope-system-verdict small { color: var(--muted); display: block; font-size: .76rem; grid-column: 2; line-height: 1.5; }
+    .scope-study-sources { color: var(--muted); font-size: .76rem; line-height: 1.65; margin: 1rem 0 0; }
     .scope-study-sources a { color: var(--navy-2); }
 
     @media (max-width: 980px) {
@@ -835,7 +835,7 @@
       letter-spacing: -.05em;
     }
     .metrics span { display: block; font-size: .84rem; font-weight: 720; line-height: 1.45; margin-top: .45rem; }
-    .metrics small { color: var(--muted); display: block; font-size: .68rem; line-height: 1.45; margin-top: 1.1rem; }
+    .metrics small { color: var(--muted); display: block; font-size: .76rem; line-height: 1.45; margin-top: 1.1rem; }
 
     section { padding-block: clamp(6rem, 10vw, 9rem); }
     .section-intro {
@@ -880,15 +880,15 @@
     .stage-tabs button.active { background: var(--navy); color: var(--white); }
     .stage-tabs button span, .stage-tabs button strong, .stage-tabs button small { display: block; }
     .stage-tabs button span {
-      color: var(--copper);
+      color: var(--copper-2);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .66rem;
+      font-size: .72rem;
       margin-bottom: 1.7rem;
     }
     .stage-tabs button.active span { color: #ed9d75; }
     .stage-tabs button strong { font-size: .8rem; }
-    .stage-tabs button small { color: var(--muted); font-size: .62rem; line-height: 1.4; margin-top: .35rem; }
-    .stage-tabs button.active small { color: rgba(255,255,255,.58); }
+    .stage-tabs button small { color: var(--muted); font-size: .76rem; line-height: 1.4; margin-top: .35rem; }
+    .stage-tabs button.active small { color: rgba(255,255,255,.64); }
     .stage-panel {
       background: var(--paper-2);
       display: grid;
@@ -911,7 +911,7 @@
     dt {
       color: var(--copper-2);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .67rem;
+      font-size: .7rem;
       font-weight: 800;
       letter-spacing: .08em;
       margin-bottom: .6rem;
@@ -936,7 +936,7 @@
     .demo > span {
       color: #ed9d75;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .68rem;
+      font-size: .7rem;
     }
     .demo h3 {
       font-family: "Iowan Old Style", Baskerville, Georgia, serif;
@@ -949,7 +949,7 @@
     .demo p { color: rgba(255,255,255,.68); font-size: .9rem; line-height: 1.7; }
     .demo ul { list-style: none; margin: 1.8rem 0 0; padding: 0; }
     .demo li { border-top: 1px solid rgba(255,255,255,.16); color: #bde6d6; font-size: .76rem; padding: .75rem 0; }
-    .demo a { bottom: 2rem; color: var(--white); font-size: .75rem; font-weight: 760; position: absolute; text-decoration: underline; text-underline-offset: 4px; }
+    .demo a { bottom: 2rem; color: var(--white); font-size: .76rem; font-weight: 760; position: absolute; text-decoration: underline; text-underline-offset: 4px; }
 
     .evidence-tabs { display: flex; gap: .55rem; margin-top: 4rem; overflow-x: auto; }
     .evidence-tabs button {
@@ -958,7 +958,7 @@
       color: var(--muted);
       cursor: pointer;
       flex: 0 0 auto;
-      font-size: .75rem;
+      font-size: .76rem;
       font-weight: 760;
       padding: .8rem 1rem;
     }
@@ -990,7 +990,7 @@
     .visual-kicker {
       color: var(--muted);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .62rem;
+      font-size: .7rem;
       letter-spacing: .08em;
       text-transform: uppercase;
     }
@@ -998,7 +998,7 @@
       background: #f0d9ce;
       color: var(--copper-2);
       display: inline-block;
-      font-size: .62rem;
+      font-size: .7rem;
       font-weight: 800;
       margin-top: .6rem;
       padding: .35rem .55rem;
@@ -1010,18 +1010,18 @@
     .gate-row span {
       border: 1px solid var(--navy);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .65rem;
+      font-size: .7rem;
       padding: .45rem;
     }
     .compare-bars { margin-top: 2rem; }
     .bar-row { align-items: center; display: grid; gap: .7rem; grid-template-columns: 3rem 1fr 3rem; margin-top: .6rem; }
-    .bar-row span { font-size: .65rem; }
+    .bar-row span { font-size: .7rem; }
     .bar { background: var(--paper-2); height: 14px; overflow: hidden; }
     .bar i { background: var(--mint); display: block; height: 100%; }
     .bar-row:nth-child(2) .bar i { background: var(--copper); }
     .service-demo { display: grid; gap: .8rem; grid-template-columns: repeat(3, 1fr); margin-top: 2rem; }
     .service-demo div { background: var(--paper); min-height: 78px; padding: .8rem; }
-    .service-demo span { color: var(--copper-2); display: block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .58rem; }
+    .service-demo span { color: var(--copper-2); display: block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; }
     .service-demo strong { display: block; font-size: .7rem; margin-top: .65rem; }
     .waveform { background: #061b2c; height: 250px; margin-top: 1.6rem; overflow: hidden; padding: 1rem; position: relative; }
     .waveform-grid {
@@ -1051,11 +1051,11 @@
     .evidence-copy { align-self: center; padding: 3rem; }
     .evidence-copy > p { color: var(--navy-2); line-height: 1.72; }
     .boundary {
-      border-left: 3px solid var(--copper);
       margin-top: 2rem;
-      padding: .2rem 0 .2rem 1rem;
+      padding: .8rem 1rem;
+      border: 1px solid var(--copper);
     }
-    .boundary strong { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .65rem; letter-spacing: .08em; text-transform: uppercase; }
+    .boundary strong { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; }
     .boundary p { color: var(--muted); font-size: .82rem; line-height: 1.55; margin: .45rem 0 0; }
 
     .levels {
@@ -1078,9 +1078,9 @@
     .levels button.active { background: var(--mint-soft); box-shadow: inset 0 -5px var(--mint); }
     .levels button.pending { background-image: repeating-linear-gradient(135deg, transparent, transparent 8px, rgba(197,95,52,.05) 8px, rgba(197,95,52,.05) 16px); }
     .levels span, .levels strong, .levels small { display: block; }
-    .levels span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .64rem; margin-bottom: 1.7rem; }
-    .levels strong { font-size: .75rem; }
-    .levels small { color: var(--muted); font-size: .59rem; margin-top: .35rem; }
+    .levels span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; margin-bottom: 1.7rem; }
+    .levels strong { font-size: .8rem; }
+    .levels small { color: var(--muted); font-size: .76rem; margin-top: .35rem; }
     .level-panel {
       background: var(--navy);
       color: var(--white);
@@ -1108,7 +1108,7 @@
       min-height: 230px;
       padding: 1.6rem;
     }
-    .qualities article > span { color: var(--copper); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .65rem; }
+    .qualities article > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; }
     .qualities h3 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 1.55rem; font-weight: 500; margin: 3rem 0 .7rem; }
     .qualities p { color: var(--muted); font-size: .8rem; line-height: 1.6; }
 
@@ -1126,7 +1126,7 @@
     .closing .button.secondary { border-color: rgba(255,255,255,.5); color: var(--white); }
     footer { align-items: flex-end; background: #051b2b; color: var(--white); display: flex; justify-content: space-between; padding-block: 3rem; }
     footer strong, footer small { display: block; }
-    footer small, footer p { color: rgba(255,255,255,.48); font-size: .65rem; }
+    footer small, footer p { color: rgba(255,255,255,.64); font-size: .76rem; }
     footer p { max-width: 460px; text-align: right; }
     footer a { color: rgba(255,255,255,.78); text-underline-offset: .18em; }
 
@@ -1186,7 +1186,7 @@
       header { min-height: 72px; }
       .header-actions { gap: .6rem; }
       nav { display: none; }
-      .github-top { font-size: .62rem; min-height: 36px; padding: .45rem .65rem; }
+      .github-top { font-size: .7rem; min-height: 36px; padding: .45rem .65rem; }
       .hero { min-height: auto; padding-block: 4rem; }
       h1 { font-size: clamp(3rem, 15vw, 4.4rem); }
       .hero-card { min-height: 455px; }
@@ -1253,6 +1253,17 @@
       nav { display: flex; width: 100%; }
       .github-top { align-self: flex-start; }
     }
+
+    /* polish · browser surfaces (selection, focus ring, underline offset, tabular numerals, wrapping) */
+    ::selection { background: rgba(37,122,100,.22); color: var(--navy, var(--ink, #08263e)); }
+    :focus-visible { outline: 2px solid var(--mint, #257a64); outline-offset: 3px; }
+    a { text-underline-offset: .16em; text-decoration-thickness: 1px; }
+    code, dd, td, .metrics strong { font-variant-numeric: tabular-nums; }
+    p, li, dd { text-wrap: pretty; }
+    h1, h2, h3, h4 { text-wrap: balance; }
+    /* pre-existing defect: <g class="node"> stroke was inherited by its <text> children */
+    .photon-event-svg text { stroke: none; }
+
   </style>
 </head>
 <body class="detail-page page-fullstack">
@@ -1267,8 +1278,8 @@
         <a href="scope.html">Timing</a>
         <a href="architecture.html">Architecture</a>
         <a href="verification.html">Verification</a>
-        <a href="fullstack.html" aria-current="page">Full stack</a>
         <a href="calibration.html">Calibration</a>
+        <a href="fullstack.html" aria-current="page">Full stack</a>
         <a href="scaleup.html">How to scale up</a>
       </nav>
       <a class="github-top" href="https://github.com/Yueh-H" target="_blank" rel="noopener" aria-label="Open Jen-Yueh Hsiao's GitHub profile">GitHub profile <span aria-hidden="true">↗</span></a>
@@ -1558,11 +1569,11 @@
         <div class="pillar-head">
           <div>
             <p class="eyebrow">04 · Circuit-to-photon full stack</p>
-            <h2>Own every boundary from algorithm to evidence.</h2>
+            <h2>Follow one circuit from code to photon data.</h2>
           </div>
           <div>
-            <p>The system does not stop at compilation or pulse generation. It carries circuit identity through execution, photon acquisition, analysis and a claim that includes its own limitation.</p>
-            <span class="claim-tag">OpenQASM → control contract → counts implemented</span>
+            <p>The pipeline keeps the circuit ID attached through compilation, hardware execution, photon counting and analysis. The final result also states what the available evidence cannot prove.</p>
+            <span class="claim-tag">OpenQASM → control → photon counts: implemented</span>
             <span class="claim-tag planned">Spectrum M4i.66xx AWG/DDS: integration target</span>
           </div>
         </div>
@@ -1604,7 +1615,7 @@
                 <rect x="57" width="56" height="28" rx="4" fill="#173853" stroke="#77a9ff"></rect><text x="70" y="18" class="node-code">XX</text>
                 <rect x="123" width="91" height="28" rx="4" fill="#173853" stroke="#77a9ff"></rect><text x="137" y="18" class="node-code">MEASURE</text>
               </g>
-              <text x="18" y="128" class="node-copy">Gate intent + measurement contract</text>
+              <text x="18" y="128" class="node-copy">Gates to run + result to measure</text>
               <text x="18" y="143" class="state-implemented">INPUT CONTRACT</text>
             </g>
 
@@ -1617,7 +1628,7 @@
               <text x="18" y="57" class="node-title">OpenQASM 3</text>
               <text x="18" y="83" class="node-code">OPENQASM 3.0;</text>
               <text x="18" y="101" class="node-code">h q[0]; xx q[0], q[1];</text>
-              <text x="18" y="128" class="node-copy">Stable circuit identity + SHA-256</text>
+              <text x="18" y="128" class="node-copy">Circuit file + SHA-256 identity</text>
               <text x="18" y="143" class="state-implemented">IMPLEMENTED</text>
             </g>
 
@@ -1627,10 +1638,10 @@
             <g transform="translate(710 132)">
               <rect width="250" height="150" rx="7" fill="#0a2030" stroke="#75d3a7" stroke-width="2"></rect>
               <text x="18" y="26" class="node-number">03 · COMPILER</text>
-              <text x="18" y="57" class="node-title">pytket + equivalence</text>
+              <text x="18" y="57" class="node-title">pytket + checks</text>
               <text x="18" y="82" class="node-code">DecomposeBoxes → AutoRebase</text>
               <text x="18" y="100" class="node-code">RemoveRedundancies → AutoRebase</text>
-              <text x="18" y="128" class="node-copy">QCEC / simulator acceptance policy</text>
+              <text x="18" y="128" class="node-copy">QCEC or simulator checks the result</text>
               <text x="18" y="143" class="state-implemented">SOFTWARE VERIFIED</text>
             </g>
 
@@ -1647,7 +1658,7 @@
                 <rect x="116" width="48" height="28" rx="4" fill="#332f24" stroke="#e5c35a"></rect><text x="130" y="18" class="node-code">Rz</text>
                 <rect x="174" width="91" height="28" rx="4" fill="#332f24" stroke="#e5c35a"></rect><text x="187" y="18" class="node-code">XXPhase</text>
               </g>
-              <text x="18" y="128" class="node-copy">Exact primitive events retained in evidence</text>
+              <text x="18" y="128" class="node-copy">Native gate events saved with the run</text>
               <text x="18" y="143" class="state-implemented">EQUIVALENCE CHECKED</text>
             </g>
 
@@ -1664,7 +1675,7 @@
               <text x="18" y="83" class="node-code">typed config · capability gate</text>
               <text x="18" y="101" class="node-code">timing plan · runtime hashes</text>
               <path d="M 18 124 h 232" stroke="#f28c5b" stroke-opacity=".35"></path>
-              <text x="18" y="147" class="node-copy">Fail closed before hardware execution</text>
+              <text x="18" y="147" class="node-copy">Reject incomplete runs before hardware</text>
               <text x="18" y="164" class="state-implemented">IMPLEMENTED</text>
             </g>
 
@@ -1696,7 +1707,7 @@
                 <rect x="87" width="22" height="30" y="24" rx="3" fill="#3a2941" stroke="#f092c2"></rect>
                 <path d="M 125 42 h 12 v -28 h 20 v 28 h 18" fill="none" stroke="#f092c2" stroke-width="2"></path>
               </g>
-              <text x="18" y="147" class="node-copy">Freshness + all-dark health gates</text>
+              <text x="18" y="147" class="node-copy">Reject stale or all-dark data</text>
               <text x="18" y="164" class="state-implemented">IMPLEMENTED CONTRACTS</text>
             </g>
 
@@ -1707,9 +1718,9 @@
               <rect width="250" height="178" rx="7" fill="#0a2030" stroke="#e5c35a" stroke-width="2"></rect>
               <text x="18" y="26" class="node-number">08 · CLAIM</text>
               <text x="18" y="57" class="node-title">Evidence bundle</text>
-              <text x="18" y="84" class="node-code">counts + fidelity</text>
-              <text x="18" y="102" class="node-code">provenance + runtime hashes</text>
-              <text x="18" y="120" class="node-code">terminal state + limitation</text>
+              <text x="18" y="84" class="node-code">counts + analysis result</text>
+              <text x="18" y="102" class="node-code">source + runtime hashes</text>
+              <text x="18" y="120" class="node-code">final state + limitation</text>
               <path d="M 18 139 h 210" stroke="#e5c35a" stroke-opacity=".35"></path>
               <text x="18" y="164" class="state-implemented">TRACEABLE OUTPUT</text>
             </g>
@@ -1717,21 +1728,21 @@
             <g transform="translate(70 605)">
               <rect width="1260" height="40" rx="5" fill="#081d2c" stroke="#ffffff" stroke-opacity=".12"></rect>
               <circle cx="22" cy="20" r="5" fill="#75d3a7"></circle>
-              <text x="37" y="24" class="node-copy">Each hand-off carries identity, capability, freshness and a claim boundary.</text>
+              <text x="37" y="24" class="node-copy">Every step keeps the circuit ID, required capability, data age and evidence limit.</text>
               <text x="808" y="24" class="state-target">SPECTRUM PATH IS AN INTEGRATION TARGET — NOT MY SHIPPED HARDWARE</text>
             </g>
           </svg>
         </div>
-        <p class="fullstack-svg-caption">The diagram distinguishes implemented software contracts from the publicly documented eleQtron microwave backend, which is presented as an integration target rather than personal hands-on evidence. Horizontal scrolling is available on narrow screens.</p>
+        <p class="fullstack-svg-caption">Green stages are implemented software. The purple Spectrum microwave stage is a publicly documented eleQtron path and an integration target, not hardware I have personally operated. On narrow screens, scroll horizontally to see the full diagram.</p>
 
         <div class="backend-reference" aria-labelledby="backend-reference-title">
           <div class="backend-chain">
             <span>PUBLIC ELEQTRON QUBIT-CONTROL PATH · REF [4]</span>
-            <h3 id="backend-reference-title">Python contract to microwave carrier.</h3>
+            <h3 id="backend-reference-title">From Python commands to a 12.64&nbsp;GHz microwave drive.</h3>
             <code>Python / control services<br>↓<br>Spectrum M4i.66xx AWG + M4i.66xx-DDS<br>↓<br>SSB mixer + microwave LO<br>↓<br><var>f<sub>μw</sub></var> ≈ 12.64 GHz → <sup>171</sup>Yb<sup>+</sup> MAGIC processor</code>
           </div>
           <div class="backend-details">
-            <p>Spectrum’s official eleQtron case study identifies the M4i.66xx series as the microwave qubit-control AWG family. The control-software and FPGA boundaries are consistent with eleQtron’s public engineering roles: Python APIs/data interfaces above hardware-specific I/O, and FPGA signal generation plus real-time feedback below.</p>
+            <p>Spectrum’s eleQtron case study names the M4i.66xx series as the AWG family used for microwave qubit control. The software boundary shown here follows eleQtron’s public role descriptions: Python provides APIs and data interfaces, hardware adapters own device-specific I/O, and FPGA logic handles signal generation and real-time feedback.</p>
             <div class="backend-symbols" aria-label="DDS carrier parameter notation">
               <span><var>f<sub>k</sub></var><small>carrier frequency</small></span>
               <span><var>φ<sub>k</sub></var><small>carrier phase</small></span>
@@ -1745,7 +1756,7 @@
               <div><strong>Δ<var>t</var><sub>cmd</sub> ≈ 6.4 ns</strong><span><var>f<sub>μw</sub></var> ≈ 12.64 GHz after SSB mixing; Δ<var>f<sub>ion</sub></var> ≈ 3–5 MHz.</span></div>
             </div>
             <p class="backend-refs"><strong>References:</strong> [4] <a href="https://spectrum-instrumentation.com/news/202510_DDS_enables_microwave_quantum_computers.php" target="_blank" rel="noopener">Spectrum Instrumentation · DDS technology enables microwave ion control for quantum computing</a> · [5] <a href="https://eleqtron.com/en/jobs/software-engineer-python-control-software-f-m-d/" target="_blank" rel="noopener">eleQtron · Senior Software Engineer—Python control software</a> · [6] <a href="https://eleqtron.com/en/jobs/fpga-engineer-quantum-computing-f-m-d/" target="_blank" rel="noopener">eleQtron · FPGA Engineer—Quantum Computing</a></p>
-            <p class="backend-boundary"><strong>Claim boundary:</strong> the public source confirms the M4i.66xx series, not an exact installed submodel. M4i.6631 appears in the article image caption only. No claim is made about eleQtron’s laser, camera, trap-DAC or laboratory-wide sequencer stack.</p>
+            <p class="backend-boundary"><strong>What the source confirms:</strong> the M4i.66xx family, but not the exact installed model. M4i.6631 appears only in an image caption. This page makes no claim about eleQtron’s lasers, cameras, trap DACs or laboratory-wide sequencer.</p>
           </div>
         </div>
 
@@ -1753,16 +1764,16 @@
           <div class="publication-bridge-head">
             <div>
               <p class="eyebrow">Selected research · application bridge</p>
-              <h3 id="publication-bridge-title">Translate application questions into executable quantum workflows.</h3>
+              <h3 id="publication-bridge-title">Turn research questions into circuits that can be tested.</h3>
             </div>
-            <p class="publication-bridge-intro">Collaborations across quantum machine learning, generative chemistry and quantum chemistry gave me a working vocabulary on both sides of the interface: domain objectives and benchmarks on one side; circuits, simulators, hardware constraints and defensible evidence on the other. <a href="https://scholar.google.com/citations?user=HxzfXY4AAAAJ&amp;hl=en" target="_blank" rel="noopener">Google Scholar profile ↗</a></p>
+            <p class="publication-bridge-intro">My work in quantum machine learning, generative chemistry and quantum chemistry taught me to connect a domain question and success metric to a circuit, simulator, hardware limit and defensible result. <a href="https://scholar.google.com/citations?user=HxzfXY4AAAAJ&amp;hl=en" target="_blank" rel="noopener">Google Scholar profile ↗</a></p>
           </div>
 
           <div class="translation-strip" aria-label="Cross-team translation path">
-            <div><span>01 · ASK</span><strong>Application objective &amp; success metric</strong></div>
-            <div><span>02 · MODEL</span><strong>Physics assumptions &amp; algorithm choice</strong></div>
-            <div><span>03 · EXECUTE</span><strong>Circuit, backend &amp; resource constraints</strong></div>
-            <div><span>04 · EXPLAIN</span><strong>Evidence, benchmark &amp; limitations</strong></div>
+            <div><span>01 · QUESTION</span><strong>What problem are we solving, and how will we judge it?</strong></div>
+            <div><span>02 · MODEL</span><strong>Which assumptions and algorithm fit the problem?</strong></div>
+            <div><span>03 · RUN</span><strong>Which circuit, backend and resources are available?</strong></div>
+            <div><span>04 · EXPLAIN</span><strong>What does the result show, and where are its limits?</strong></div>
           </div>
 
           <div class="publication-grid">
@@ -1770,7 +1781,7 @@
               <span class="publication-type">QUANTUM MACHINE LEARNING · PREPRINT</span>
               <h4>Unentangled quantum reinforcement learning agents in the OpenAI Gym</h4>
               <p class="publication-meta">First author · arXiv:2203.14348 · 2022</p>
-              <p class="publication-translation"><strong>Application → experiment</strong>Turned standard reinforcement-learning tasks and metrics into a single-qubit variational workflow, classical post-processing and execution on real IBM quantum machines.</p>
+              <p class="publication-translation"><strong>From task to experiment</strong>Built a single-qubit variational agent for standard reinforcement-learning tasks, added classical post-processing and ran it on IBM quantum hardware.</p>
               <a class="publication-link" href="https://arxiv.org/abs/2203.14348" target="_blank" rel="noopener">Read the arXiv preprint</a>
             </article>
 
@@ -1778,7 +1789,7 @@
               <span class="publication-type">GENERATIVE CHEMISTRY · JOURNAL</span>
               <h4>Exploring the Advantages of Quantum Generative Adversarial Networks in Generative Chemistry</h4>
               <p class="publication-meta">Co-author · J. Chem. Inf. Model. 63, 3307–3318 · 2023</p>
-              <p class="publication-translation"><strong>Domain objective → hybrid model</strong>Connected small-molecule generation goals to hybrid quantum-classical GAN components, then compared physicochemical, goal-directed and validity trade-offs.</p>
+              <p class="publication-translation"><strong>From chemistry goal to hybrid model</strong>Connected small-molecule generation goals to a hybrid quantum-classical GAN, then compared physical properties, goal scores and molecular validity.</p>
               <a class="publication-link" href="https://pubs.acs.org/doi/10.1021/acs.jcim.3c00562" target="_blank" rel="noopener">Read the ACS paper</a>
             </article>
 
@@ -1786,12 +1797,12 @@
               <span class="publication-type">QUANTUM CHEMISTRY · JOURNAL</span>
               <h4>Quantum simulation of preferred tautomeric state prediction</h4>
               <p class="publication-meta">Co-author · npj Quantum Information 9, 102 · 2023</p>
-              <p class="publication-translation"><strong>Scientific workflow → resource constraints</strong>Mapped a drug-discovery question through active-space selection, qubit-efficient encoding and VQE while retaining benchmark and hardware-resource limits.</p>
+              <p class="publication-translation"><strong>From drug question to quantum workflow</strong>Used active-space selection, qubit-efficient encoding and VQE while keeping the benchmark and hardware limits visible.</p>
               <p class="publication-contribution"><strong>Publisher-stated contribution:</strong> performed noiseless and noisy quantum simulations with Yu Shee.</p>
               <a class="publication-link" href="https://www.nature.com/articles/s41534-023-00767-9" target="_blank" rel="noopener">Read the npj paper</a>
             </article>
           </div>
-          <p class="publication-boundary">These publications evidence cross-domain collaboration in quantum applications. They complement—but do not replace—the separately labelled software and electrical evidence for the trapped-ion control system above.</p>
+          <p class="publication-boundary">These papers show that I can work across application science and quantum implementation. They do not replace the separate software and electrical evidence for the trapped-ion control system above.</p>
         </div>
       </div>
     </section>
@@ -1800,7 +1811,7 @@
 
   <footer class="shell">
     <div><strong>Jen-Yueh Hsiao</strong><small>Quantum Control Software Engineer</small></div>
-    <p><a href="https://github.com/Yueh-H">GitHub profile</a> · <a href="https://scholar.google.com/citations?user=HxzfXY4AAAAJ&amp;hl=en">Google Scholar</a> · <a href="mailto:astion1128@gmail.com">Contact</a><br>Independent clean-room portfolio · physical-ion verified capability count: 0.</p>
+    <p><a href="https://github.com/Yueh-H">GitHub profile</a> · <a href="https://scholar.google.com/citations?user=HxzfXY4AAAAJ&amp;hl=en">Google Scholar</a> · <a href="mailto:astion1128@gmail.com">Contact</a><br>Independent clean-room portfolio · no physical-ion result is claimed here.</p>
   </footer>
 
   <script>

@@ -13,6 +13,11 @@ external-plugin examples move together for this reference release.
   boundaries. Demo D4 now emits a cold-start dual-lane artifact: Rabi frequency → π-time, plus both
   qubits' Rabi prerequisites → MS sideband → detuning → derived gate time → parity verification.
   The public verifier requires both lanes, the route version and fail-closed evidence markers.
+- Portfolio site synced to the live GitHub Pages build: `Calibration` reworked as a three-column
+  DDS workflow with a five-step bounded loop and a bundled `autocalibration-flow.gif` (the GIF is an
+  explicitly allowlisted, format- and metadata-checked binary in the publication scanner); the
+  redundant loop section heading removed; legibility and contrast polish across all routes. Static
+  pages and their publication gates only — the GIF generator stays out of this sync.
 - A declarative AutoCal layer: calibration graphs as validated JSON documents (`tisl.autocal-graph/v1`,
   loader rules V1–V13 against the fitter, synthetic-model, adapter, strategy and profile-address
   registries), a procedure-kind registry (`scan_fit` / `check` / `derive`) behind a plan/execute contract

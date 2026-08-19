@@ -59,17 +59,20 @@ def test_strict_publication_scan_accepts_clean_single_root_history(tmp_path) -> 
 
 def _write_pages_artifact(root: Path) -> None:
     _git(root, "init", "--initial-branch=main")
+    project_root = Path(__file__).resolve().parents[2]
     for relative in check_publication.PAGES_ARTIFACT_FILES:
         path = root / relative
         if relative.endswith(".html"):
             path.write_text(
                 '<main aria-label="Evidence boundary">'
-                "physical-ion verified capability count: 0"
+                "no physical-ion result is claimed here"
                 "</main>\n",
                 encoding="utf-8",
             )
         elif relative == "VERSION":
             path.write_text("v-test\n", encoding="utf-8")
+        elif relative.endswith(".gif"):
+            shutil.copy2(project_root / "site" / relative, path)
         else:
             path.touch()
     _git(root, "add", "--all")
@@ -79,6 +82,26 @@ def test_tree_scan_accepts_exact_claim_bounded_pages_artifact(tmp_path) -> None:
     _write_pages_artifact(tmp_path)
 
     assert check_publication.run(tmp_path, include_history=False) == []
+
+
+def test_tree_scan_rejects_malformed_allowlisted_gif(tmp_path) -> None:
+    _write_pages_artifact(tmp_path)
+    (tmp_path / "autocalibration-flow.gif").write_bytes(b"not-a-gif")
+
+    findings = check_publication.run(tmp_path, include_history=False)
+
+    assert any(finding.check == "binary-format" for finding in findings)
+
+
+def test_tree_scan_rejects_gif_comment_metadata(tmp_path) -> None:
+    _write_pages_artifact(tmp_path)
+    animation = tmp_path / "autocalibration-flow.gif"
+    raw = animation.read_bytes()
+    animation.write_bytes(raw[:-1] + b"\x21\xfe\x06secret\x00" + raw[-1:])
+
+    findings = check_publication.run(tmp_path, include_history=False)
+
+    assert any(finding.check == "gif-metadata" for finding in findings)
 
 
 def test_pages_scanner_and_site_verifier_share_the_same_allowlist() -> None:

@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <title>Jen-Yueh Hsiao · Quantum Control Software Engineer</title>
-  <meta name="description" content="Jen-Yueh Hsiao builds quantum control systems from physical requirements to measurable evidence: pulse compilation, deterministic timing, hardware integration, instrument automation, photon acquisition and evidence-gated calibration.">
+  <meta name="description" content="Jen-Yueh Hsiao builds Python software that turns quantum pulse plans into traceable results, from FPGA-timed execution and instrument control to photon data and guarded calibration updates.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Jen-Yueh Hsiao · Quantum Control Software Engineer">
-  <meta property="og:description" content="Quantum control systems from physical requirements to measurable evidence—Python, deterministic timing, hardware adapters, instrumentation, photon acquisition and evidence-gated calibration.">
+  <meta property="og:description" content="Quantum-control software that connects pulse plans, deterministic hardware timing, photon data and guarded calibration updates.">
   <meta name="twitter:card" content="summary_large_image">
   <style>
     :root {
@@ -23,7 +23,7 @@
       --mint-soft: #dcebe4;
       --violet: #6653a4;
       --violet-soft: #ebe6f7;
-      --muted: #5c6e7a;
+      --muted: #4d5f6b;
       --line: rgba(8, 38, 62, .17);
       --shadow: 0 24px 70px rgba(8, 38, 62, .12);
     }
@@ -45,9 +45,9 @@
     .eyebrow, .label {
       color: var(--copper-2);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .72rem;
-      font-weight: 800;
-      letter-spacing: .14em;
+      font-size: .74rem;
+      font-weight: 700;
+      letter-spacing: .1em;
       text-transform: uppercase;
     }
 
@@ -60,12 +60,12 @@
     .identity { text-decoration: none; }
     .identity strong, .identity small { display: block; }
     .identity strong { font-size: .93rem; letter-spacing: -.02em; }
-    .identity small { color: var(--muted); font-size: .66rem; margin-top: .18rem; }
+    .identity small { color: var(--muted); font-size: .76rem; margin-top: .18rem; }
     .header-actions { align-items: center; display: flex; gap: 1.2rem; }
     nav { display: flex; gap: 1.05rem; }
     nav a {
       color: var(--muted);
-      font-size: .73rem;
+      font-size: .76rem;
       font-weight: 700;
       text-decoration: none;
     }
@@ -77,7 +77,7 @@
       border: 1px solid var(--navy);
       color: var(--white);
       display: inline-flex;
-      font-size: .7rem;
+      font-size: .72rem;
       font-weight: 800;
       gap: .45rem;
       min-height: 38px;
@@ -142,7 +142,7 @@
     .hero-card::before {
       background: linear-gradient(90deg, var(--copper), #e28c63);
       content: "";
-      height: 5px;
+      height: 1px;
       left: 0;
       position: absolute;
       right: 0;
@@ -187,13 +187,13 @@
     .hero-card li span {
       color: #ed9d75;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .68rem;
+      font-size: .72rem;
     }
     .snapshot {
       bottom: 1.7rem;
-      color: rgba(255,255,255,.58);
+      color: rgba(255,255,255,.64);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .65rem;
+      font-size: .7rem;
       left: 2rem;
       position: absolute;
     }
@@ -228,15 +228,15 @@
       margin: 0;
     }
     .implementation-note {
-      border-left: 3px solid var(--mint);
       color: var(--navy-2);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .72rem;
+      font-size: .76rem;
       font-weight: 750;
       letter-spacing: .015em;
       line-height: 1.55;
       margin: 1.35rem 0 0;
-      padding: .45rem 0 .45rem .85rem;
+      padding: .8rem 1rem;
+      border: 1px solid var(--mint);
     }
     .expertise-boundary {
       border-left: 1px solid var(--line);
@@ -253,10 +253,10 @@
       padding: 1.15rem;
       position: relative;
     }
-    .expertise-boundary-card::before { background: var(--boundary-color); content: ""; height: 4px; left: 0; position: absolute; right: 0; top: 0; }
-    .expertise-boundary-card > span { color: var(--boundary-color); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .6rem; font-weight: 850; letter-spacing: .1em; }
+    .expertise-boundary-card::before { background: var(--boundary-color); content: ""; height: 1px; left: 0; position: absolute; right: 0; top: 0; }
+    .expertise-boundary-card > span { color: var(--boundary-color); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 850; letter-spacing: .1em; }
     .expertise-boundary-card strong { display: block; font-size: .9rem; line-height: 1.35; margin-top: 1.3rem; }
-    .expertise-boundary-card p { color: var(--muted); font-size: .7rem; line-height: 1.62; margin: .7rem 0 0; }
+    .expertise-boundary-card p { color: var(--muted); font-size: .76rem; line-height: 1.62; margin: .7rem 0 0; }
     .signal-grid {
       border-left: 1px solid var(--line);
       border-top: 1px solid var(--line);
@@ -277,11 +277,11 @@
       transition: background 160ms ease, transform 160ms ease;
     }
     .signal-card:hover, .signal-card:focus-visible { background: var(--white); transform: translateY(-3px); }
-    .signal-card::before { background: var(--signal-color); content: ""; height: 4px; left: 0; position: absolute; right: 0; top: 0; }
+    .signal-card::before { background: var(--signal-color); content: ""; height: 1px; left: 0; position: absolute; right: 0; top: 0; }
     .signal-card .signal-number {
       color: var(--signal-color);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .66rem;
+      font-size: .7rem;
       font-weight: 850;
       letter-spacing: .12em;
     }
@@ -290,7 +290,7 @@
     .signal-card .signal-proof {
       color: var(--navy-2);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .58rem;
+      font-size: .7rem;
       font-weight: 750;
       line-height: 1.35;
       margin-top: auto;
@@ -321,7 +321,7 @@
     .scope-frame {
       background: #061724;
       border: 1px solid rgba(126, 198, 170, .25);
-      box-shadow: 0 30px 90px rgba(8, 38, 62, .22);
+      box-shadow: none;
       color: var(--white);
       overflow: hidden;
     }
@@ -343,7 +343,7 @@
     .scope-status {
       color: #8cd7b9;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .66rem;
+      font-size: .7rem;
       letter-spacing: .1em;
     }
     .scope-status i {
@@ -361,7 +361,7 @@
     .scope-controls span {
       color: rgba(255,255,255,.6);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .68rem;
+      font-size: .72rem;
       min-width: 102px;
     }
     .scope-controls button {
@@ -369,7 +369,7 @@
       border: 1px solid rgba(255,255,255,.25);
       color: var(--white);
       cursor: pointer;
-      font-size: .68rem;
+      font-size: .76rem;
       font-weight: 750;
       min-height: 36px;
       padding: .5rem .75rem;
@@ -388,7 +388,7 @@
       background: rgba(255,255,255,.025);
       border: 0;
       border-right: 1px solid rgba(255,255,255,.13);
-      color: rgba(255,255,255,.54);
+      color: rgba(255,255,255,.64);
       cursor: pointer;
       min-height: 62px;
       padding: .65rem .45rem;
@@ -402,16 +402,16 @@
     .scope-stage-strip em {
       border: 1px solid rgba(255,255,255,.22);
       border-radius: 999px;
-      color: rgba(255,255,255,.58);
+      color: rgba(255,255,255,.64);
       display: inline-block;
-      font-size: .48rem;
+      font-size: .6rem;
       font-style: normal;
       margin-left: .32rem;
       padding: .08rem .24rem;
       vertical-align: .08rem;
     }
-    .scope-stage-strip strong { font-size: .7rem; letter-spacing: .02em; }
-    .scope-stage-strip small { color: rgba(255,255,255,.38); font-size: .58rem; margin-top: .22rem; }
+    .scope-stage-strip strong { font-size: .78rem; letter-spacing: .02em; }
+    .scope-stage-strip small { color: rgba(255,255,255,.64); font-size: .76rem; margin-top: .22rem; }
 
     .scope-scroll { overflow-x: auto; }
     .scope-chart {
@@ -435,10 +435,10 @@
       width: 100%;
     }
     .scope-label:hover, .scope-label:focus-visible, .scope-label.active { background: rgba(255,255,255,.055); }
-    .scope-label.active { box-shadow: inset 3px 0 var(--channel-color); }
+    .scope-label.active { box-shadow: inset 1px 0 var(--channel-color); }
     .scope-label strong, .scope-label small { display: block; }
-    .scope-label strong { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .67rem; }
-    .scope-label small { color: rgba(255,255,255,.42); font-size: .56rem; margin-top: .2rem; }
+    .scope-label strong { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .78rem; }
+    .scope-label small { color: rgba(255,255,255,.64); font-size: .76rem; margin-top: .2rem; }
     .scope-label > i { background: var(--channel-color); border-radius: 50%; height: 7px; width: 7px; }
     .scope-plot {
       background-color: #061724;
@@ -471,7 +471,7 @@
     .scope-separator { stroke: rgba(255,255,255,.16); stroke-dasharray: 3 5; stroke-width: 1; }
     .scope-cursor {
       background: rgba(255,221,132,.9);
-      box-shadow: 0 0 14px rgba(255,221,132,.7);
+      box-shadow: none;
       height: 100%;
       left: 0;
       pointer-events: none;
@@ -497,12 +497,12 @@
       grid-template-columns: 240px 1fr;
       min-height: 118px;
     }
-    .scope-selection { background: #081d2c; border-right: 1px solid rgba(255,255,255,.13); box-shadow: inset 3px 0 var(--selected-color, #8cd7b9); padding: 1.2rem; }
+    .scope-selection { background: #081d2c; border-right: 1px solid rgba(255,255,255,.13); box-shadow: inset 1px 0 var(--selected-color, #8cd7b9); padding: 1.2rem; }
     .scope-selection span {
       color: var(--selected-color, #8cd7b9);
       display: block;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .58rem;
+      font-size: .7rem;
       letter-spacing: .08em;
       text-transform: uppercase;
     }
@@ -510,7 +510,7 @@
     .scope-selection a {
       color: rgba(255,255,255,.6);
       display: inline-block;
-      font-size: .58rem;
+      font-size: .76rem;
       line-height: 1.4;
       margin-top: .7rem;
       text-decoration-color: rgba(255,255,255,.25);
@@ -519,9 +519,9 @@
     .scope-readout dl div { border-right: 1px solid rgba(255,255,255,.1); padding: 1.15rem; }
     .scope-readout dl div:last-child { border-right: 0; }
     .scope-readout dt {
-      color: rgba(255,255,255,.4);
+      color: rgba(255,255,255,.64);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .57rem;
+      font-size: .7rem;
       letter-spacing: .08em;
       text-transform: uppercase;
     }
@@ -530,28 +530,28 @@
     .scope-legend {
       align-items: center;
       border-top: 1px solid rgba(255,255,255,.1);
-      color: rgba(255,255,255,.55);
+      color: rgba(255,255,255,.64);
       display: flex;
       flex-wrap: wrap;
-      font-size: .61rem;
+      font-size: .7rem;
       gap: .95rem;
       padding: .85rem 1.2rem;
     }
     .scope-legend span { align-items: center; display: inline-flex; gap: .4rem; }
     .scope-legend i { background: var(--channel-color); border-radius: 50%; display: inline-block; height: 7px; width: 7px; }
-    .scope-legend small { color: rgba(255,255,255,.34); margin-left: auto; max-width: 560px; }
+    .scope-legend small { color: rgba(255,255,255,.64); margin-left: auto; max-width: 560px; font-size: 1em; }
     .scope-notation { border-bottom: 1px solid rgba(255,255,255,.1); flex-basis: 100%; line-height: 1.8; margin: 0 0 .15rem; padding: 0 0 .65rem; }
     .scope-notation var { color: #8cd7b9; font-family: "STIX Two Text", "Cambria Math", "Times New Roman", serif; font-size: .78rem; font-style: italic; }
-    .scope-sources { color: var(--muted); font-size: .68rem; line-height: 1.6; margin: 1rem 0 0; }
+    .scope-sources { color: var(--muted); font-size: .76rem; line-height: 1.6; margin: 1rem 0 0; }
     .scope-sources a { color: var(--navy-2); }
     .scope-composite-note {
       background: #fff8e9;
-      border-left: 3px solid #d6a33a;
       color: #65501f;
-      font-size: .72rem;
+      font-size: .78rem;
       line-height: 1.65;
       margin: 1rem 0 0;
       padding: .8rem 1rem;
+      border: 1px solid #d6a33a;
     }
 
     .pillar-section { padding-block: clamp(5rem, 9vw, 8rem); }
@@ -571,11 +571,11 @@
       color: var(--mint);
       display: inline-block;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .58rem;
-      font-weight: 800;
+      font-size: .7rem;
+      font-weight: 700;
       margin-top: 1rem;
-      padding: .32rem .55rem;
-      text-transform: uppercase;
+      padding: .36rem .7rem;
+      letter-spacing: .01em;
     }
     .claim-tag.planned { color: var(--violet); }
     .scale-map { display: grid; gap: 1rem; grid-template-columns: repeat(3, 1fr); }
@@ -585,10 +585,10 @@
       min-height: 285px;
       padding: 1.7rem;
     }
-    .scale-map article > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .62rem; font-weight: 800; }
+    .scale-map article > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 800; }
     .scale-map h3 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 1.8rem; font-weight: 500; margin: 3rem 0 .8rem; }
     .scale-map p { color: var(--muted); font-size: .8rem; line-height: 1.65; }
-    .scale-map code { background: var(--paper); color: var(--navy-2); font-size: .7rem; padding: .12rem .25rem; }
+    .scale-map code { background: var(--paper); color: var(--navy-2); font-size: .76rem; padding: .12rem .25rem; }
     .growth-path {
       align-items: stretch;
       background: var(--navy);
@@ -599,9 +599,9 @@
     }
     .growth-path div { border-right: 1px solid rgba(255,255,255,.16); min-height: 150px; padding: 1.35rem; position: relative; }
     .growth-path div:last-child { border-right: 0; }
-    .growth-path span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .58rem; }
+    .growth-path span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; }
     .growth-path strong { display: block; font-size: .9rem; margin-top: 2.7rem; }
-    .growth-path small { color: rgba(255,255,255,.55); display: block; font-size: .67rem; line-height: 1.5; margin-top: .5rem; }
+    .growth-path small { color: rgba(255,255,255,.64); display: block; font-size: .76rem; line-height: 1.5; margin-top: .5rem; }
     .growth-path div:not(:last-child)::after { color: #8cd7b9; content: "→"; font-size: 1.3rem; position: absolute; right: -.45rem; top: 50%; z-index: 2; }
     .agent-loop {
       border: 1px solid var(--line);
@@ -611,28 +611,28 @@
     }
     .agent-loop > strong { background: var(--mint-soft); padding: 1.5rem; }
     .agent-loop ol { align-items: center; display: grid; grid-template-columns: repeat(4, 1fr); list-style: none; margin: 0; padding: 0; }
-    .agent-loop li { border-left: 1px solid var(--line); color: var(--muted); font-size: .68rem; line-height: 1.5; padding: 1.2rem; }
+    .agent-loop li { border-left: 1px solid var(--line); color: var(--muted); font-size: .76rem; line-height: 1.5; padding: 1.2rem; }
     .agent-loop li b { color: var(--navy); display: block; font-size: .73rem; margin-bottom: .35rem; }
 
     .verification-grid { display: grid; gap: 1rem; grid-template-columns: repeat(2, 1fr); }
     .verification-lane { background: var(--white); border: 1px solid var(--line); min-height: 400px; padding: 2rem; }
     .verification-lane.electrical { background: var(--navy); color: var(--white); }
-    .verification-lane > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .62rem; font-weight: 800; }
+    .verification-lane > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .72rem; font-weight: 700; }
     .verification-lane.electrical > span { color: #ed9d75; }
     .verification-lane h3 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 2rem; font-weight: 500; line-height: 1.05; margin: 2.4rem 0 1.2rem; }
     .verification-lane p { color: var(--muted); font-size: .8rem; line-height: 1.65; }
     .verification-lane.electrical p { color: rgba(255,255,255,.62); }
     .verification-lane ul { list-style: none; margin: 1.7rem 0 0; padding: 0; }
-    .verification-lane li { border-top: 1px solid var(--line); font-size: .72rem; line-height: 1.5; padding: .75rem 0; }
+    .verification-lane li { border-top: 1px solid var(--line); font-size: .76rem; line-height: 1.5; padding: .75rem 0; }
     .verification-lane.electrical li { border-color: rgba(255,255,255,.17); }
     .verification-lane li::before { color: var(--mint); content: "✓"; font-weight: 900; margin-right: .6rem; }
     .verification-lane.electrical li::before { color: #8cd7b9; }
-    .verification-boundary { background: #fff8e9; border-left: 3px solid #d6a33a; color: #65501f; font-size: .72rem; line-height: 1.65; margin-top: 1rem; padding: 1rem 1.2rem; }
+    .verification-boundary { background: #fff8e9; color: #65501f; font-size: .78rem; line-height: 1.65; margin-top: 1rem; padding: 1rem 1.2rem; border: 1px solid #d6a33a; }
 
     .fullstack-svg-wrap {
       background: #061724;
       border: 1px solid rgba(126,198,170,.28);
-      box-shadow: 0 30px 90px rgba(8,38,62,.18);
+      box-shadow: none;
       overflow-x: auto;
     }
     .fullstack-svg { display: block; height: auto; min-width: 1120px; width: 100%; }
@@ -650,12 +650,12 @@
       font-weight: 800;
     }
     .fullstack-svg .node-title { fill: #fffdf8; font-family: Inter, ui-sans-serif, system-ui, sans-serif; font-size: 15px; font-weight: 780; }
-    .fullstack-svg .node-copy { fill: rgba(255,255,255,.52); font-family: Inter, ui-sans-serif, system-ui, sans-serif; font-size: 10.5px; }
-    .fullstack-svg .node-code { fill: #a9d9c7; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; }
-    .fullstack-svg .state-implemented { fill: #8cd7b9; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; font-weight: 800; letter-spacing: .7px; }
-    .fullstack-svg .state-target { fill: #c1b3ef; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; font-weight: 800; letter-spacing: .7px; }
-    .fullstack-svg .state-measured { fill: #f2a07a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; font-weight: 800; letter-spacing: .7px; }
-    .fullstack-svg-caption { color: var(--muted); font-size: .68rem; line-height: 1.6; margin: .8rem 0 0; }
+    .fullstack-svg .node-copy { fill: rgba(255,255,255,.52); font-family: Inter, ui-sans-serif, system-ui, sans-serif; font-size: 11px; }
+    .fullstack-svg .node-code { fill: #a9d9c7; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; }
+    .fullstack-svg .state-implemented { fill: #8cd7b9; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9.5px; font-weight: 800; letter-spacing: .7px; }
+    .fullstack-svg .state-target { fill: #c1b3ef; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9.5px; font-weight: 800; letter-spacing: .7px; }
+    .fullstack-svg .state-measured { fill: #f2a07a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9.5px; font-weight: 800; letter-spacing: .7px; }
+    .fullstack-svg-caption { color: var(--muted); font-size: .74rem; line-height: 1.6; margin: .8rem 0 0; }
     .backend-reference {
       background: var(--white);
       border: 1px solid var(--line);
@@ -664,23 +664,23 @@
       margin-top: 1.2rem;
     }
     .backend-chain { background: var(--navy); color: var(--white); padding: 1.7rem; }
-    .backend-chain > span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .58rem; font-weight: 800; letter-spacing: .08em; }
+    .backend-chain > span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 800; letter-spacing: .08em; }
     .backend-chain h3 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 1.9rem; font-weight: 520; line-height: 1.08; margin: 2rem 0 1.2rem; }
-    .backend-chain code { color: #a9d9c7; display: block; font-size: .66rem; line-height: 1.85; white-space: normal; }
+    .backend-chain code { color: #a9d9c7; display: block; font-size: .76rem; line-height: 1.85; white-space: normal; }
     .backend-details { padding: 1.7rem; }
-    .backend-details > p { color: var(--muted); font-size: .72rem; line-height: 1.65; margin: 0; }
+    .backend-details > p { color: var(--muted); font-size: .76rem; line-height: 1.65; margin: 0; }
     .backend-symbols { display: grid; grid-template-columns: repeat(5, 1fr); margin-top: 1rem; }
     .backend-symbols span { border: 1px solid var(--line); border-right: 0; min-height: 72px; padding: .65rem; }
     .backend-symbols span:last-child { border-right: 1px solid var(--line); }
     .backend-symbols var { color: var(--navy); display: block; font-family: "STIX Two Text", "Cambria Math", "Times New Roman", serif; font-size: 1rem; font-style: italic; }
-    .backend-symbols small { color: var(--muted); display: block; font-size: .52rem; line-height: 1.35; margin-top: .35rem; }
+    .backend-symbols small { color: var(--muted); display: block; font-size: .76rem; line-height: 1.35; margin-top: .35rem; }
     .backend-spec-grid { display: grid; grid-template-columns: repeat(3, 1fr); margin: 1.25rem 0; }
     .backend-spec-grid div { border-left: 1px solid var(--line); min-height: 88px; padding: .75rem; }
     .backend-spec-grid strong { display: block; font-size: .72rem; line-height: 1.45; }
-    .backend-spec-grid span { color: var(--muted); display: block; font-size: .6rem; line-height: 1.45; margin-top: .45rem; }
-    .backend-refs { border-top: 1px solid var(--line); font-size: .64rem; line-height: 1.7; margin-top: 1rem; padding-top: 1rem; }
+    .backend-spec-grid span { color: var(--muted); display: block; font-size: .7rem; line-height: 1.45; margin-top: .45rem; }
+    .backend-refs { border-top: 1px solid var(--line); font-size: .76rem; line-height: 1.7; margin-top: 1rem; padding-top: 1rem; }
     .backend-refs a { color: var(--navy); font-weight: 760; text-decoration-color: var(--mint); text-underline-offset: .18rem; }
-    .backend-boundary { background: #fff8e9; color: #65501f; font-size: .62rem; line-height: 1.55; margin-top: .9rem; padding: .7rem .8rem; }
+    .backend-boundary { background: #fff8e9; color: #65501f; font-size: .76rem; line-height: 1.55; margin-top: .9rem; padding: .7rem .8rem; }
     .publication-bridge {
       border-top: 1px solid var(--line);
       margin-top: clamp(4rem, 7vw, 6.5rem);
@@ -713,7 +713,7 @@
     .translation-strip div { border-right: 1px solid rgba(255,255,255,.15); min-height: 124px; padding: 1.25rem; position: relative; }
     .translation-strip div:last-child { border-right: 0; }
     .translation-strip div:not(:last-child)::after { color: #8cd7b9; content: "→"; position: absolute; right: -.38rem; top: 50%; z-index: 2; }
-    .translation-strip span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .56rem; font-weight: 800; letter-spacing: .08em; }
+    .translation-strip span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 800; letter-spacing: .08em; }
     .translation-strip strong { display: block; font-size: .76rem; line-height: 1.45; margin-top: 2rem; }
     .publication-grid { display: grid; gap: 1rem; grid-template-columns: repeat(3, 1fr); margin-top: 1rem; }
     .publication-card {
@@ -724,22 +724,22 @@
       min-height: 390px;
       padding: 1.7rem;
     }
-    .publication-card:nth-child(1) { border-top: 4px solid #77a9ff; }
-    .publication-card:nth-child(2) { border-top: 4px solid #d881c7; }
-    .publication-card:nth-child(3) { border-top: 4px solid #75d3a7; }
-    .publication-type { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .58rem; font-weight: 820; letter-spacing: .08em; }
+    .publication-card:nth-child(1) { border: 1px solid #77a9ff; }
+    .publication-card:nth-child(2) { border: 1px solid #d881c7; }
+    .publication-card:nth-child(3) { border: 1px solid #75d3a7; }
+    .publication-type { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 820; letter-spacing: .08em; }
     .publication-card h4 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 1.45rem; font-weight: 520; line-height: 1.15; margin: 1.6rem 0 .8rem; }
-    .publication-meta { color: var(--muted); font-size: .66rem; line-height: 1.55; margin: 0; }
+    .publication-meta { color: var(--muted); font-size: .76rem; line-height: 1.55; margin: 0; }
     .publication-translation { border-top: 1px solid var(--line); color: var(--muted); font-size: .7rem; line-height: 1.62; margin: 1.5rem 0 0; padding-top: 1.25rem; }
     .publication-translation strong { color: var(--navy); display: block; font-size: .72rem; margin-bottom: .4rem; }
-    .publication-contribution { background: var(--mint-soft); color: var(--navy-2); font-size: .65rem; line-height: 1.5; margin-top: .9rem; padding: .65rem .75rem; }
-    .publication-link { color: var(--navy); font-size: .68rem; font-weight: 800; margin-top: auto; padding-top: 1.4rem; text-decoration: none; }
+    .publication-contribution { background: var(--mint-soft); color: var(--navy-2); font-size: .76rem; line-height: 1.5; margin-top: .9rem; padding: .65rem .75rem; }
+    .publication-link { color: var(--navy); font-size: .76rem; font-weight: 800; margin-top: auto; padding-top: 1.4rem; text-decoration: none; }
     .publication-link::after { color: var(--copper-2); content: " ↗"; }
-    .publication-boundary { color: var(--muted); font-size: .65rem; line-height: 1.6; margin: 1rem 0 0; }
+    .publication-boundary { color: var(--muted); font-size: .76rem; line-height: 1.6; margin: 1rem 0 0; }
     .scope-proof-grid { display: grid; gap: 1rem; grid-template-columns: repeat(3, 1fr); margin-top: 1rem; }
     .scope-proof-grid article { border: 1px solid var(--line); min-height: 150px; padding: 1.3rem; }
     .scope-proof-grid strong { font-size: .76rem; }
-    .scope-proof-grid p { color: var(--muted); font-size: .68rem; line-height: 1.55; margin: .75rem 0 0; }
+    .scope-proof-grid p { color: var(--muted); font-size: .76rem; line-height: 1.55; margin: .75rem 0 0; }
     .scope-system-study {
       background: var(--white);
       border: 1px solid var(--line);
@@ -759,7 +759,7 @@
       color: var(--copper-2);
       display: block;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .58rem;
+      font-size: .7rem;
       font-weight: 850;
       letter-spacing: .09em;
       text-transform: uppercase;
@@ -792,12 +792,12 @@
       top: 1.05rem;
       z-index: 1;
     }
-    .scope-path b { display: block; font-size: .72rem; line-height: 1.35; }
-    .scope-path small { color: var(--muted); display: block; font-size: .61rem; line-height: 1.5; margin-top: .65rem; }
+    .scope-path b { display: block; font-size: .8rem; line-height: 1.35; }
+    .scope-path small { color: var(--muted); display: block; font-size: .76rem; line-height: 1.5; margin-top: .65rem; }
     .scope-taps { list-style: none; margin: 1.15rem 0 0; padding: 0; }
-    .scope-taps li { border-top: 1px solid rgba(255,255,255,.13); font-size: .64rem; line-height: 1.52; padding: .72rem 0; }
+    .scope-taps li { border-top: 1px solid rgba(255,255,255,.13); font-size: .76rem; line-height: 1.52; padding: .72rem 0; }
     .scope-taps li:last-child { padding-bottom: 0; }
-    .scope-taps strong { color: #8cd7b9; display: block; font-size: .66rem; margin-bottom: .2rem; }
+    .scope-taps strong { color: #8cd7b9; display: block; font-size: .78rem; margin-bottom: .2rem; }
     .scope-system-verdict {
       align-items: start;
       background: var(--mint-soft);
@@ -807,9 +807,9 @@
       margin-top: 1rem;
       padding: 1.25rem 1.4rem;
     }
-    .scope-system-verdict p { color: var(--navy-2); font-size: .7rem; line-height: 1.62; margin: 0; }
-    .scope-system-verdict small { color: var(--muted); display: block; font-size: .6rem; grid-column: 2; line-height: 1.5; }
-    .scope-study-sources { color: var(--muted); font-size: .62rem; line-height: 1.65; margin: 1rem 0 0; }
+    .scope-system-verdict p { color: var(--navy-2); font-size: .76rem; line-height: 1.62; margin: 0; }
+    .scope-system-verdict small { color: var(--muted); display: block; font-size: .76rem; grid-column: 2; line-height: 1.5; }
+    .scope-study-sources { color: var(--muted); font-size: .76rem; line-height: 1.65; margin: 1rem 0 0; }
     .scope-study-sources a { color: var(--navy-2); }
 
     @media (max-width: 980px) {
@@ -846,7 +846,7 @@
       letter-spacing: -.05em;
     }
     .metrics span { display: block; font-size: .84rem; font-weight: 720; line-height: 1.45; margin-top: .45rem; }
-    .metrics small { color: var(--muted); display: block; font-size: .68rem; line-height: 1.45; margin-top: 1.1rem; }
+    .metrics small { color: var(--muted); display: block; font-size: .76rem; line-height: 1.45; margin-top: 1.1rem; }
 
     section { padding-block: clamp(6rem, 10vw, 9rem); }
     .section-intro {
@@ -891,15 +891,15 @@
     .stage-tabs button.active { background: var(--navy); color: var(--white); }
     .stage-tabs button span, .stage-tabs button strong, .stage-tabs button small { display: block; }
     .stage-tabs button span {
-      color: var(--copper);
+      color: var(--copper-2);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .66rem;
+      font-size: .72rem;
       margin-bottom: 1.7rem;
     }
     .stage-tabs button.active span { color: #ed9d75; }
     .stage-tabs button strong { font-size: .8rem; }
-    .stage-tabs button small { color: var(--muted); font-size: .62rem; line-height: 1.4; margin-top: .35rem; }
-    .stage-tabs button.active small { color: rgba(255,255,255,.58); }
+    .stage-tabs button small { color: var(--muted); font-size: .76rem; line-height: 1.4; margin-top: .35rem; }
+    .stage-tabs button.active small { color: rgba(255,255,255,.64); }
     .stage-panel {
       background: var(--paper-2);
       display: grid;
@@ -922,7 +922,7 @@
     dt {
       color: var(--copper-2);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .67rem;
+      font-size: .7rem;
       font-weight: 800;
       letter-spacing: .08em;
       margin-bottom: .6rem;
@@ -947,7 +947,7 @@
     .demo > span {
       color: #ed9d75;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .68rem;
+      font-size: .7rem;
     }
     .demo h3 {
       font-family: "Iowan Old Style", Baskerville, Georgia, serif;
@@ -960,7 +960,7 @@
     .demo p { color: rgba(255,255,255,.68); font-size: .9rem; line-height: 1.7; }
     .demo ul { list-style: none; margin: 1.8rem 0 0; padding: 0; }
     .demo li { border-top: 1px solid rgba(255,255,255,.16); color: #bde6d6; font-size: .76rem; padding: .75rem 0; }
-    .demo a { bottom: 2rem; color: var(--white); font-size: .75rem; font-weight: 760; position: absolute; text-decoration: underline; text-underline-offset: 4px; }
+    .demo a { bottom: 2rem; color: var(--white); font-size: .76rem; font-weight: 760; position: absolute; text-decoration: underline; text-underline-offset: 4px; }
 
     .evidence-tabs { display: flex; gap: .55rem; margin-top: 4rem; overflow-x: auto; }
     .evidence-tabs button {
@@ -969,7 +969,7 @@
       color: var(--muted);
       cursor: pointer;
       flex: 0 0 auto;
-      font-size: .75rem;
+      font-size: .76rem;
       font-weight: 760;
       padding: .8rem 1rem;
     }
@@ -1001,7 +1001,7 @@
     .visual-kicker {
       color: var(--muted);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .62rem;
+      font-size: .7rem;
       letter-spacing: .08em;
       text-transform: uppercase;
     }
@@ -1009,7 +1009,7 @@
       background: #f0d9ce;
       color: var(--copper-2);
       display: inline-block;
-      font-size: .62rem;
+      font-size: .7rem;
       font-weight: 800;
       margin-top: .6rem;
       padding: .35rem .55rem;
@@ -1021,18 +1021,18 @@
     .gate-row span {
       border: 1px solid var(--navy);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .65rem;
+      font-size: .7rem;
       padding: .45rem;
     }
     .compare-bars { margin-top: 2rem; }
     .bar-row { align-items: center; display: grid; gap: .7rem; grid-template-columns: 3rem 1fr 3rem; margin-top: .6rem; }
-    .bar-row span { font-size: .65rem; }
+    .bar-row span { font-size: .7rem; }
     .bar { background: var(--paper-2); height: 14px; overflow: hidden; }
     .bar i { background: var(--mint); display: block; height: 100%; }
     .bar-row:nth-child(2) .bar i { background: var(--copper); }
     .service-demo { display: grid; gap: .8rem; grid-template-columns: repeat(3, 1fr); margin-top: 2rem; }
     .service-demo div { background: var(--paper); min-height: 78px; padding: .8rem; }
-    .service-demo span { color: var(--copper-2); display: block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .58rem; }
+    .service-demo span { color: var(--copper-2); display: block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; }
     .service-demo strong { display: block; font-size: .7rem; margin-top: .65rem; }
     .waveform { background: #061b2c; height: 250px; margin-top: 1.6rem; overflow: hidden; padding: 1rem; position: relative; }
     .waveform-grid {
@@ -1062,11 +1062,11 @@
     .evidence-copy { align-self: center; padding: 3rem; }
     .evidence-copy > p { color: var(--navy-2); line-height: 1.72; }
     .boundary {
-      border-left: 3px solid var(--copper);
       margin-top: 2rem;
-      padding: .2rem 0 .2rem 1rem;
+      padding: .8rem 1rem;
+      border: 1px solid var(--copper);
     }
-    .boundary strong { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .65rem; letter-spacing: .08em; text-transform: uppercase; }
+    .boundary strong { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; }
     .boundary p { color: var(--muted); font-size: .82rem; line-height: 1.55; margin: .45rem 0 0; }
 
     .levels {
@@ -1089,9 +1089,9 @@
     .levels button.active { background: var(--mint-soft); box-shadow: inset 0 -5px var(--mint); }
     .levels button.pending { background-image: repeating-linear-gradient(135deg, transparent, transparent 8px, rgba(197,95,52,.05) 8px, rgba(197,95,52,.05) 16px); }
     .levels span, .levels strong, .levels small { display: block; }
-    .levels span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .64rem; margin-bottom: 1.7rem; }
-    .levels strong { font-size: .75rem; }
-    .levels small { color: var(--muted); font-size: .59rem; margin-top: .35rem; }
+    .levels span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; margin-bottom: 1.7rem; }
+    .levels strong { font-size: .8rem; }
+    .levels small { color: var(--muted); font-size: .76rem; margin-top: .35rem; }
     .level-panel {
       background: var(--navy);
       color: var(--white);
@@ -1119,7 +1119,7 @@
       min-height: 230px;
       padding: 1.6rem;
     }
-    .qualities article > span { color: var(--copper); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .65rem; }
+    .qualities article > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; }
     .qualities h3 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 1.55rem; font-weight: 500; margin: 3rem 0 .7rem; }
     .qualities p { color: var(--muted); font-size: .8rem; line-height: 1.6; }
 
@@ -1137,7 +1137,7 @@
     .closing .button.secondary { border-color: rgba(255,255,255,.5); color: var(--white); }
     footer { align-items: flex-end; background: #051b2b; color: var(--white); display: flex; justify-content: space-between; padding-block: 3rem; }
     footer strong, footer small { display: block; }
-    footer small, footer p { color: rgba(255,255,255,.48); font-size: .65rem; }
+    footer small, footer p { color: rgba(255,255,255,.64); font-size: .76rem; }
     footer p { max-width: 460px; text-align: right; }
     footer a { color: rgba(255,255,255,.78); text-underline-offset: .18em; }
 
@@ -1197,7 +1197,7 @@
       header { min-height: 72px; }
       .header-actions { gap: .6rem; }
       nav { display: none; }
-      .github-top { font-size: .62rem; min-height: 36px; padding: .45rem .65rem; }
+      .github-top { font-size: .7rem; min-height: 36px; padding: .45rem .65rem; }
       .hero { min-height: auto; padding-block: 4rem; }
       h1 { font-size: clamp(3rem, 15vw, 4.4rem); }
       .hero-card { min-height: 455px; }
@@ -1264,6 +1264,17 @@
       nav { display: flex; width: 100%; }
       .github-top { align-self: flex-start; }
     }
+
+    /* polish · browser surfaces (selection, focus ring, underline offset, tabular numerals, wrapping) */
+    ::selection { background: rgba(37,122,100,.22); color: var(--navy, var(--ink, #08263e)); }
+    :focus-visible { outline: 2px solid var(--mint, #257a64); outline-offset: 3px; }
+    a { text-underline-offset: .16em; text-decoration-thickness: 1px; }
+    code, dd, td, .metrics strong { font-variant-numeric: tabular-nums; }
+    p, li, dd { text-wrap: pretty; }
+    h1, h2, h3, h4 { text-wrap: balance; }
+    /* pre-existing defect: <g class="node"> stroke was inherited by its <text> children */
+    .photon-event-svg text { stroke: none; }
+
   </style>
 </head>
 <body class="page-home">
@@ -1278,8 +1289,8 @@
         <a href="scope.html">Timing</a>
         <a href="architecture.html">Architecture</a>
         <a href="verification.html">Verification</a>
-        <a href="fullstack.html">Full stack</a>
         <a href="calibration.html">Calibration</a>
+        <a href="fullstack.html">Full stack</a>
         <a href="scaleup.html">How to scale up</a>
       </nav>
       <a class="github-top" href="https://github.com/Yueh-H" target="_blank" rel="noopener" aria-label="Open Jen-Yueh Hsiao's GitHub profile">GitHub profile <span aria-hidden="true">↗</span></a>
@@ -1291,51 +1302,51 @@
       <div class="priority-intro">
         <div>
           <p class="eyebrow">Quantum Control Software Engineer</p>
-          <h1>Deterministic quantum control <em>from pulse intent to measurement-ready evidence.</em></h1>
+          <h1>Quantum-control software <em>that turns pulse plans into traceable results.</em></h1>
         </div>
         <p>
-          Python control software for pulse compilation, FPGA-timed execution, AWG/DDS adapters,
-          instrument automation, photon acquisition, evidence-gated calibration and fail-closed verification.
+          I build Python software that compiles pulse sequences, runs them with FPGA timing,
+          controls AWG/DDS and lab instruments, collects photon data and blocks updates that lack evidence.
         </p>
       </div>
 
-      <p class="implementation-note">Implemented with ARTIQ/Kasli-SoC; architected for portable FPGA and AWG/DDS backends.</p>
+      <p class="implementation-note">Implemented with ARTIQ on Kasli-SoC, with the same control contracts designed to support other FPGA and AWG/DDS backends.</p>
 
       <div class="signal-grid" aria-label="Six engineering priorities">
         <a class="signal-card" href="scope.html" style="--signal-color:#c55f34">
           <span class="signal-number">01 · TIMING</span>
-          <h2>Measurement-aware pulse validation</h2>
-          <p>Specify what real captures must prove across pulse width, alignment, phase window and repeatability.</p>
+          <h2>Check pulse timing on real signals</h2>
+          <p>Define the width, alignment, phase window and repeatability that an oscilloscope capture must show.</p>
           <span class="signal-proof">Width · alignment · phase · repeatability</span>
         </a>
         <a class="signal-card" href="architecture.html" style="--signal-color:#257a64">
           <span class="signal-number">02 · ARCHITECTURE</span>
-          <h2>Physics requirements → maintainable control contracts</h2>
-          <p>Confirm experiment semantics with physicists, then isolate hardware and scale changes behind typed registries and adapters.</p>
+          <h2>Keep the experiment clear as hardware changes</h2>
+          <p>Agree on the physics first, then keep device-specific code behind typed registries and adapters.</p>
           <span class="signal-proof">Shared requirements · bounded change · evidence</span>
         </a>
         <a class="signal-card" href="verification.html" style="--signal-color:#6653a4">
           <span class="signal-number">03 · VERIFICATION</span>
-          <h2>Software simulation + electrical emulation</h2>
-          <p>Exercise the same contracts through deterministic simulation and TTL/photon hardware before any ion claim.</p>
+          <h2>Test software and hardware separately</h2>
+          <p>Run the same contract in deterministic simulation and through a TTL/photon loopback before making any claim about ions.</p>
           <span class="signal-proof">No-ion failure-path coverage</span>
         </a>
         <a class="signal-card" href="fullstack.html" style="--signal-color:#3c78a8">
           <span class="signal-number">04 · FULL STACK</span>
-          <h2>OpenQASM → hardware → PMT evidence</h2>
-          <p>Preserve circuit identity through primitive compilation, backend execution, photon acquisition and analysis.</p>
+          <h2>Trace a circuit all the way to photon data</h2>
+          <p>Keep the circuit ID attached through primitive compilation, hardware execution, photon counting and analysis.</p>
           <span class="signal-proof">Traceable circuit-to-photon ownership</span>
         </a>
         <a class="signal-card" href="calibration.html" style="--signal-color:#a53f70">
           <span class="signal-number">05 · CALIBRATION</span>
-          <h2>Measurement → guarded update</h2>
-          <p>Plan stale dependencies, consume server-owned fits, stage bounded candidates and block untrusted writeback.</p>
+          <h2>Update calibration only when the checks pass</h2>
+          <p>Refresh stale prerequisites, validate server-side fits, stage bounded changes and block untrusted writeback.</p>
           <span class="signal-proof">Declarative graph · R² gate · provenance</span>
         </a>
         <a class="signal-card" href="scaleup.html" style="--signal-color:#9c6b24">
           <span class="signal-number">06 · SCALE UP</span>
-          <h2>Scalable control through bounded modules</h2>
-          <p>Separate the global registry from active real-time working sets, controller shards and evidence-owned hand-offs.</p>
+          <h2>Scale by splitting control into bounded modules</h2>
+          <p>Keep the global qubit registry separate from the smaller set that each controller executes in real time.</p>
           <span class="signal-proof">Synthetic software envelope · physical throughput N/R</span>
         </a>
       </div>
@@ -1825,7 +1836,7 @@
 
   <footer class="shell">
     <div><strong>Jen-Yueh Hsiao</strong><small>Quantum Control Software Engineer</small></div>
-    <p><a href="https://github.com/Yueh-H">GitHub profile</a> · <a href="https://scholar.google.com/citations?user=HxzfXY4AAAAJ&amp;hl=en">Google Scholar</a> · <a href="mailto:astion1128@gmail.com">Contact</a><br>Independent clean-room portfolio · physical-ion verified capability count: 0.</p>
+    <p><a href="https://github.com/Yueh-H">GitHub profile</a> · <a href="https://scholar.google.com/citations?user=HxzfXY4AAAAJ&amp;hl=en">Google Scholar</a> · <a href="mailto:astion1128@gmail.com">Contact</a><br>Independent clean-room portfolio · no physical-ion result is claimed here.</p>
   </footer>
 
   <script>

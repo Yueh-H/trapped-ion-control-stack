@@ -25,6 +25,10 @@ TEXT_SUFFIXES = {
     ".cfg", ".css", ".html", ".ini", ".js", ".json", ".md", ".py",
     ".qasm", ".sh", ".toml", ".txt", ".yaml", ".yml",
 }
+ALLOWED_BINARY_ASSETS = {
+    "autocalibration-flow.gif": (b"GIF87a", b"GIF89a"),
+    "site/autocalibration-flow.gif": (b"GIF87a", b"GIF89a"),
+}
 SKIP_DIRS = {".git", ".hypothesis", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".venv", "build", "dist", "__pycache__"}
 # Split private identifiers so the scanner source is not its own match.
 PRIVATE_IDENTIFIERS = tuple(
@@ -92,6 +96,7 @@ PAGES_ARTIFACT_FILES = frozenset({
     ".nojekyll",
     "VERSION",
     "architecture.html",
+    "autocalibration-flow.gif",
     "calibration.html",
     "fullstack.html",
     "index.html",
@@ -102,7 +107,7 @@ PAGES_ARTIFACT_FILES = frozenset({
 })
 PAGES_BOUNDARY_MARKERS = (
     'aria-label="Evidence boundary"',
-    "physical-ion verified capability count: 0",
+    "no physical-ion result is claimed here",
 )
 
 
@@ -229,14 +234,113 @@ def _history_messages(root: Path) -> Iterable[tuple[str, bytes]]:
             yield f"git-tag-message:{tag.removeprefix('refs/tags/')}.txt", message
 
 
+def _skip_gif_sub_blocks(raw: bytes, offset: int) -> int | None:
+    while offset < len(raw):
+        size = raw[offset]
+        offset += 1
+        if size == 0:
+            return offset
+        offset += size
+        if offset > len(raw):
+            return None
+    return None
+
+
+def _gif_findings(location: str, raw: bytes) -> list[Finding]:
+    """Validate an animated GIF without accepting opaque metadata blocks."""
+
+    findings: list[Finding] = []
+    if not raw.startswith((b"GIF87a", b"GIF89a")):
+        return [Finding("binary-format", location, "allowlisted GIF has an invalid signature")]
+    if len(raw) > MAX_TEXT_BYTES:
+        return [Finding("bounded-binary", location, f"GIF exceeds {MAX_TEXT_BYTES} bytes")]
+    if len(raw) < 14:
+        return [Finding("binary-format", location, "allowlisted GIF is truncated")]
+
+    offset = 13
+    packed = raw[10]
+    if packed & 0x80:
+        offset += 3 * (2 ** ((packed & 0x07) + 1))
+
+    frame_count = 0
+    has_loop_extension = False
+    has_trailer = False
+    while offset < len(raw):
+        marker = raw[offset]
+        offset += 1
+        if marker == 0x3B:
+            has_trailer = True
+            if offset != len(raw):
+                findings.append(Finding("gif-metadata", location, "GIF has trailing data after its trailer"))
+            break
+        if marker == 0x2C:
+            if offset + 9 > len(raw):
+                findings.append(Finding("binary-format", location, "GIF image descriptor is truncated"))
+                break
+            local_packed = raw[offset + 8]
+            offset += 9
+            if local_packed & 0x80:
+                offset += 3 * (2 ** ((local_packed & 0x07) + 1))
+            if offset >= len(raw):
+                findings.append(Finding("binary-format", location, "GIF image data is truncated"))
+                break
+            offset += 1  # LZW minimum code size.
+            next_offset = _skip_gif_sub_blocks(raw, offset)
+            if next_offset is None:
+                findings.append(Finding("binary-format", location, "GIF image blocks are truncated"))
+                break
+            offset = next_offset
+            frame_count += 1
+            continue
+        if marker == 0x21:
+            if offset >= len(raw):
+                findings.append(Finding("binary-format", location, "GIF extension is truncated"))
+                break
+            label = raw[offset]
+            offset += 1
+            if label == 0xFF:
+                if offset >= len(raw):
+                    findings.append(Finding("binary-format", location, "GIF application extension is truncated"))
+                    break
+                block_size = raw[offset]
+                application = raw[offset + 1:offset + 1 + block_size]
+                if block_size != 11 or application != b"NETSCAPE2.0":
+                    findings.append(Finding("gif-metadata", location, "GIF contains a non-loop application extension"))
+                else:
+                    has_loop_extension = True
+            elif label != 0xF9:
+                findings.append(Finding("gif-metadata", location, "GIF contains comment, text, or unknown metadata"))
+            next_offset = _skip_gif_sub_blocks(raw, offset)
+            if next_offset is None:
+                findings.append(Finding("binary-format", location, "GIF extension blocks are truncated"))
+                break
+            offset = next_offset
+            continue
+        findings.append(Finding("binary-format", location, f"GIF contains unknown block marker 0x{marker:02x}"))
+        break
+
+    if not has_trailer:
+        findings.append(Finding("binary-format", location, "GIF trailer is missing"))
+    if frame_count < 2:
+        findings.append(Finding("binary-format", location, "GIF is not animated"))
+    if not has_loop_extension:
+        findings.append(Finding("binary-format", location, "GIF loop extension is missing"))
+    return findings
+
+
 def _content_findings(location: str, raw: bytes) -> list[Finding]:
     findings: list[Finding] = []
     if not _is_declared_text_path(location):
-        findings.append(Finding(
-            "unsupported-binary",
-            location,
-            "opaque file type has no publication sanitizer",
-        ))
+        candidate = location.rsplit(":", 1)[-1]
+        signatures = ALLOWED_BINARY_ASSETS.get(candidate)
+        if signatures is None:
+            findings.append(Finding(
+                "unsupported-binary",
+                location,
+                "opaque file type has no publication sanitizer",
+            ))
+        elif candidate.endswith(".gif"):
+            return _gif_findings(location, raw)
     if b"\0" in raw:
         if _is_declared_text_path(location):
             findings.append(Finding("text-format", location, "declared text file contains NUL bytes"))

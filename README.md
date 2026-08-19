@@ -172,8 +172,8 @@ Every value below is measured by `tools/render_ssot.py`; none is a hand-maintain
 | Circuit-catalog scenarios | 28 | `len(gui.defaults.CATALOG_PRESETS)` |
 | GUI circuit choices | 33 | `len(gui.defaults.CIRCUIT_PRESETS)` |
 | Evidence levels | 8 | `len(ClaimLevel)` |
-| Test functions | 1204 | AST parse of `tests/**/*.py` |
-| Collected test cases | 1685 | `pytest --collect-only -q` |
+| Test functions | 1206 | AST parse of `tests/**/*.py` |
+| Collected test cases | 1687 | `pytest --collect-only -q` |
 | Catalogued capabilities | 56 | `capabilities.yaml` |
 | Planned demos | 14 | `demos.yaml` |
 | Non-functional requirements | 20 | `quality_attributes.yaml` |
