@@ -18,6 +18,12 @@ external-plugin examples move together for this reference release.
   explicitly allowlisted, format- and metadata-checked binary in the publication scanner); the
   redundant loop section heading removed; legibility and contrast polish across all routes. Static
   pages and their publication gates only — the GIF generator stays out of this sync.
+- `tools/generate_autocalibration_gif.py` renders `site/autocalibration-flow.gif` with Pillow (new
+  `tools` / `dev` extra): sixteen phases of 340 ms frames walking the same measure → fit → gate →
+  update → verify loop the Calibration page shows, with the reject / widen / retry path and the MS
+  lane. Output is reproducible on a given host (a unit test pins same-host byte determinism, frame
+  geometry, loop metadata and the ≥ 28 s runtime) but depends on the installed system font, so the
+  committed asset — rendered on macOS — is not yet reproducible byte for byte from Linux.
 - A declarative AutoCal layer: calibration graphs as validated JSON documents (`tisl.autocal-graph/v1`,
   loader rules V1–V13 against the fitter, synthetic-model, adapter, strategy and profile-address
   registries), a procedure-kind registry (`scan_fit` / `check` / `derive`) behind a plan/execute contract
