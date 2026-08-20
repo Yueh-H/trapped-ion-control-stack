@@ -25,3 +25,13 @@ demonstration. Its design is informed by the author's work on trapped-ion
 quantum control systems, but it contains no source code, configuration data,
 calibration values, hardware mappings, or measurement evidence from any
 non-public repository. All demonstration data is synthetic.
+
+------------------------------------------------------------------------------
+第三方資產 / Third-party assets
+------------------------------------------------------------------------------
+
+- `tools/fonts/DejaVuSans*.ttf`, `tools/fonts/DejaVuSansMono*.ttf` — DejaVu fonts 2.37,
+  unmodified upstream release files (taken from the LibreOffice bundle). Fonts are
+  (c) Bitstream, Inc. (Bitstream Vera licence); DejaVu changes are in the public domain;
+  Arev glyphs are (c) Tavmjong Bah. Full text: `tools/fonts/LICENSE-DejaVu.txt`. They are
+  build inputs for `tools/generate_autocalibration_gif.py` only and are not served by the site.
