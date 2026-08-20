@@ -465,13 +465,13 @@ def test_desktop_bootstraps_both_native_workspaces_from_the_api(application, api
         assert window.control_status.text() == "READY"
         assert window.tabs.count() == 5
         assert [window.tabs.tabText(index).split(" · ", 1)[0] for index in range(5)] == [
-            "Parameters", "Quantum Fullstack", "Scan", "Automation", "AutoCal",
+            "Parameters", "Quantum Fullstack", "Scan", "AutoCal", "Automation",
         ]
         assert window.tabs.widget(0) is window.parameter_manager
         assert window.tabs.widget(1) is window.fullstack
         assert window.tabs.widget(2) is window.scan
-        assert window.tabs.widget(3) is window.fullstack.automation_page
-        assert window.tabs.widget(4) is window.fullstack.autocal_page
+        assert window.tabs.widget(3) is window.fullstack.autocal_page
+        assert window.tabs.widget(4) is window.fullstack.automation_page
         assert window.parameter_manager.identity.text().startswith("schema tisl.parameter-workspace/v1")
         assert window.fullstack.sections.count() == 4
         assert window.fullstack.sections_scroll.widget() is window.fullstack.sections
