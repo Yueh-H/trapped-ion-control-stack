@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from tools import build_public_snapshot, check_publication, verify_portfolio_site
 
 
@@ -66,7 +68,7 @@ def _write_pages_artifact(root: Path) -> None:
         if relative.endswith(".html"):
             path.write_text(
                 '<main aria-label="Evidence boundary">'
-                "no physical-ion result is claimed here"
+                "physical-ion verified capability count: 0"
                 "</main>\n",
                 encoding="utf-8",
             )
@@ -85,20 +87,48 @@ def test_tree_scan_accepts_exact_claim_bounded_pages_artifact(tmp_path) -> None:
     assert check_publication.run(tmp_path, include_history=False) == []
 
 
+@pytest.fixture(scope="session")
+def rendered_gif(tmp_path_factory) -> bytes:
+    """A real animated GIF from the bundled generator, rendered once per session.
+
+    The sanitizer is still shipped, so it still needs coverage; the site no longer
+    commits the artifact, so the fixture renders one instead of reading site/.
+    """
+
+    from tools.generate_autocalibration_gif import save_gif
+
+    output = tmp_path_factory.mktemp("gif") / "autocalibration-flow.gif"
+    save_gif(output)
+    return output.read_bytes()
+
+
+def _write_gif_repository(root: Path, raw: bytes) -> Path:
+    _clean_repository(root)
+    target = root / "site" / "autocalibration-flow.gif"
+    target.parent.mkdir(parents=True)
+    target.write_bytes(raw)
+    _git(root, "add", "--all")
+    return target
+
+
+def test_tree_scan_accepts_a_generated_gif(tmp_path, rendered_gif: bytes) -> None:
+    _write_gif_repository(tmp_path, rendered_gif)
+
+    assert check_publication.run(tmp_path, include_history=False) == []
+
+
 def test_tree_scan_rejects_malformed_allowlisted_gif(tmp_path) -> None:
-    _write_pages_artifact(tmp_path)
-    (tmp_path / "autocalibration-flow.gif").write_bytes(b"not-a-gif")
+    _write_gif_repository(tmp_path, b"not-a-gif")
 
     findings = check_publication.run(tmp_path, include_history=False)
 
     assert any(finding.check == "binary-format" for finding in findings)
 
 
-def test_tree_scan_rejects_gif_comment_metadata(tmp_path) -> None:
-    _write_pages_artifact(tmp_path)
-    animation = tmp_path / "autocalibration-flow.gif"
-    raw = animation.read_bytes()
-    animation.write_bytes(raw[:-1] + b"\x21\xfe\x06secret\x00" + raw[-1:])
+def test_tree_scan_rejects_gif_comment_metadata(tmp_path, rendered_gif: bytes) -> None:
+    _write_gif_repository(
+        tmp_path, rendered_gif[:-1] + b"\x21\xfe\x06secret\x00" + rendered_gif[-1:]
+    )
 
     findings = check_publication.run(tmp_path, include_history=False)
 

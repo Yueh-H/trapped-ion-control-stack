@@ -2,6 +2,22 @@
 
 本檔給維護者與 agent 使用。公開導覽見 [`docs/CONTROL_STACK.html`](docs/CONTROL_STACK.html)。
 
+## 2026-08-24 — site/ 以線上部署為準，GIF 工具鏈保留但不發佈
+
+- `main` 與 `feature/autocal-p5-gui` 從 `fdb0c4c` 分岔後長出兩套作品集：main 走
+  bundled GIF，feature 走 inline SVG 並被實際部署到 gh-pages。線上是 recruiter 唯一
+  看得到的東西，因此 `site/` 一律以已部署的版本為準，逐頁 byte-identical 比對確認。
+- GIF 產生器、DejaVu 字型與 publication scanner 的二進位消毒器**全部保留**。feature
+  分支當初把 `ALLOWED_BINARY_ASSETS`、`PINNED_BINARY_SHA256`、GIF metadata 解析器整段
+  刪除；字型仍在 repo 內，刪掉這段等於讓未釘選的二進位失去掃描覆蓋，是安全倒退。
+- 產生器預設輸出從 `site/` 改到 `build/`（已 gitignore，且在 scanner 的 SKIP_DIRS）。
+  否則跑一次產生器就會在 `site/` 留下未預期檔案，讓 `verify_portfolio_site.py` 的
+  精確 allowlist 失敗。
+- `PAGES_BOUNDARY_MARKERS` 跟著站走，改為 `physical-ion verified capability count: 0`。
+- 移除 `test_committed_gif_is_a_fresh_render_of_the_bundled_fonts`：它的標的（committed
+  asset）不再存在，而跨主機可重現性已由 `test_external_output_is_deterministic` 涵蓋。
+  消毒器測試改為自行 render 一張真 GIF，不再依賴發佈產物。
+
 ## 2026-08-15 — 2Q parity phase scan 屬於 Scan，fit 直接讀 typed joint counts
 
 - Fullstack 的 Bell even／odd profile 是單一 circuit 的 computational-basis parity

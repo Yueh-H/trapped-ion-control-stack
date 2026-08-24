@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <title>How to Scale Up · Jen-Yueh Hsiao</title>
-  <meta name="description" content="How quantum-control software can register thousands of qubits while each controller executes only a bounded set, with local 1K, 3K and 10K profile benchmarks.">
+  <meta name="description" content="Evidence-bounded quantum-control scale-up: global qubit registries, bounded active working sets, controller shards, module hand-offs and local software benchmarks.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="How to Scale Up · Jen-Yueh Hsiao">
-  <meta property="og:description" content="Separate the global qubit registry from the smaller real-time workload handled by each controller or module.">
+  <meta property="og:description" content="Scale quantum-control software through bounded modules, explicit ownership and evidence-aware hand-offs—not one giant shot.">
   <meta name="twitter:card" content="summary_large_image">
   <style>
     :root {
@@ -23,7 +23,7 @@
       --mint-soft: #dcebe4;
       --violet: #6653a4;
       --violet-soft: #ebe6f7;
-      --muted: #4d5f6b;
+      --muted: #5c6e7a;
       --line: rgba(8, 38, 62, .17);
       --shadow: 0 24px 70px rgba(8, 38, 62, .12);
     }
@@ -45,9 +45,9 @@
     .eyebrow, .label {
       color: var(--copper-2);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .74rem;
-      font-weight: 700;
-      letter-spacing: .1em;
+      font-size: .72rem;
+      font-weight: 800;
+      letter-spacing: .14em;
       text-transform: uppercase;
     }
 
@@ -60,12 +60,12 @@
     .identity { text-decoration: none; }
     .identity strong, .identity small { display: block; }
     .identity strong { font-size: .93rem; letter-spacing: -.02em; }
-    .identity small { color: var(--muted); font-size: .76rem; margin-top: .18rem; }
+    .identity small { color: var(--muted); font-size: .66rem; margin-top: .18rem; }
     .header-actions { align-items: center; display: flex; gap: 1.2rem; }
     nav { display: flex; gap: 1.05rem; }
     nav a {
       color: var(--muted);
-      font-size: .76rem;
+      font-size: .73rem;
       font-weight: 700;
       text-decoration: none;
     }
@@ -77,7 +77,7 @@
       border: 1px solid var(--navy);
       color: var(--white);
       display: inline-flex;
-      font-size: .72rem;
+      font-size: .7rem;
       font-weight: 800;
       gap: .45rem;
       min-height: 38px;
@@ -142,7 +142,7 @@
     .hero-card::before {
       background: linear-gradient(90deg, var(--copper), #e28c63);
       content: "";
-      height: 1px;
+      height: 5px;
       left: 0;
       position: absolute;
       right: 0;
@@ -187,13 +187,13 @@
     .hero-card li span {
       color: #ed9d75;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .72rem;
+      font-size: .68rem;
     }
     .snapshot {
       bottom: 1.7rem;
-      color: rgba(255,255,255,.64);
+      color: rgba(255,255,255,.58);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .65rem;
       left: 2rem;
       position: absolute;
     }
@@ -242,10 +242,10 @@
       padding: 1.15rem;
       position: relative;
     }
-    .expertise-boundary-card::before { background: var(--boundary-color); content: ""; height: 1px; left: 0; position: absolute; right: 0; top: 0; }
-    .expertise-boundary-card > span { color: var(--boundary-color); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 850; letter-spacing: .1em; }
+    .expertise-boundary-card::before { background: var(--boundary-color); content: ""; height: 4px; left: 0; position: absolute; right: 0; top: 0; }
+    .expertise-boundary-card > span { color: var(--boundary-color); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .6rem; font-weight: 850; letter-spacing: .1em; }
     .expertise-boundary-card strong { display: block; font-size: .9rem; line-height: 1.35; margin-top: 1.3rem; }
-    .expertise-boundary-card p { color: var(--muted); font-size: .76rem; line-height: 1.62; margin: .7rem 0 0; }
+    .expertise-boundary-card p { color: var(--muted); font-size: .7rem; line-height: 1.62; margin: .7rem 0 0; }
     .signal-grid {
       border-left: 1px solid var(--line);
       border-top: 1px solid var(--line);
@@ -266,11 +266,11 @@
       transition: background 160ms ease, transform 160ms ease;
     }
     .signal-card:hover, .signal-card:focus-visible { background: var(--white); transform: translateY(-3px); }
-    .signal-card::before { background: var(--signal-color); content: ""; height: 1px; left: 0; position: absolute; right: 0; top: 0; }
+    .signal-card::before { background: var(--signal-color); content: ""; height: 4px; left: 0; position: absolute; right: 0; top: 0; }
     .signal-card .signal-number {
       color: var(--signal-color);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .66rem;
       font-weight: 850;
       letter-spacing: .12em;
     }
@@ -279,7 +279,7 @@
     .signal-card .signal-proof {
       color: var(--navy-2);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .58rem;
       font-weight: 750;
       line-height: 1.35;
       margin-top: auto;
@@ -310,7 +310,7 @@
     .scope-frame {
       background: #061724;
       border: 1px solid rgba(126, 198, 170, .25);
-      box-shadow: none;
+      box-shadow: 0 30px 90px rgba(8, 38, 62, .22);
       color: var(--white);
       overflow: hidden;
     }
@@ -332,7 +332,7 @@
     .scope-status {
       color: #8cd7b9;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .66rem;
       letter-spacing: .1em;
     }
     .scope-status i {
@@ -350,7 +350,7 @@
     .scope-controls span {
       color: rgba(255,255,255,.6);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .72rem;
+      font-size: .68rem;
       min-width: 102px;
     }
     .scope-controls button {
@@ -358,7 +358,7 @@
       border: 1px solid rgba(255,255,255,.25);
       color: var(--white);
       cursor: pointer;
-      font-size: .76rem;
+      font-size: .68rem;
       font-weight: 750;
       min-height: 36px;
       padding: .5rem .75rem;
@@ -377,7 +377,7 @@
       background: rgba(255,255,255,.025);
       border: 0;
       border-right: 1px solid rgba(255,255,255,.13);
-      color: rgba(255,255,255,.64);
+      color: rgba(255,255,255,.54);
       cursor: pointer;
       min-height: 62px;
       padding: .65rem .45rem;
@@ -391,16 +391,16 @@
     .scope-stage-strip em {
       border: 1px solid rgba(255,255,255,.22);
       border-radius: 999px;
-      color: rgba(255,255,255,.64);
+      color: rgba(255,255,255,.58);
       display: inline-block;
-      font-size: .6rem;
+      font-size: .48rem;
       font-style: normal;
       margin-left: .32rem;
       padding: .08rem .24rem;
       vertical-align: .08rem;
     }
-    .scope-stage-strip strong { font-size: .78rem; letter-spacing: .02em; }
-    .scope-stage-strip small { color: rgba(255,255,255,.64); font-size: .76rem; margin-top: .22rem; }
+    .scope-stage-strip strong { font-size: .7rem; letter-spacing: .02em; }
+    .scope-stage-strip small { color: rgba(255,255,255,.38); font-size: .58rem; margin-top: .22rem; }
 
     .scope-scroll { overflow-x: auto; }
     .scope-chart {
@@ -424,10 +424,10 @@
       width: 100%;
     }
     .scope-label:hover, .scope-label:focus-visible, .scope-label.active { background: rgba(255,255,255,.055); }
-    .scope-label.active { box-shadow: inset 1px 0 var(--channel-color); }
+    .scope-label.active { box-shadow: inset 3px 0 var(--channel-color); }
     .scope-label strong, .scope-label small { display: block; }
-    .scope-label strong { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .78rem; }
-    .scope-label small { color: rgba(255,255,255,.64); font-size: .76rem; margin-top: .2rem; }
+    .scope-label strong { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .67rem; }
+    .scope-label small { color: rgba(255,255,255,.42); font-size: .56rem; margin-top: .2rem; }
     .scope-label > i { background: var(--channel-color); border-radius: 50%; height: 7px; width: 7px; }
     .scope-plot {
       background-color: #061724;
@@ -460,7 +460,7 @@
     .scope-separator { stroke: rgba(255,255,255,.16); stroke-dasharray: 3 5; stroke-width: 1; }
     .scope-cursor {
       background: rgba(255,221,132,.9);
-      box-shadow: none;
+      box-shadow: 0 0 14px rgba(255,221,132,.7);
       height: 100%;
       left: 0;
       pointer-events: none;
@@ -486,12 +486,12 @@
       grid-template-columns: 240px 1fr;
       min-height: 118px;
     }
-    .scope-selection { background: #081d2c; border-right: 1px solid rgba(255,255,255,.13); box-shadow: inset 1px 0 var(--selected-color, #8cd7b9); padding: 1.2rem; }
+    .scope-selection { background: #081d2c; border-right: 1px solid rgba(255,255,255,.13); box-shadow: inset 3px 0 var(--selected-color, #8cd7b9); padding: 1.2rem; }
     .scope-selection span {
       color: var(--selected-color, #8cd7b9);
       display: block;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .58rem;
       letter-spacing: .08em;
       text-transform: uppercase;
     }
@@ -499,7 +499,7 @@
     .scope-selection a {
       color: rgba(255,255,255,.6);
       display: inline-block;
-      font-size: .76rem;
+      font-size: .58rem;
       line-height: 1.4;
       margin-top: .7rem;
       text-decoration-color: rgba(255,255,255,.25);
@@ -508,9 +508,9 @@
     .scope-readout dl div { border-right: 1px solid rgba(255,255,255,.1); padding: 1.15rem; }
     .scope-readout dl div:last-child { border-right: 0; }
     .scope-readout dt {
-      color: rgba(255,255,255,.64);
+      color: rgba(255,255,255,.4);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .57rem;
       letter-spacing: .08em;
       text-transform: uppercase;
     }
@@ -519,28 +519,28 @@
     .scope-legend {
       align-items: center;
       border-top: 1px solid rgba(255,255,255,.1);
-      color: rgba(255,255,255,.64);
+      color: rgba(255,255,255,.55);
       display: flex;
       flex-wrap: wrap;
-      font-size: .7rem;
+      font-size: .61rem;
       gap: .95rem;
       padding: .85rem 1.2rem;
     }
     .scope-legend span { align-items: center; display: inline-flex; gap: .4rem; }
     .scope-legend i { background: var(--channel-color); border-radius: 50%; display: inline-block; height: 7px; width: 7px; }
-    .scope-legend small { color: rgba(255,255,255,.64); margin-left: auto; max-width: 560px; font-size: 1em; }
+    .scope-legend small { color: rgba(255,255,255,.34); margin-left: auto; max-width: 560px; }
     .scope-notation { border-bottom: 1px solid rgba(255,255,255,.1); flex-basis: 100%; line-height: 1.8; margin: 0 0 .15rem; padding: 0 0 .65rem; }
     .scope-notation var { color: #8cd7b9; font-family: "STIX Two Text", "Cambria Math", "Times New Roman", serif; font-size: .78rem; font-style: italic; }
-    .scope-sources { color: var(--muted); font-size: .76rem; line-height: 1.6; margin: 1rem 0 0; }
+    .scope-sources { color: var(--muted); font-size: .68rem; line-height: 1.6; margin: 1rem 0 0; }
     .scope-sources a { color: var(--navy-2); }
     .scope-composite-note {
       background: #fff8e9;
+      border-left: 3px solid #d6a33a;
       color: #65501f;
-      font-size: .78rem;
+      font-size: .72rem;
       line-height: 1.65;
       margin: 1rem 0 0;
       padding: .8rem 1rem;
-      border: 1px solid #d6a33a;
     }
 
     .pillar-section { padding-block: clamp(5rem, 9vw, 8rem); }
@@ -560,11 +560,11 @@
       color: var(--mint);
       display: inline-block;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
-      font-weight: 700;
+      font-size: .58rem;
+      font-weight: 800;
       margin-top: 1rem;
-      padding: .36rem .7rem;
-      letter-spacing: .01em;
+      padding: .32rem .55rem;
+      text-transform: uppercase;
     }
     .claim-tag.planned { color: var(--violet); }
     .scale-map { display: grid; gap: 1rem; grid-template-columns: repeat(3, 1fr); }
@@ -574,14 +574,14 @@
       min-height: 285px;
       padding: 1.7rem;
     }
-    .scale-map article > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 800; }
+    .scale-map article > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .62rem; font-weight: 800; }
     .scale-map h3 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 1.8rem; font-weight: 500; margin: 3rem 0 .8rem; }
     .scale-map p { color: var(--muted); font-size: .8rem; line-height: 1.65; }
-    .scale-map code { background: var(--paper); color: var(--navy-2); font-size: .76rem; padding: .12rem .25rem; }
+    .scale-map code { background: var(--paper); color: var(--navy-2); font-size: .7rem; padding: .12rem .25rem; }
     .lab-overview {
       background: #061724;
       border: 1px solid rgba(126,198,170,.3);
-      box-shadow: none;
+      box-shadow: 0 28px 80px rgba(8,38,62,.16);
       color: var(--white);
       margin-bottom: 1rem;
     }
@@ -618,11 +618,11 @@
       background: transparent;
       border: 0;
       border-right: 1px solid rgba(255,255,255,.13);
-      color: rgba(255,255,255,.64);
+      color: rgba(255,255,255,.52);
       cursor: pointer;
       flex: 1 0 220px;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .76rem;
+      font-size: .7rem;
       font-weight: 800;
       letter-spacing: .04em;
       min-height: 60px;
@@ -639,9 +639,9 @@
     .signal-focus-tabs button:focus-visible,
     .lab-node:focus-visible { outline: 2px solid #f2a07a; outline-offset: -3px; }
     .signal-focus-tabs button small {
-      color: rgba(255,255,255,.64);
+      color: rgba(255,255,255,.46);
       display: block;
-      font-size: .76rem;
+      font-size: .58rem;
       font-weight: 600;
       letter-spacing: 0;
       margin-top: .28rem;
@@ -690,9 +690,9 @@
       top: 12px;
     }
     .table-title {
-      color: rgba(255,255,255,.64);
+      color: rgba(255,255,255,.5);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .76rem;
+      font-size: .68rem;
       font-weight: 800;
       left: 2rem;
       letter-spacing: .08em;
@@ -732,10 +732,10 @@
     }
     .table-optic.dichroic { background: linear-gradient(135deg, #ed9d75, #8cd7b9 48%, #b7a6e9); height: 28px; }
     .table-optic::after {
-      color: rgba(255,255,255,.64);
+      color: rgba(255,255,255,.48);
       content: attr(data-label);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .62rem;
       left: 12px;
       position: absolute;
       top: 2px;
@@ -747,7 +747,7 @@
       border: 1px dashed rgba(255,255,255,.32);
       color: rgba(255,255,255,.7);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .62rem;
       left: var(--x);
       padding: .35rem .45rem;
       position: absolute;
@@ -760,7 +760,7 @@
       border: 1px solid rgba(6,23,36,.55);
       color: #173245;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .64rem;
       font-weight: 850;
       left: var(--x);
       letter-spacing: .02em;
@@ -773,15 +773,15 @@
       transform: translate(-50%,-50%) rotate(var(--part-rotation, 0deg));
       z-index: 3;
     }
-    .table-part.polarization { border-color: #d881c7; box-shadow: inset 0 -1px 0 rgba(216,129,199,.3); }
-    .table-part.mode { border-color: #4dc3c7; box-shadow: inset 0 -1px 0 rgba(77,195,199,.3); }
-    .table-part.readout { border-color: #aa8cf2; box-shadow: inset 0 -1px 0 rgba(170,140,242,.28); }
-    .table-part.safety { border-color: #e5c35a; box-shadow: inset 0 -1px 0 rgba(229,195,90,.3); }
+    .table-part.polarization { border-color: #d881c7; box-shadow: inset 0 -3px 0 rgba(216,129,199,.3); }
+    .table-part.mode { border-color: #4dc3c7; box-shadow: inset 0 -3px 0 rgba(77,195,199,.3); }
+    .table-part.readout { border-color: #aa8cf2; box-shadow: inset 0 -3px 0 rgba(170,140,242,.28); }
+    .table-part.safety { border-color: #e5c35a; box-shadow: inset 0 -3px 0 rgba(229,195,90,.3); }
     .table-note {
       bottom: .8rem;
-      color: rgba(255,255,255,.64);
+      color: rgba(255,255,255,.56);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .76rem;
+      font-size: .62rem;
       left: 1.1rem;
       position: absolute;
       z-index: 6;
@@ -821,12 +821,12 @@
       opacity: 1;
     }
     .lab-node strong { display: block; font-size: .78rem; line-height: 1.3; }
-    .lab-node small { color: rgba(255,255,255,.64); display: block; font-size: .76rem; line-height: 1.45; margin-top: .45rem; }
+    .lab-node small { color: rgba(255,255,255,.55); display: block; font-size: .68rem; line-height: 1.45; margin-top: .45rem; }
     .lab-node em {
       color: var(--node-color, #8cd7b9);
       display: block;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .58rem;
       font-style: normal;
       font-weight: 800;
       margin-bottom: .32rem;
@@ -901,12 +901,12 @@
     .measurement-rail-head span {
       color: #aa8cf2;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .64rem;
       font-weight: 800;
       letter-spacing: .06em;
     }
     .measurement-rail-head strong { display: block; font-size: .9rem; margin-top: 1rem; }
-    .measurement-rail-head small { color: rgba(255,255,255,.64); display: block; font-size: .76rem; line-height: 1.5; margin-top: .45rem; }
+    .measurement-rail-head small { color: rgba(255,255,255,.52); display: block; font-size: .68rem; line-height: 1.5; margin-top: .45rem; }
     .measurement-sources { display: grid; gap: .65rem; grid-template-columns: repeat(2, 1fr); padding: 0 .9rem; }
     .measurement-node {
       border-color: rgba(170,140,242,.5);
@@ -915,7 +915,7 @@
       width: auto;
     }
     .measurement-node em { color: #aa8cf2; }
-    .measurement-node small { font-size: .76rem; }
+    .measurement-node small { font-size: .66rem; }
     .measurement-fanout {
       align-items: center;
       color: #aa8cf2;
@@ -930,20 +930,20 @@
     }
     .lab-inspector {
       background: #f9f6ee;
-      border-top: 1px solid var(--active-signal, #f28c5b);
+      border-top: 4px solid var(--active-signal, #f28c5b);
       color: var(--navy);
       display: grid;
       grid-template-columns: minmax(220px, .7fr) minmax(0, 1.3fr);
       min-height: 190px;
     }
     .lab-inspector-summary { border-right: 1px solid var(--line); padding: 1.4rem; }
-    .lab-inspector-summary > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 800; }
+    .lab-inspector-summary > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .68rem; font-weight: 800; }
     .lab-inspector-summary h4 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 2rem; font-weight: 500; margin: 1.5rem 0 .65rem; }
     .lab-inspector-summary p { color: var(--muted); font-size: .8rem; line-height: 1.6; margin: 0; }
     .lab-inspector dl { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0; }
     .lab-inspector dl div { border-right: 1px solid var(--line); padding: 1.35rem; }
     .lab-inspector dl div:last-child { border-right: 0; }
-    .lab-inspector dt { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 800; }
+    .lab-inspector dt { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .66rem; font-weight: 800; }
     .lab-inspector dd { color: var(--muted); font-size: .78rem; line-height: 1.6; margin: 1.25rem 0 0; }
     .lab-scaling-rule {
       align-items: center;
@@ -953,17 +953,17 @@
       grid-template-columns: 150px minmax(260px, .8fr) minmax(0, 1.2fr);
       padding: 1rem 1.4rem;
     }
-    .lab-scaling-rule > span { color: var(--violet); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 800; }
+    .lab-scaling-rule > span { color: var(--violet); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .68rem; font-weight: 800; }
     .lab-scaling-rule strong { font-size: .88rem; }
     .lab-scaling-rule p { color: var(--muted); font-size: .76rem; line-height: 1.55; margin: 0; }
     .lab-boundary {
       background: #fff8e9;
+      border-left: 3px solid #d6a33a;
       color: #65501f;
       font-size: .78rem;
       line-height: 1.65;
       margin: 0;
       padding: 1rem 1.2rem;
-      border: 1px solid #d6a33a;
     }
     .lab-boundary a { color: #5d4613; }
     .optics-ledger {
@@ -978,19 +978,19 @@
       grid-template-columns: 1fr 1fr;
       padding: 1.4rem;
     }
-    .optics-ledger-head span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 800; }
+    .optics-ledger-head span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .66rem; font-weight: 800; }
     .optics-ledger-head h4 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 2rem; font-weight: 500; margin: .7rem 0 0; }
     .optics-ledger-head p { color: var(--muted); font-size: .82rem; line-height: 1.65; margin: 0; }
     .optics-ledger-grid { display: grid; gap: 1px; grid-template-columns: repeat(3, 1fr); }
     .optic-card { background: var(--white); border: 1px solid var(--line); min-height: 250px; padding: 1.35rem; }
-    .optic-card > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 800; }
+    .optic-card > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .62rem; font-weight: 800; }
     .optic-card h5 { font-size: 1rem; margin: 1.7rem 0 .8rem; }
     .optic-card p { color: var(--muted); font-size: .76rem; line-height: 1.65; margin: 0; }
-    .optic-card code { background: var(--paper); color: var(--navy-2); font-size: .76rem; padding: .1rem .22rem; }
+    .optic-card code { background: var(--paper); color: var(--navy-2); font-size: .7rem; padding: .1rem .22rem; }
     .optic-card dl { display: grid; gap: .45rem; margin: 1rem 0 0; }
     .optic-card dl div { border-top: 1px solid var(--line); display: grid; gap: .5rem; grid-template-columns: 62px 1fr; padding-top: .45rem; }
-    .optic-card dt { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 800; }
-    .optic-card dd { color: var(--muted); font-size: .76rem; line-height: 1.5; margin: 0; }
+    .optic-card dt { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .6rem; font-weight: 800; }
+    .optic-card dd { color: var(--muted); font-size: .7rem; line-height: 1.5; margin: 0; }
     .optics-contract-strip {
       background: var(--navy);
       color: var(--white);
@@ -1000,9 +1000,9 @@
     }
     .optics-contract-strip div { border-right: 1px solid rgba(255,255,255,.14); min-height: 140px; padding: 1.15rem; }
     .optics-contract-strip div:last-child { border-right: 0; }
-    .optics-contract-strip span { color: #8cd7b9; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 800; }
+    .optics-contract-strip span { color: #8cd7b9; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .62rem; font-weight: 800; }
     .optics-contract-strip strong { display: block; font-size: .82rem; margin-top: 1.45rem; }
-    .optics-contract-strip small { color: rgba(255,255,255,.62); display: block; font-size: .76rem; line-height: 1.5; margin-top: .45rem; }
+    .optics-contract-strip small { color: rgba(255,255,255,.62); display: block; font-size: .7rem; line-height: 1.5; margin-top: .45rem; }
     .requirements-design {
       background: var(--white);
       border: 1px solid var(--line);
@@ -1021,7 +1021,7 @@
     .extension-protocol-head span {
       color: var(--copper-2);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .66rem;
       font-weight: 800;
       letter-spacing: .06em;
     }
@@ -1054,7 +1054,7 @@
     .requirement-cell:last-child { border-right: 0; }
     .requirement-cell strong { display: block; font-size: .9rem; line-height: 1.35; margin-top: 1.4rem; }
     .requirement-cell p { color: var(--muted); font-size: .76rem; line-height: 1.65; margin: .62rem 0 0; }
-    .requirement-cell code { background: var(--paper); color: var(--navy-2); font-size: .76rem; line-height: 1.55; padding: .1rem .25rem; }
+    .requirement-cell code { background: var(--paper); color: var(--navy-2); font-size: .67rem; line-height: 1.55; padding: .1rem .25rem; }
     .requirement-quality strong { color: #7d5cac; }
     .requirement-extension strong { color: #286c62; }
     .extension-protocol {
@@ -1070,7 +1070,7 @@
       margin-bottom: 1.1rem;
     }
     .extension-protocol-head h4 { font-size: 1rem; margin: .45rem 0 0; }
-    .extension-protocol-head p { color: rgba(255,255,255,.6); font-size: .76rem; line-height: 1.55; margin: 0; max-width: 560px; }
+    .extension-protocol-head p { color: rgba(255,255,255,.6); font-size: .74rem; line-height: 1.55; margin: 0; max-width: 560px; }
     .extension-steps { display: grid; gap: 1px; grid-template-columns: repeat(6, 1fr); }
     .extension-step {
       background: rgba(255,255,255,.055);
@@ -1087,17 +1087,17 @@
       top: .7rem;
       z-index: 2;
     }
-    .extension-step span { color: #8cd7b9; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 800; }
+    .extension-step span { color: #8cd7b9; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .64rem; font-weight: 800; }
     .extension-step strong { display: block; font-size: .78rem; margin-top: 1.25rem; }
-    .extension-step small { color: rgba(255,255,255,.64); display: block; font-size: .76rem; line-height: 1.5; margin-top: .48rem; }
+    .extension-step small { color: rgba(255,255,255,.58); display: block; font-size: .67rem; line-height: 1.5; margin-top: .48rem; }
     .requirements-proof {
       background: #fff8e9;
+      border-left: 3px solid #d6a33a;
       color: #65501f;
       font-size: .78rem;
       line-height: 1.65;
       margin: 0;
       padding: 1rem 1.2rem;
-      border: 1px solid #d6a33a;
     }
     .physics-handoff {
       background: var(--navy);
@@ -1119,7 +1119,7 @@
     .handoff-questions > span {
       color: #8cd7b9;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .66rem;
       font-weight: 800;
       letter-spacing: .06em;
       text-transform: uppercase;
@@ -1175,7 +1175,7 @@
     }
     .handoff-step > span { color: var(--copper-2); }
     .handoff-step h4 { font-size: .92rem; line-height: 1.35; margin: 2rem 0 .65rem; }
-    .handoff-step p { color: var(--muted); font-size: .76rem; line-height: 1.65; margin: 0; }
+    .handoff-step p { color: var(--muted); font-size: .74rem; line-height: 1.65; margin: 0; }
     .handoff-example-grid { background: #f9f6ee; display: grid; grid-template-columns: 1.1fr 1fr 1fr; }
     .handoff-example,
     .handoff-questions { border-right: 1px solid var(--line); padding: 1.35rem; }
@@ -1185,19 +1185,19 @@
     .handoff-example h4,
     .handoff-questions h4 { color: var(--navy); font-size: .95rem; margin: 1.35rem 0 .7rem; }
     .handoff-example p,
-    .handoff-questions li { color: var(--muted); font-size: .76rem; line-height: 1.65; }
+    .handoff-questions li { color: var(--muted); font-size: .74rem; line-height: 1.65; }
     .handoff-example p { margin: 0; }
     .handoff-questions ul { list-style: none; margin: 0; padding: 0; }
     .handoff-questions li { border-top: 1px solid var(--line); padding: .48rem 0; }
     .handoff-questions li::before { color: var(--copper-2); content: "?"; font-weight: 900; margin-right: .55rem; }
     .handoff-acceptance {
       background: #e2eee8;
+      border-left: 3px solid #257a64;
       color: #286c62;
       font-size: .78rem;
       line-height: 1.65;
       margin: 0;
       padding: 1rem 1.2rem;
-      border: 1px solid #257a64;
     }
     .scale-envelope {
       background: var(--white);
@@ -1220,7 +1220,7 @@
     .scale-benchmark-head span {
       color: var(--copper-2);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .66rem;
       font-weight: 800;
       letter-spacing: .06em;
       text-transform: uppercase;
@@ -1253,7 +1253,7 @@
       color: var(--navy);
       cursor: pointer;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .72rem;
+      font-size: .68rem;
       font-weight: 800;
       min-height: 38px;
       padding: .55rem .8rem;
@@ -1319,9 +1319,9 @@
       margin-top: 1.1rem;
     }
     .scale-result small {
-      color: rgba(255,255,255,.64);
+      color: rgba(255,255,255,.56);
       display: block;
-      font-size: .76rem;
+      font-size: .66rem;
       line-height: 1.5;
       margin-top: .3rem;
     }
@@ -1354,7 +1354,7 @@
       z-index: 2;
     }
     .scale-topology-stage strong { display: block; font-size: .95rem; line-height: 1.35; margin-top: 1.3rem; }
-    .scale-topology-stage p { color: var(--muted); font-size: .76rem; line-height: 1.55; margin: .55rem 0 0; }
+    .scale-topology-stage p { color: var(--muted); font-size: .72rem; line-height: 1.55; margin: .55rem 0 0; }
     .scale-module-grid { display: grid; gap: .28rem; grid-template-columns: repeat(4, 1fr); margin-top: 1rem; }
     .scale-module {
       align-items: center;
@@ -1363,7 +1363,7 @@
       color: #286c62;
       display: flex;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .58rem;
       font-weight: 800;
       justify-content: center;
       min-height: 25px;
@@ -1380,29 +1380,29 @@
     .scale-benchmark { border-top: 1px solid var(--line); padding: 1.5rem; }
     .scale-benchmark-head { align-items: end; display: flex; gap: 2rem; justify-content: space-between; }
     .scale-benchmark-head h4 { font-size: 1rem; margin: .5rem 0 0; }
-    .scale-benchmark-head p { color: var(--muted); font-size: .76rem; line-height: 1.55; margin: 0; max-width: 550px; }
+    .scale-benchmark-head p { color: var(--muted); font-size: .72rem; line-height: 1.55; margin: 0; max-width: 550px; }
     .scale-benchmark-scroll { overflow-x: auto; }
     .scale-benchmark-table { border-collapse: collapse; margin-top: 1rem; min-width: 760px; width: 100%; }
     .scale-benchmark-table th,
     .scale-benchmark-table td { border: 1px solid var(--line); padding: .72rem .8rem; text-align: left; }
-    .scale-benchmark-table th { background: var(--navy); color: #8cd7b9; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; }
+    .scale-benchmark-table th { background: var(--navy); color: #8cd7b9; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .62rem; }
     .scale-benchmark-table td { color: var(--muted); font-size: .72rem; }
     .scale-benchmark-table td:first-child { color: var(--navy); font-weight: 800; }
     .scale-workload { display: grid; gap: .7rem; margin-top: 1.15rem; }
     .scale-workload-row { align-items: center; display: grid; gap: .75rem; grid-template-columns: 105px 1fr 90px; }
     .scale-workload-row span,
-    .scale-workload-row output { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; }
+    .scale-workload-row output { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .66rem; }
     .scale-workload-row output { color: var(--navy); font-weight: 800; text-align: right; }
     .scale-workload-bar { background: #e6e0d5; height: 8px; overflow: hidden; }
     .scale-workload-bar i { background: var(--copper); display: block; height: 100%; }
     .scale-envelope-boundary {
       background: #fff8e9;
+      border-left: 3px solid #d6a33a;
       color: #65501f;
       font-size: .78rem;
       line-height: 1.65;
       margin: 0;
       padding: 1rem 1.2rem;
-      border: 1px solid #d6a33a;
     }
     .ocp-panel {
       background: var(--navy);
@@ -1420,7 +1420,7 @@
     .pattern-kicker {
       color: #8cd7b9;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .62rem;
       font-weight: 800;
       letter-spacing: .08em;
       text-transform: uppercase;
@@ -1436,17 +1436,17 @@
     .ocp-columns { display: grid; gap: 1px; grid-template-columns: repeat(2, 1fr); margin-top: 2rem; }
     .ocp-column { background: rgba(255,255,255,.055); border: 1px solid rgba(255,255,255,.16); padding: 1.4rem; }
     .ocp-column + .ocp-column { margin-left: -1px; }
-    .ocp-column > span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 800; }
+    .ocp-column > span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .6rem; font-weight: 800; }
     .ocp-column h4 { font-size: 1rem; margin: .65rem 0 1rem; }
     .ocp-column ul { list-style: none; margin: 0; padding: 0; }
-    .ocp-column li { border-top: 1px solid rgba(255,255,255,.12); color: rgba(255,255,255,.68); font-size: .76rem; line-height: 1.5; padding: .62rem 0; }
+    .ocp-column li { border-top: 1px solid rgba(255,255,255,.12); color: rgba(255,255,255,.68); font-size: .72rem; line-height: 1.5; padding: .62rem 0; }
     .ocp-column li::before { color: #8cd7b9; content: "+"; font-weight: 900; margin-right: .55rem; }
     .ocp-column.closed li::before { content: "="; }
     .ocp-equation {
       border-top: 1px solid rgba(255,255,255,.18);
       color: rgba(255,255,255,.82);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .76rem;
+      font-size: .68rem;
       line-height: 1.6;
       margin-top: 1.2rem;
       padding-top: 1.1rem;
@@ -1466,20 +1466,20 @@
     .pattern-head p { color: var(--muted); font-size: .76rem; line-height: 1.65; margin: 0; }
     .pattern-grid { display: grid; gap: 1px; grid-template-columns: repeat(3, 1fr); margin-top: 1px; }
     .pattern-card { background: var(--white); border: 1px solid var(--line); min-height: 225px; padding: 1.35rem; }
-    .pattern-card > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 800; }
+    .pattern-card > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .57rem; font-weight: 800; }
     .pattern-card h4 { font-size: .96rem; margin: 2.2rem 0 .7rem; }
-    .pattern-card p { color: var(--muted); font-size: .76rem; line-height: 1.6; margin: 0; }
-    .pattern-card code { background: var(--paper); color: var(--navy-2); font-size: .76rem; padding: .1rem .24rem; }
+    .pattern-card p { color: var(--muted); font-size: .7rem; line-height: 1.6; margin: 0; }
+    .pattern-card code { background: var(--paper); color: var(--navy-2); font-size: .65rem; padding: .1rem .24rem; }
     .pattern-evidence {
       background: #fff8e9;
+      border-left: 3px solid #d6a33a;
       color: #65501f;
-      font-size: .76rem;
+      font-size: .68rem;
       line-height: 1.65;
       margin-top: 1px;
       padding: 1rem 1.2rem;
-      border: 1px solid #d6a33a;
     }
-    .pattern-evidence code { color: #4f3d16; font-size: .76rem; }
+    .pattern-evidence code { color: #4f3d16; font-size: .63rem; }
     .growth-path {
       align-items: stretch;
       background: var(--navy);
@@ -1490,9 +1490,9 @@
     }
     .growth-path div { border-right: 1px solid rgba(255,255,255,.16); min-height: 150px; padding: 1.35rem; position: relative; }
     .growth-path div:last-child { border-right: 0; }
-    .growth-path span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; }
+    .growth-path span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .58rem; }
     .growth-path strong { display: block; font-size: .9rem; margin-top: 2.7rem; }
-    .growth-path small { color: rgba(255,255,255,.64); display: block; font-size: .76rem; line-height: 1.5; margin-top: .5rem; }
+    .growth-path small { color: rgba(255,255,255,.55); display: block; font-size: .67rem; line-height: 1.5; margin-top: .5rem; }
     .growth-path div:not(:last-child)::after { color: #8cd7b9; content: "→"; font-size: 1.3rem; position: absolute; right: -.45rem; top: 50%; z-index: 2; }
     .agent-loop {
       border: 1px solid var(--line);
@@ -1502,28 +1502,28 @@
     }
     .agent-loop > strong { background: var(--mint-soft); padding: 1.5rem; }
     .agent-loop ol { align-items: center; display: grid; grid-template-columns: repeat(4, 1fr); list-style: none; margin: 0; padding: 0; }
-    .agent-loop li { border-left: 1px solid var(--line); color: var(--muted); font-size: .76rem; line-height: 1.5; padding: 1.2rem; }
+    .agent-loop li { border-left: 1px solid var(--line); color: var(--muted); font-size: .68rem; line-height: 1.5; padding: 1.2rem; }
     .agent-loop li b { color: var(--navy); display: block; font-size: .73rem; margin-bottom: .35rem; }
 
     .verification-grid { display: grid; gap: 1rem; grid-template-columns: repeat(2, 1fr); }
     .verification-lane { background: var(--white); border: 1px solid var(--line); min-height: 400px; padding: 2rem; }
     .verification-lane.electrical { background: var(--navy); color: var(--white); }
-    .verification-lane > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .72rem; font-weight: 700; }
+    .verification-lane > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .62rem; font-weight: 800; }
     .verification-lane.electrical > span { color: #ed9d75; }
     .verification-lane h3 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 2rem; font-weight: 500; line-height: 1.05; margin: 2.4rem 0 1.2rem; }
     .verification-lane p { color: var(--muted); font-size: .8rem; line-height: 1.65; }
     .verification-lane.electrical p { color: rgba(255,255,255,.62); }
     .verification-lane ul { list-style: none; margin: 1.7rem 0 0; padding: 0; }
-    .verification-lane li { border-top: 1px solid var(--line); font-size: .76rem; line-height: 1.5; padding: .75rem 0; }
+    .verification-lane li { border-top: 1px solid var(--line); font-size: .72rem; line-height: 1.5; padding: .75rem 0; }
     .verification-lane.electrical li { border-color: rgba(255,255,255,.17); }
     .verification-lane li::before { color: var(--mint); content: "✓"; font-weight: 900; margin-right: .6rem; }
     .verification-lane.electrical li::before { color: #8cd7b9; }
-    .verification-boundary { background: #fff8e9; color: #65501f; font-size: .78rem; line-height: 1.65; margin-top: 1rem; padding: 1rem 1.2rem; border: 1px solid #d6a33a; }
+    .verification-boundary { background: #fff8e9; border-left: 3px solid #d6a33a; color: #65501f; font-size: .72rem; line-height: 1.65; margin-top: 1rem; padding: 1rem 1.2rem; }
 
     .fullstack-svg-wrap {
       background: #061724;
       border: 1px solid rgba(126,198,170,.28);
-      box-shadow: none;
+      box-shadow: 0 30px 90px rgba(8,38,62,.18);
       overflow-x: auto;
     }
     .fullstack-svg { display: block; height: auto; min-width: 1120px; width: 100%; }
@@ -1541,12 +1541,12 @@
       font-weight: 800;
     }
     .fullstack-svg .node-title { fill: #fffdf8; font-family: Inter, ui-sans-serif, system-ui, sans-serif; font-size: 15px; font-weight: 780; }
-    .fullstack-svg .node-copy { fill: rgba(255,255,255,.52); font-family: Inter, ui-sans-serif, system-ui, sans-serif; font-size: 11px; }
-    .fullstack-svg .node-code { fill: #a9d9c7; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; }
-    .fullstack-svg .state-implemented { fill: #8cd7b9; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9.5px; font-weight: 800; letter-spacing: .7px; }
-    .fullstack-svg .state-target { fill: #c1b3ef; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9.5px; font-weight: 800; letter-spacing: .7px; }
-    .fullstack-svg .state-measured { fill: #f2a07a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9.5px; font-weight: 800; letter-spacing: .7px; }
-    .fullstack-svg-caption { color: var(--muted); font-size: .74rem; line-height: 1.6; margin: .8rem 0 0; }
+    .fullstack-svg .node-copy { fill: rgba(255,255,255,.52); font-family: Inter, ui-sans-serif, system-ui, sans-serif; font-size: 10.5px; }
+    .fullstack-svg .node-code { fill: #a9d9c7; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; }
+    .fullstack-svg .state-implemented { fill: #8cd7b9; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; font-weight: 800; letter-spacing: .7px; }
+    .fullstack-svg .state-target { fill: #c1b3ef; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; font-weight: 800; letter-spacing: .7px; }
+    .fullstack-svg .state-measured { fill: #f2a07a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; font-weight: 800; letter-spacing: .7px; }
+    .fullstack-svg-caption { color: var(--muted); font-size: .68rem; line-height: 1.6; margin: .8rem 0 0; }
     .backend-reference {
       background: var(--white);
       border: 1px solid var(--line);
@@ -1555,23 +1555,23 @@
       margin-top: 1.2rem;
     }
     .backend-chain { background: var(--navy); color: var(--white); padding: 1.7rem; }
-    .backend-chain > span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 800; letter-spacing: .08em; }
+    .backend-chain > span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .58rem; font-weight: 800; letter-spacing: .08em; }
     .backend-chain h3 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 1.9rem; font-weight: 520; line-height: 1.08; margin: 2rem 0 1.2rem; }
-    .backend-chain code { color: #a9d9c7; display: block; font-size: .76rem; line-height: 1.85; white-space: normal; }
+    .backend-chain code { color: #a9d9c7; display: block; font-size: .66rem; line-height: 1.85; white-space: normal; }
     .backend-details { padding: 1.7rem; }
-    .backend-details > p { color: var(--muted); font-size: .76rem; line-height: 1.65; margin: 0; }
+    .backend-details > p { color: var(--muted); font-size: .72rem; line-height: 1.65; margin: 0; }
     .backend-symbols { display: grid; grid-template-columns: repeat(5, 1fr); margin-top: 1rem; }
     .backend-symbols span { border: 1px solid var(--line); border-right: 0; min-height: 72px; padding: .65rem; }
     .backend-symbols span:last-child { border-right: 1px solid var(--line); }
     .backend-symbols var { color: var(--navy); display: block; font-family: "STIX Two Text", "Cambria Math", "Times New Roman", serif; font-size: 1rem; font-style: italic; }
-    .backend-symbols small { color: var(--muted); display: block; font-size: .76rem; line-height: 1.35; margin-top: .35rem; }
+    .backend-symbols small { color: var(--muted); display: block; font-size: .52rem; line-height: 1.35; margin-top: .35rem; }
     .backend-spec-grid { display: grid; grid-template-columns: repeat(3, 1fr); margin: 1.25rem 0; }
     .backend-spec-grid div { border-left: 1px solid var(--line); min-height: 88px; padding: .75rem; }
     .backend-spec-grid strong { display: block; font-size: .72rem; line-height: 1.45; }
-    .backend-spec-grid span { color: var(--muted); display: block; font-size: .7rem; line-height: 1.45; margin-top: .45rem; }
-    .backend-refs { border-top: 1px solid var(--line); font-size: .76rem; line-height: 1.7; margin-top: 1rem; padding-top: 1rem; }
+    .backend-spec-grid span { color: var(--muted); display: block; font-size: .6rem; line-height: 1.45; margin-top: .45rem; }
+    .backend-refs { border-top: 1px solid var(--line); font-size: .64rem; line-height: 1.7; margin-top: 1rem; padding-top: 1rem; }
     .backend-refs a { color: var(--navy); font-weight: 760; text-decoration-color: var(--mint); text-underline-offset: .18rem; }
-    .backend-boundary { background: #fff8e9; color: #65501f; font-size: .76rem; line-height: 1.55; margin-top: .9rem; padding: .7rem .8rem; }
+    .backend-boundary { background: #fff8e9; color: #65501f; font-size: .62rem; line-height: 1.55; margin-top: .9rem; padding: .7rem .8rem; }
     .publication-bridge {
       border-top: 1px solid var(--line);
       margin-top: clamp(4rem, 7vw, 6.5rem);
@@ -1604,7 +1604,7 @@
     .translation-strip div { border-right: 1px solid rgba(255,255,255,.15); min-height: 124px; padding: 1.25rem; position: relative; }
     .translation-strip div:last-child { border-right: 0; }
     .translation-strip div:not(:last-child)::after { color: #8cd7b9; content: "→"; position: absolute; right: -.38rem; top: 50%; z-index: 2; }
-    .translation-strip span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 800; letter-spacing: .08em; }
+    .translation-strip span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .56rem; font-weight: 800; letter-spacing: .08em; }
     .translation-strip strong { display: block; font-size: .76rem; line-height: 1.45; margin-top: 2rem; }
     .publication-grid { display: grid; gap: 1rem; grid-template-columns: repeat(3, 1fr); margin-top: 1rem; }
     .publication-card {
@@ -1615,22 +1615,22 @@
       min-height: 390px;
       padding: 1.7rem;
     }
-    .publication-card:nth-child(1) { border: 1px solid #77a9ff; }
-    .publication-card:nth-child(2) { border: 1px solid #d881c7; }
-    .publication-card:nth-child(3) { border: 1px solid #75d3a7; }
-    .publication-type { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 820; letter-spacing: .08em; }
+    .publication-card:nth-child(1) { border-top: 4px solid #77a9ff; }
+    .publication-card:nth-child(2) { border-top: 4px solid #d881c7; }
+    .publication-card:nth-child(3) { border-top: 4px solid #75d3a7; }
+    .publication-type { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .58rem; font-weight: 820; letter-spacing: .08em; }
     .publication-card h4 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 1.45rem; font-weight: 520; line-height: 1.15; margin: 1.6rem 0 .8rem; }
-    .publication-meta { color: var(--muted); font-size: .76rem; line-height: 1.55; margin: 0; }
+    .publication-meta { color: var(--muted); font-size: .66rem; line-height: 1.55; margin: 0; }
     .publication-translation { border-top: 1px solid var(--line); color: var(--muted); font-size: .7rem; line-height: 1.62; margin: 1.5rem 0 0; padding-top: 1.25rem; }
     .publication-translation strong { color: var(--navy); display: block; font-size: .72rem; margin-bottom: .4rem; }
-    .publication-contribution { background: var(--mint-soft); color: var(--navy-2); font-size: .76rem; line-height: 1.5; margin-top: .9rem; padding: .65rem .75rem; }
-    .publication-link { color: var(--navy); font-size: .76rem; font-weight: 800; margin-top: auto; padding-top: 1.4rem; text-decoration: none; }
+    .publication-contribution { background: var(--mint-soft); color: var(--navy-2); font-size: .65rem; line-height: 1.5; margin-top: .9rem; padding: .65rem .75rem; }
+    .publication-link { color: var(--navy); font-size: .68rem; font-weight: 800; margin-top: auto; padding-top: 1.4rem; text-decoration: none; }
     .publication-link::after { color: var(--copper-2); content: " ↗"; }
-    .publication-boundary { color: var(--muted); font-size: .76rem; line-height: 1.6; margin: 1rem 0 0; }
+    .publication-boundary { color: var(--muted); font-size: .65rem; line-height: 1.6; margin: 1rem 0 0; }
     .scope-proof-grid { display: grid; gap: 1rem; grid-template-columns: repeat(3, 1fr); margin-top: 1rem; }
     .scope-proof-grid article { border: 1px solid var(--line); min-height: 150px; padding: 1.3rem; }
     .scope-proof-grid strong { font-size: .76rem; }
-    .scope-proof-grid p { color: var(--muted); font-size: .76rem; line-height: 1.55; margin: .75rem 0 0; }
+    .scope-proof-grid p { color: var(--muted); font-size: .68rem; line-height: 1.55; margin: .75rem 0 0; }
     .scope-system-study {
       background: var(--white);
       border: 1px solid var(--line);
@@ -1650,7 +1650,7 @@
       color: var(--copper-2);
       display: block;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .58rem;
       font-weight: 850;
       letter-spacing: .09em;
       text-transform: uppercase;
@@ -1683,12 +1683,12 @@
       top: 1.05rem;
       z-index: 1;
     }
-    .scope-path b { display: block; font-size: .8rem; line-height: 1.35; }
-    .scope-path small { color: var(--muted); display: block; font-size: .76rem; line-height: 1.5; margin-top: .65rem; }
+    .scope-path b { display: block; font-size: .72rem; line-height: 1.35; }
+    .scope-path small { color: var(--muted); display: block; font-size: .61rem; line-height: 1.5; margin-top: .65rem; }
     .scope-taps { list-style: none; margin: 1.15rem 0 0; padding: 0; }
-    .scope-taps li { border-top: 1px solid rgba(255,255,255,.13); font-size: .76rem; line-height: 1.52; padding: .72rem 0; }
+    .scope-taps li { border-top: 1px solid rgba(255,255,255,.13); font-size: .64rem; line-height: 1.52; padding: .72rem 0; }
     .scope-taps li:last-child { padding-bottom: 0; }
-    .scope-taps strong { color: #8cd7b9; display: block; font-size: .78rem; margin-bottom: .2rem; }
+    .scope-taps strong { color: #8cd7b9; display: block; font-size: .66rem; margin-bottom: .2rem; }
     .scope-system-verdict {
       align-items: start;
       background: var(--mint-soft);
@@ -1698,9 +1698,9 @@
       margin-top: 1rem;
       padding: 1.25rem 1.4rem;
     }
-    .scope-system-verdict p { color: var(--navy-2); font-size: .76rem; line-height: 1.62; margin: 0; }
-    .scope-system-verdict small { color: var(--muted); display: block; font-size: .76rem; grid-column: 2; line-height: 1.5; }
-    .scope-study-sources { color: var(--muted); font-size: .76rem; line-height: 1.65; margin: 1rem 0 0; }
+    .scope-system-verdict p { color: var(--navy-2); font-size: .7rem; line-height: 1.62; margin: 0; }
+    .scope-system-verdict small { color: var(--muted); display: block; font-size: .6rem; grid-column: 2; line-height: 1.5; }
+    .scope-study-sources { color: var(--muted); font-size: .62rem; line-height: 1.65; margin: 1rem 0 0; }
     .scope-study-sources a { color: var(--navy-2); }
 
     @media (max-width: 980px) {
@@ -1737,7 +1737,7 @@
       letter-spacing: -.05em;
     }
     .metrics span { display: block; font-size: .84rem; font-weight: 720; line-height: 1.45; margin-top: .45rem; }
-    .metrics small { color: var(--muted); display: block; font-size: .76rem; line-height: 1.45; margin-top: 1.1rem; }
+    .metrics small { color: var(--muted); display: block; font-size: .68rem; line-height: 1.45; margin-top: 1.1rem; }
 
     section { padding-block: clamp(6rem, 10vw, 9rem); }
     .section-intro {
@@ -1782,15 +1782,15 @@
     .stage-tabs button.active { background: var(--navy); color: var(--white); }
     .stage-tabs button span, .stage-tabs button strong, .stage-tabs button small { display: block; }
     .stage-tabs button span {
-      color: var(--copper-2);
+      color: var(--copper);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .72rem;
+      font-size: .66rem;
       margin-bottom: 1.7rem;
     }
     .stage-tabs button.active span { color: #ed9d75; }
     .stage-tabs button strong { font-size: .8rem; }
-    .stage-tabs button small { color: var(--muted); font-size: .76rem; line-height: 1.4; margin-top: .35rem; }
-    .stage-tabs button.active small { color: rgba(255,255,255,.64); }
+    .stage-tabs button small { color: var(--muted); font-size: .62rem; line-height: 1.4; margin-top: .35rem; }
+    .stage-tabs button.active small { color: rgba(255,255,255,.58); }
     .stage-panel {
       background: var(--paper-2);
       display: grid;
@@ -1813,7 +1813,7 @@
     dt {
       color: var(--copper-2);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .67rem;
       font-weight: 800;
       letter-spacing: .08em;
       margin-bottom: .6rem;
@@ -1838,7 +1838,7 @@
     .demo > span {
       color: #ed9d75;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .68rem;
     }
     .demo h3 {
       font-family: "Iowan Old Style", Baskerville, Georgia, serif;
@@ -1851,7 +1851,7 @@
     .demo p { color: rgba(255,255,255,.68); font-size: .9rem; line-height: 1.7; }
     .demo ul { list-style: none; margin: 1.8rem 0 0; padding: 0; }
     .demo li { border-top: 1px solid rgba(255,255,255,.16); color: #bde6d6; font-size: .76rem; padding: .75rem 0; }
-    .demo a { bottom: 2rem; color: var(--white); font-size: .76rem; font-weight: 760; position: absolute; text-decoration: underline; text-underline-offset: 4px; }
+    .demo a { bottom: 2rem; color: var(--white); font-size: .75rem; font-weight: 760; position: absolute; text-decoration: underline; text-underline-offset: 4px; }
 
     .evidence-tabs { display: flex; gap: .55rem; margin-top: 4rem; overflow-x: auto; }
     .evidence-tabs button {
@@ -1860,7 +1860,7 @@
       color: var(--muted);
       cursor: pointer;
       flex: 0 0 auto;
-      font-size: .76rem;
+      font-size: .75rem;
       font-weight: 760;
       padding: .8rem 1rem;
     }
@@ -1892,7 +1892,7 @@
     .visual-kicker {
       color: var(--muted);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .62rem;
       letter-spacing: .08em;
       text-transform: uppercase;
     }
@@ -1900,7 +1900,7 @@
       background: #f0d9ce;
       color: var(--copper-2);
       display: inline-block;
-      font-size: .7rem;
+      font-size: .62rem;
       font-weight: 800;
       margin-top: .6rem;
       padding: .35rem .55rem;
@@ -1912,18 +1912,18 @@
     .gate-row span {
       border: 1px solid var(--navy);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .65rem;
       padding: .45rem;
     }
     .compare-bars { margin-top: 2rem; }
     .bar-row { align-items: center; display: grid; gap: .7rem; grid-template-columns: 3rem 1fr 3rem; margin-top: .6rem; }
-    .bar-row span { font-size: .7rem; }
+    .bar-row span { font-size: .65rem; }
     .bar { background: var(--paper-2); height: 14px; overflow: hidden; }
     .bar i { background: var(--mint); display: block; height: 100%; }
     .bar-row:nth-child(2) .bar i { background: var(--copper); }
     .service-demo { display: grid; gap: .8rem; grid-template-columns: repeat(3, 1fr); margin-top: 2rem; }
     .service-demo div { background: var(--paper); min-height: 78px; padding: .8rem; }
-    .service-demo span { color: var(--copper-2); display: block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; }
+    .service-demo span { color: var(--copper-2); display: block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .58rem; }
     .service-demo strong { display: block; font-size: .7rem; margin-top: .65rem; }
     .waveform { background: #061b2c; height: 250px; margin-top: 1.6rem; overflow: hidden; padding: 1rem; position: relative; }
     .waveform-grid {
@@ -1953,11 +1953,11 @@
     .evidence-copy { align-self: center; padding: 3rem; }
     .evidence-copy > p { color: var(--navy-2); line-height: 1.72; }
     .boundary {
+      border-left: 3px solid var(--copper);
       margin-top: 2rem;
-      padding: .8rem 1rem;
-      border: 1px solid var(--copper);
+      padding: .2rem 0 .2rem 1rem;
     }
-    .boundary strong { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; }
+    .boundary strong { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .65rem; letter-spacing: .08em; text-transform: uppercase; }
     .boundary p { color: var(--muted); font-size: .82rem; line-height: 1.55; margin: .45rem 0 0; }
 
     .levels {
@@ -1980,9 +1980,9 @@
     .levels button.active { background: var(--mint-soft); box-shadow: inset 0 -5px var(--mint); }
     .levels button.pending { background-image: repeating-linear-gradient(135deg, transparent, transparent 8px, rgba(197,95,52,.05) 8px, rgba(197,95,52,.05) 16px); }
     .levels span, .levels strong, .levels small { display: block; }
-    .levels span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; margin-bottom: 1.7rem; }
-    .levels strong { font-size: .8rem; }
-    .levels small { color: var(--muted); font-size: .76rem; margin-top: .35rem; }
+    .levels span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .64rem; margin-bottom: 1.7rem; }
+    .levels strong { font-size: .75rem; }
+    .levels small { color: var(--muted); font-size: .59rem; margin-top: .35rem; }
     .level-panel {
       background: var(--navy);
       color: var(--white);
@@ -2010,7 +2010,7 @@
       min-height: 230px;
       padding: 1.6rem;
     }
-    .qualities article > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; }
+    .qualities article > span { color: var(--copper); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .65rem; }
     .qualities h3 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 1.55rem; font-weight: 500; margin: 3rem 0 .7rem; }
     .qualities p { color: var(--muted); font-size: .8rem; line-height: 1.6; }
 
@@ -2028,7 +2028,7 @@
     .closing .button.secondary { border-color: rgba(255,255,255,.5); color: var(--white); }
     footer { align-items: flex-end; background: #051b2b; color: var(--white); display: flex; justify-content: space-between; padding-block: 3rem; }
     footer strong, footer small { display: block; }
-    footer small, footer p { color: rgba(255,255,255,.64); font-size: .76rem; }
+    footer small, footer p { color: rgba(255,255,255,.48); font-size: .65rem; }
     footer p { max-width: 460px; text-align: right; }
     footer a { color: rgba(255,255,255,.78); text-underline-offset: .18em; }
 
@@ -2135,7 +2135,7 @@
       header { min-height: 72px; }
       .header-actions { gap: .6rem; }
       nav { display: none; }
-      .github-top { font-size: .7rem; min-height: 36px; padding: .45rem .65rem; }
+      .github-top { font-size: .62rem; min-height: 36px; padding: .45rem .65rem; }
       .hero { min-height: auto; padding-block: 4rem; }
       h1 { font-size: clamp(3rem, 15vw, 4.4rem); }
       .hero-card { min-height: 455px; }
@@ -2268,17 +2268,6 @@
       nav { display: flex; width: 100%; }
       .github-top { align-self: flex-start; }
     }
-
-    /* polish · browser surfaces (selection, focus ring, underline offset, tabular numerals, wrapping) */
-    ::selection { background: rgba(37,122,100,.22); color: var(--navy, var(--ink, #08263e)); }
-    :focus-visible { outline: 2px solid var(--mint, #257a64); outline-offset: 3px; }
-    a { text-underline-offset: .16em; text-decoration-thickness: 1px; }
-    code, dd, td, .metrics strong { font-variant-numeric: tabular-nums; }
-    p, li, dd { text-wrap: pretty; }
-    h1, h2, h3, h4 { text-wrap: balance; }
-    /* pre-existing defect: <g class="node"> stroke was inherited by its <text> children */
-    .photon-event-svg text { stroke: none; }
-
   </style>
 </head>
 <body class="detail-page page-scaleup">
@@ -2293,8 +2282,8 @@
         <a href="scope.html">Timing</a>
         <a href="architecture.html">Architecture</a>
         <a href="verification.html">Verification</a>
-        <a href="calibration.html">Calibration</a>
         <a href="fullstack.html">Full stack</a>
+        <a href="calibration.html">Calibration</a>
         <a href="scaleup.html" aria-current="page">How to scale up</a>
       </nav>
       <a class="github-top" href="https://github.com/Yueh-H" target="_blank" rel="noopener" aria-label="Open Jen-Yueh Hsiao's GitHub profile">GitHub profile <span aria-hidden="true">↗</span></a>
@@ -2306,11 +2295,10 @@
       <div class="priority-intro">
         <div>
           <p class="eyebrow">Quantum Control Software Engineer</p>
-          <h1>Deterministic quantum control <em>from pulse intent to measurement-ready evidence.</em></h1>
+          <h1>Trapped-ion control software <em>from pulse intent to measurable evidence.</em></h1>
         </div>
         <p>
-          Python control software for pulse compilation, FPGA-timed execution, AWG/DDS adapters,
-          instrument automation, photon acquisition and fail-closed verification.
+          Deterministic timing, hardware adapters, photon acquisition, and evidence-gated calibration.
         </p>
       </div>
 
@@ -2912,39 +2900,39 @@
       <div class="shell">
         <div class="pillar-head">
           <div>
-            <p class="eyebrow">06 · How to scale up</p>
-            <h2>Scale by keeping each controller's job small.</h2>
+            <p class="eyebrow">05 · How to scale up</p>
+            <h2>Scale the software by bounding what each controller must own.</h2>
           </div>
           <div>
-            <p>A global registry can describe thousands of qubits, but one real-time controller should load only the qubits and operations needed for its current shot. Modules, zones and photonic links each keep their own timing, calibration and run records.</p>
-            <span class="claim-tag">10,000-qubit profile built locally</span>
-            <span class="claim-tag planned">Physical multi-module throughput: not measured</span>
+            <p>Thousands of registered qubits are a global configuration problem; deterministic execution is a bounded working-set problem. Modules, zones and photonic links scale through explicit contracts, local calibration ownership and run-scoped evidence.</p>
+            <span class="claim-tag">10K profile tested locally</span>
+            <span class="claim-tag planned">Physical multi-module throughput: N/R</span>
           </div>
         </div>
 
         <section class="scale-envelope" id="software-scale-envelope" aria-labelledby="scale-envelope-title">
           <div class="scale-envelope-head">
             <div>
-              <p class="scale-envelope-kicker">SOFTWARE-ONLY SCALE TEST</p>
-              <h3 id="scale-envelope-title">Register thousands of qubits; execute only a bounded subset.</h3>
-              <p>The software separates the <strong>full qubit registry</strong> from the <strong>smaller set used in one shot</strong>. Each module, zone or photonic link gets its own bounded execution path.</p>
+              <p class="scale-envelope-kicker">SOFTWARE SCALE ENVELOPE · ESTIMATE</p>
+              <h3 id="scale-envelope-title">Thousands of registered qubits—through sharded control, not one giant shot.</h3>
+              <p>The software separates the <strong>global inventory</strong> from the <strong>active real-time working set</strong>. A registry may describe thousands of calibrated addresses while each module, zone or photonic link owns a bounded execution lane.</p>
               <div class="scale-presets" aria-label="Qubit scale scenarios">
                 <button class="scale-preset" type="button" data-scale-preset="1000" aria-pressed="false">1K QUBITS</button>
                 <button class="scale-preset active" type="button" data-scale-preset="3000" aria-pressed="true">3K QUBITS</button>
                 <button class="scale-preset" type="button" data-scale-preset="10000" aria-pressed="false">10K QUBITS</button>
               </div>
             </div>
-            <p><strong>Tested here:</strong> the Python model built and serialized profiles with 1,000, 3,000 and 10,000 registered qubits. <strong>Not tested:</strong> controller fan-out, AWG/FPGA throughput, calibration convergence, network latency, detector bandwidth or simultaneous control of physical ions.</p>
+            <p><strong>What is evidenced:</strong> the current Python profile model was locally constructed and serialized at 1K, 3K and 10K qubits. <strong>What remains N/R:</strong> controller fan-out, AWG/FPGA throughput, calibration convergence, network latency, detector bandwidth and simultaneous physical-ion operation.</p>
           </div>
 
           <div class="scale-envelope-controls" aria-label="Software scale estimator controls">
             <div class="scale-control">
-              <label for="scale-total-qubits">QUBITS IN THE GLOBAL REGISTRY</label>
+              <label for="scale-total-qubits">GLOBAL REGISTERED QUBITS</label>
               <input id="scale-total-qubits" type="range" min="100" max="10000" step="100" value="3000">
-              <output id="scale-total-qubits-value" for="scale-total-qubits">3,000 registered qubits</output>
+              <output id="scale-total-qubits-value" for="scale-total-qubits">3,000 qubits</output>
             </div>
             <div class="scale-control">
-              <label for="scale-module-size">QUBITS PER MODULE OR ZONE</label>
+              <label for="scale-module-size">QUBITS PER MODULE / ZONE</label>
               <select id="scale-module-size">
                 <option value="32">32 qubits</option>
                 <option value="64" selected>64 qubits</option>
@@ -2953,74 +2941,74 @@
               <output id="scale-module-size-value" for="scale-module-size">64 per module</output>
             </div>
             <div class="scale-control">
-              <label for="scale-active-modules">MODULES ACTIVE IN ONE SHOT</label>
+              <label for="scale-active-modules">CONCURRENT ACTIVE MODULES</label>
               <input id="scale-active-modules" type="range" min="1" max="16" step="1" value="4">
-              <output id="scale-active-modules-value" for="scale-active-modules">4 modules selected</output>
+              <output id="scale-active-modules-value" for="scale-active-modules">4 active modules</output>
             </div>
             <div class="scale-control">
-              <label for="scale-ops-per-qubit">OPERATIONS PER ACTIVE QUBIT</label>
+              <label for="scale-ops-per-qubit">NATIVE OPS / ACTIVE QUBIT</label>
               <select id="scale-ops-per-qubit">
                 <option value="4">4 operations</option>
                 <option value="8" selected>8 operations</option>
                 <option value="16">16 operations</option>
               </select>
-              <output id="scale-ops-per-qubit-value" for="scale-ops-per-qubit">8 operations per qubit</output>
+              <output id="scale-ops-per-qubit-value" for="scale-ops-per-qubit">8 ops / qubit</output>
             </div>
           </div>
 
           <div class="scale-results" aria-live="polite">
-            <div class="scale-result"><span>GLOBAL REGISTRY</span><strong id="scale-total-result">3,000</strong><small>registered qubits</small></div>
-            <div class="scale-result"><span>MODULES NEEDED</span><strong id="scale-module-result">47</strong><small>at 64 qubits per module</small></div>
-            <div class="scale-result"><span>QUBITS IN THIS SHOT</span><strong id="scale-active-result">256</strong><small>active at the same time</small></div>
-            <div class="scale-result"><span>OPERATIONS IN THIS SHOT</span><strong id="scale-ops-result">2,048</strong><small>estimated native operations</small></div>
-            <div class="scale-result"><span>PROFILE FILE</span><strong id="scale-profile-result">367.6 KiB</strong><small>local linear estimate</small></div>
+            <div class="scale-result"><span>GLOBAL INVENTORY</span><strong id="scale-total-result">3,000</strong><small>qubit descriptors</small></div>
+            <div class="scale-result"><span>MODULE SHARDS</span><strong id="scale-module-result">47</strong><small>at 64 qubits / module</small></div>
+            <div class="scale-result"><span>ACTIVE SHOT SET</span><strong id="scale-active-result">256</strong><small>qubits admitted concurrently</small></div>
+            <div class="scale-result"><span>SHOT PLAN</span><strong id="scale-ops-result">2,048</strong><small>estimated native operations</small></div>
+            <div class="scale-result"><span>PROFILE JSON</span><strong id="scale-profile-result">367.6 KiB</strong><small>empirical linear estimate</small></div>
           </div>
 
           <div class="scale-topology" aria-label="Sharded scale architecture">
             <article class="scale-topology-stage">
               <span>01 · GLOBAL REGISTRY</span>
-              <strong id="scale-topology-registry">3,000 qubit records</strong>
-              <p>Each record holds a stable ID, address, calibration reference and module owner. Qubit count does not create new branches in the run logic.</p>
+              <strong id="scale-topology-registry">3,000 typed qubit records</strong>
+              <p>Stable IDs, addresses, calibration references and module ownership—not one object per orchestration branch.</p>
             </article>
             <article class="scale-topology-stage">
-              <span>02 · MODULES</span>
-              <strong id="scale-topology-modules">47 modules</strong>
+              <span>02 · MODULE SHARDS</span>
+              <strong id="scale-topology-modules">47 bounded modules</strong>
               <div class="scale-module-grid" id="scale-module-grid" aria-hidden="true"></div>
             </article>
             <article class="scale-topology-stage">
-              <span>03 · ONE SHOT</span>
+              <span>03 · ACTIVE WORKING SET</span>
               <strong id="scale-topology-active">4 modules · 256 qubits</strong>
-              <p>Only the selected modules enter the deterministic shot. Inactive modules do not add state to the real-time controller.</p>
+              <p>Only admitted lanes enter the deterministic shot; inactive modules do not inflate hard-real-time state.</p>
             </article>
             <article class="scale-topology-stage">
-              <span>04 · RUN RECORD</span>
-              <strong>One traceable record per run</strong>
-              <p>The record keeps the configuration hash, active topology, readbacks, timing captures, counts, failures and limitations together.</p>
+              <span>04 · RUN EVIDENCE</span>
+              <strong>One traceable bundle per run</strong>
+              <p>Configuration hash, active topology, readbacks, timing captures, counts, failures and limitations remain attributable.</p>
             </article>
           </div>
 
           <div class="scale-claim-grid">
             <article class="scale-claim implemented">
               <span>IMPLEMENTED · SOURCE-BACKED</span>
-              <h4>Add qubits through data, not code branches</h4>
-              <p><code>magic_reference(n_qubits)</code> and <code>raman_reference(n_qubits)</code> build typed calibration records for any requested size. Registries and adapters keep the topology out of the shot logic.</p>
+              <h4>Data-driven profile growth</h4>
+              <p><code>magic_reference(n_qubits)</code> and <code>raman_reference(n_qubits)</code> construct typed calibration records without qubit-count branches. Registry, adapter and evidence seams keep topology outside shot orchestration.</p>
             </article>
             <article class="scale-claim capped">
               <span>CURRENT EXPLICIT CAPS</span>
-              <h4>Put clear limits on expensive tools</h4>
-              <p>The dense statevector simulator stops above 12 qubits. The circuit SVG renderer stops above 64 qubits or 1,000 operations. These are limits of those tools, not of the registry.</p>
+              <h4>Bound expensive views deliberately</h4>
+              <p>The dense statevector simulator fails closed above 12 qubits; the circuit SVG renderer caps input at 64 qubits and 1,000 operations. These are local tool limits—not the registry envelope.</p>
             </article>
             <article class="scale-claim target">
               <span>ARCHITECTURE TARGET · NOT DEMONSTRATED</span>
-              <h4>Use modules or zones for physical scale</h4>
-              <p>Each controller, shuttling zone or photonic module needs its own capability, schedule and run-record contract. Module size and concurrency must come from hardware measurements, not this portfolio estimate.</p>
+              <h4>Thousands across modules or zones</h4>
+              <p>Scale through bounded controllers, shuttling zones or photonic modules, each with capability, scheduling and evidence contracts. Exact module size and concurrent lanes must come from measured hardware limits—not a portfolio estimate.</p>
             </article>
           </div>
 
           <div class="scale-benchmark">
             <div class="scale-benchmark-head">
-              <div><span>LOCAL SYNTHETIC BENCHMARK · 7-RUN MEDIAN</span><h4>Build time grew roughly linearly at the tested sizes.</h4></div>
-              <p>This local test used Apple Silicon, one Python process, the MAGIC reference profile, JSON serialization and a two-operation compile on the final qubit. These numbers describe this test, not production hardware throughput.</p>
+              <div><span>LOCAL SYNTHETIC BENCHMARK · 7-RUN MEDIAN</span><h4>Profile construction is linear at the tested sizes.</h4></div>
+              <p>Apple Silicon host, Python process, MAGIC reference profile, JSON serialization and a sparse two-operation compile targeting the final qubit. Values characterize this run—not production throughput.</p>
             </div>
             <div class="scale-benchmark-scroll">
               <table class="scale-benchmark-table">
@@ -3039,16 +3027,16 @@
             </div>
           </div>
 
-          <p class="scale-envelope-boundary"><strong>What this test proves:</strong> the current Python model can build and serialize a 10,000-qubit profile, and host-side compile time grew roughly linearly for the sparse workloads tested. It does <strong>not</strong> prove 10,000 simultaneous control channels, real-time scheduling, calibration convergence, detector bandwidth or physical-ion operation. Those require tests on the actual backend and measured electrical signals.</p>
+          <p class="scale-envelope-boundary"><strong>Claim boundary:</strong> this demonstrates that the current Python data model can construct and serialize a 10,000-qubit profile and that tested host-side compilation grows approximately linearly with sparse addresses and operation count. It does <strong>not</strong> prove 10,000 simultaneous control channels, real-time scheduling, calibration convergence, readout bandwidth or physical-ion operation. Those require backend-specific load tests and measured electrical evidence.</p>
         </section>
 
         <div class="growth-path" aria-label="Qubit scaling strategy">
-          <div><span>CURRENT CONTROL MODEL</span><strong>One control region</strong><small>Registries describe qubits, pairs, PMTs and calibration values.</small></div>
-          <div><span>EXTENSION TARGET</span><strong>Multiple shuttling zones</strong><small>A transport adapter owns the schedule, timing and hand-off record.</small></div>
-          <div><span>EXTENSION TARGET</span><strong>Photonic module link</strong><small>A typed execution and readout path records each remote-entanglement herald.</small></div>
+          <div><span>CURRENT CONTROL MODEL</span><strong>Single control region</strong><small>Registry-driven qubit, pair, PMT and calibration contracts.</small></div>
+          <div><span>EXTENSION TARGET</span><strong>Multi-zone shuttling</strong><small>Transport plan becomes a scheduled adapter with explicit timing and hand-off evidence.</small></div>
+          <div><span>EXTENSION TARGET</span><strong>Photonic module link</strong><small>Remote entanglement becomes another typed execution/readout lane with heralding provenance.</small></div>
         </div>
 
-        <p class="scale-envelope-boundary"><strong>Scale-up rule:</strong> add a module by registering its topology, capabilities and hand-off record. Keep each shot within measured controller, transport and readout limits. A large software registry does not prove simultaneous physical control.</p>
+        <p class="scale-envelope-boundary"><strong>Scale-up rule:</strong> add modules by registering topology, capabilities and hand-off evidence; keep the active shot set bounded by measured controller, transport and readout limits. A large registry is software evidence—not a claim of simultaneous physical control.</p>
       </div>
     </section>
 
@@ -3340,7 +3328,7 @@
 
   <footer class="shell">
     <div><strong>Jen-Yueh Hsiao</strong><small>Quantum Control Software Engineer</small></div>
-    <p><a href="https://github.com/Yueh-H">GitHub profile</a> · <a href="https://scholar.google.com/citations?user=HxzfXY4AAAAJ&amp;hl=en">Google Scholar</a> · <a href="mailto:astion1128@gmail.com">Contact</a><br>Independent clean-room portfolio · no physical-ion result is claimed here.</p>
+    <p><a href="https://github.com/Yueh-H">GitHub profile</a> · <a href="https://scholar.google.com/citations?user=HxzfXY4AAAAJ&amp;hl=en">Google Scholar</a> · <a href="mailto:astion1128@gmail.com">Contact</a><br>Independent clean-room portfolio · physical-ion verified capability count: 0.</p>
   </footer>
 
   <script>
@@ -3696,17 +3684,17 @@
         const shotOperations = activeQubits * opsPerQubit;
         const profileBytes = totalQubits * empiricalProfileBytesPerQubit;
 
-        document.getElementById("scale-total-qubits-value").textContent = `${formatInteger(totalQubits)} registered qubits`;
+        document.getElementById("scale-total-qubits-value").textContent = `${formatInteger(totalQubits)} qubits`;
         document.getElementById("scale-module-size-value").textContent = `${moduleSize} per module`;
-        document.getElementById("scale-active-modules-value").textContent = `${activeModules} module${activeModules === 1 ? "" : "s"} selected`;
-        document.getElementById("scale-ops-per-qubit-value").textContent = `${opsPerQubit} operations per qubit`;
+        document.getElementById("scale-active-modules-value").textContent = `${activeModules} active module${activeModules === 1 ? "" : "s"}`;
+        document.getElementById("scale-ops-per-qubit-value").textContent = `${opsPerQubit} ops / qubit`;
         document.getElementById("scale-total-result").textContent = formatInteger(totalQubits);
         document.getElementById("scale-module-result").textContent = formatInteger(moduleCount);
         document.getElementById("scale-active-result").textContent = formatInteger(activeQubits);
         document.getElementById("scale-ops-result").textContent = formatInteger(shotOperations);
         document.getElementById("scale-profile-result").textContent = formatBytes(profileBytes);
-        document.getElementById("scale-topology-registry").textContent = `${formatInteger(totalQubits)} qubit records`;
-        document.getElementById("scale-topology-modules").textContent = `${formatInteger(moduleCount)} module${moduleCount === 1 ? "" : "s"}`;
+        document.getElementById("scale-topology-registry").textContent = `${formatInteger(totalQubits)} typed qubit records`;
+        document.getElementById("scale-topology-modules").textContent = `${formatInteger(moduleCount)} bounded module${moduleCount === 1 ? "" : "s"}`;
         document.getElementById("scale-topology-active").textContent = `${activeModules} module${activeModules === 1 ? "" : "s"} · ${formatInteger(activeQubits)} qubits`;
         scalePresetButtons.forEach(button => {
           const selected = Number(button.dataset.scalePreset) === totalQubits;

@@ -5,7 +5,6 @@ from pathlib import Path
 from PIL import Image
 
 from tools.generate_autocalibration_gif import (
-    DEFAULT_OUTPUT,
     FONT_DIR,
     FONT_FILES,
     FRAME_DURATION_MS,
@@ -70,12 +69,3 @@ def test_text_uses_only_the_bundled_fonts() -> None:
         face = font(12, bold=bold, mono=mono)
         assert Path(face.path) == FONT_DIR / name
         assert face.getname()[0] in {"DejaVu Sans", "DejaVu Sans Mono"}
-
-
-def test_committed_gif_is_a_fresh_render_of_the_bundled_fonts(tmp_path: Path) -> None:
-    """The cross-host guarantee: any host with the same Pillow release reproduces the asset."""
-
-    output = tmp_path / "autocalibration-flow.gif"
-    save_gif(output)
-
-    assert output.read_bytes() == DEFAULT_OUTPUT.read_bytes()

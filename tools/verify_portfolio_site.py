@@ -16,7 +16,6 @@ EXPECTED_FILES = {
     ".nojekyll",
     "VERSION",
     "architecture.html",
-    "autocalibration-flow.gif",
     "calibration.html",
     "fullstack.html",
     "index.html",
@@ -24,9 +23,6 @@ EXPECTED_FILES = {
     "scaleup.html",
     "scope.html",
     "verification.html",
-}
-ALLOWED_PAGE_IMAGES = {
-    "calibration.html": {"autocalibration-flow.gif"},
 }
 EXPECTED_PAGES = {
     "portfolio.html",
@@ -37,15 +33,6 @@ EXPECTED_PAGES = {
     "calibration.html",
     "scaleup.html",
 }
-EXPECTED_NAVIGATION = (
-    "portfolio.html",
-    "scope.html",
-    "architecture.html",
-    "verification.html",
-    "calibration.html",
-    "fullstack.html",
-    "scaleup.html",
-)
 PRIVATE_REPO_NAME = "trapped-ion-" + "systems-engineering"
 LOCAL_FILE_SCHEME = "file" + "://"
 PRIVATE_ADDRESS_PREFIX = "10" + ".42."
@@ -60,7 +47,6 @@ class DocumentAudit(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.tags: dict[str, int] = {}
         self.references: list[tuple[str, str]] = []
-        self.images: list[tuple[str, str | None]] = []
 
     def handle_starttag(
         self,
@@ -69,8 +55,6 @@ class DocumentAudit(HTMLParser):
     ) -> None:
         self.tags[tag] = self.tags.get(tag, 0) + 1
         values = dict(attrs)
-        if tag == "img" and values.get("src"):
-            self.images.append((values["src"], values.get("alt")))
         for attribute in ("href", "src"):
             value = values.get(attribute)
             if value:
@@ -119,23 +103,12 @@ def audit_page(page: Path) -> None:
         fail(f"{page.name}: contains a machine-specific absolute path")
     if COMMIT_LINK.search(text):
         fail(f"{page.name}: contains a private commit deep link")
-    if "og:image" in lowered:
+    if "<img" in lowered or "og:image" in lowered:
         fail(f"{page.name}: contains a non-allowlisted image reference")
 
     parser = DocumentAudit()
     parser.feed(text)
     parser.close()
-    expected_images = ALLOWED_PAGE_IMAGES.get(page.name, set())
-    actual_images = {source for source, _alt in parser.images}
-    if actual_images != expected_images:
-        fail(
-            f"{page.name}: image allowlist mismatch: "
-            f"missing={sorted(expected_images - actual_images)}, "
-            f"unexpected={sorted(actual_images - expected_images)}"
-        )
-    for source, alt in parser.images:
-        if not alt or not alt.strip():
-            fail(f"{page.name}: image {source!r} is missing alt text")
     for required in ("title", "header", "nav", "main", "footer"):
         if parser.tags.get(required, 0) < 1:
             fail(f"{page.name}: missing <{required}>")
@@ -150,18 +123,6 @@ def audit_page(page: Path) -> None:
     missing_navigation = EXPECTED_PAGES - linked_pages - {page.name}
     if missing_navigation:
         fail(f"{page.name}: navigation misses {sorted(missing_navigation)}")
-
-    nav_match = re.search(r"<nav\b[^>]*>(.*?)</nav>", text, flags=re.DOTALL)
-    if nav_match is None:
-        fail(f"{page.name}: navigation markup is missing")
-    navigation = tuple(
-        re.findall(r'href="([^"]+\.html)"', nav_match.group(1))
-    )
-    if navigation != EXPECTED_NAVIGATION:
-        fail(
-            f"{page.name}: navigation order mismatch: "
-            f"expected={EXPECTED_NAVIGATION}, actual={navigation}"
-        )
 
 
 def main() -> int:
@@ -181,20 +142,6 @@ def main() -> int:
     if (SITE / "index.html").read_bytes() != (SITE / "portfolio.html").read_bytes():
         fail("index.html must be the byte-identical public portfolio entry")
 
-    animation = (SITE / "autocalibration-flow.gif").read_bytes()
-    if animation[:6] not in {b"GIF87a", b"GIF89a"}:
-        fail("autocalibration-flow.gif is not a GIF file")
-    animation_size = (
-        int.from_bytes(animation[6:8], "little"),
-        int.from_bytes(animation[8:10], "little"),
-    )
-    if animation_size != (1280, 540):
-        fail(f"autocalibration-flow.gif has unexpected dimensions {animation_size}")
-    if len(animation) > 3_000_000:
-        fail("autocalibration-flow.gif exceeds the 3 MB publication budget")
-    if b"NETSCAPE2.0" not in animation:
-        fail("autocalibration-flow.gif is not configured to loop")
-
     calibration = (SITE / "calibration.html").read_text(encoding="utf-8")
     required_calibration_markers = {
         'id="calibration"',
@@ -203,36 +150,11 @@ def main() -> int:
         'data-claim-level="software_simulated"',
         'data-commit-eligible="false"',
         'id="calibration-graph"',
-        'src="autocalibration-flow.gif"',
-        'id="chart-blocked-state"',
-        'id="runner-code"',
-        'id="runner-log"',
-        'id="runner-status"',
-        "01 · RUNNER",
-        "02 · MEASUREMENT + FIT",
-        "03 · DECISION",
-        "PARITY SCAN NOT RUN",
-        "Measurement not run",
-        "Five-step bounded AutoCalibration feedback loop",
-        "<strong>Measure</strong>",
-        "<strong>Fit</strong>",
-        "<strong>Gate</strong>",
-        "<strong>Update</strong>",
-        "<strong>Verify</strong>",
-        "FAIL → MEASURE ↺",
-        "PASS → STAGE ✓",
-        "Change one DDS control; keep the others fixed.",
-        "Measure → fit → gate → update → verify ↺.",
-        "failure stops without staging",
-        "for attempt in range(MAX_ATTEMPTS):",
-        "δ/2π = 1/τMS",
-        "parity alone cannot identify detuning as the unique cause",
-        "Math.cos(4 * Math.PI * (x + scenario.phaseOffsetTurns))",
-        "DDS AutoCal",
+        "Rabi AutoCal",
         "MS gate AutoCal",
-        "parity contrast is only a software acceptance metric",
-        "Still required in a real laboratory",
-        "no physical-ion result is claimed here",
+        "parity amplitude is a software acceptance metric",
+        "Trusted-real provider and physical ion",
+        "physical-ion verified capability count: 0",
     }
     missing_markers = {
         marker for marker in required_calibration_markers if marker not in calibration

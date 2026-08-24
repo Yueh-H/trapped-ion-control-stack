@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <title>Timing Validation · Jen-Yueh Hsiao</title>
-  <meta name="description" content="How to verify trapped-ion pulse timing with an oscilloscope: expected signals, timing checks, diagnostic points and clear limits on what the measurement proves.">
+  <meta name="description" content="Measurement-aware timing validation for trapped-ion control: pulse intent, oscilloscope acceptance criteria, diagnostic taps and evidence boundaries.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Timing Validation · Jen-Yueh Hsiao">
-  <meta property="og:description" content="A plain-English guide to the signals an oscilloscope must confirm before trapped-ion pulse timing is considered verified.">
+  <meta property="og:description" content="Measurement-aware pulse timing, oscilloscope acceptance criteria and honest electrical evidence boundaries.">
   <meta name="twitter:card" content="summary_large_image">
   <style>
     :root {
@@ -23,7 +23,7 @@
       --mint-soft: #dcebe4;
       --violet: #6653a4;
       --violet-soft: #ebe6f7;
-      --muted: #4d5f6b;
+      --muted: #5c6e7a;
       --line: rgba(8, 38, 62, .17);
       --shadow: 0 24px 70px rgba(8, 38, 62, .12);
     }
@@ -45,9 +45,9 @@
     .eyebrow, .label {
       color: var(--copper-2);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .74rem;
-      font-weight: 700;
-      letter-spacing: .1em;
+      font-size: .72rem;
+      font-weight: 800;
+      letter-spacing: .14em;
       text-transform: uppercase;
     }
 
@@ -60,12 +60,12 @@
     .identity { text-decoration: none; }
     .identity strong, .identity small { display: block; }
     .identity strong { font-size: .93rem; letter-spacing: -.02em; }
-    .identity small { color: var(--muted); font-size: .76rem; margin-top: .18rem; }
+    .identity small { color: var(--muted); font-size: .66rem; margin-top: .18rem; }
     .header-actions { align-items: center; display: flex; gap: 1.2rem; }
     nav { display: flex; gap: 1.05rem; }
     nav a {
       color: var(--muted);
-      font-size: .76rem;
+      font-size: .73rem;
       font-weight: 700;
       text-decoration: none;
     }
@@ -77,7 +77,7 @@
       border: 1px solid var(--navy);
       color: var(--white);
       display: inline-flex;
-      font-size: .72rem;
+      font-size: .7rem;
       font-weight: 800;
       gap: .45rem;
       min-height: 38px;
@@ -142,7 +142,7 @@
     .hero-card::before {
       background: linear-gradient(90deg, var(--copper), #e28c63);
       content: "";
-      height: 1px;
+      height: 5px;
       left: 0;
       position: absolute;
       right: 0;
@@ -187,13 +187,13 @@
     .hero-card li span {
       color: #ed9d75;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .72rem;
+      font-size: .68rem;
     }
     .snapshot {
       bottom: 1.7rem;
-      color: rgba(255,255,255,.64);
+      color: rgba(255,255,255,.58);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .65rem;
       left: 2rem;
       position: absolute;
     }
@@ -242,10 +242,10 @@
       padding: 1.15rem;
       position: relative;
     }
-    .expertise-boundary-card::before { background: var(--boundary-color); content: ""; height: 1px; left: 0; position: absolute; right: 0; top: 0; }
-    .expertise-boundary-card > span { color: var(--boundary-color); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 850; letter-spacing: .1em; }
+    .expertise-boundary-card::before { background: var(--boundary-color); content: ""; height: 4px; left: 0; position: absolute; right: 0; top: 0; }
+    .expertise-boundary-card > span { color: var(--boundary-color); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .6rem; font-weight: 850; letter-spacing: .1em; }
     .expertise-boundary-card strong { display: block; font-size: .9rem; line-height: 1.35; margin-top: 1.3rem; }
-    .expertise-boundary-card p { color: var(--muted); font-size: .76rem; line-height: 1.62; margin: .7rem 0 0; }
+    .expertise-boundary-card p { color: var(--muted); font-size: .7rem; line-height: 1.62; margin: .7rem 0 0; }
     .signal-grid {
       border-left: 1px solid var(--line);
       border-top: 1px solid var(--line);
@@ -266,11 +266,11 @@
       transition: background 160ms ease, transform 160ms ease;
     }
     .signal-card:hover, .signal-card:focus-visible { background: var(--white); transform: translateY(-3px); }
-    .signal-card::before { background: var(--signal-color); content: ""; height: 1px; left: 0; position: absolute; right: 0; top: 0; }
+    .signal-card::before { background: var(--signal-color); content: ""; height: 4px; left: 0; position: absolute; right: 0; top: 0; }
     .signal-card .signal-number {
       color: var(--signal-color);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .66rem;
       font-weight: 850;
       letter-spacing: .12em;
     }
@@ -279,7 +279,7 @@
     .signal-card .signal-proof {
       color: var(--navy-2);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .58rem;
       font-weight: 750;
       line-height: 1.35;
       margin-top: auto;
@@ -310,7 +310,7 @@
     .scope-frame {
       background: #061724;
       border: 1px solid rgba(126, 198, 170, .25);
-      box-shadow: none;
+      box-shadow: 0 30px 90px rgba(8, 38, 62, .22);
       color: var(--white);
       overflow: hidden;
     }
@@ -332,7 +332,7 @@
     .scope-status {
       color: #8cd7b9;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .66rem;
       letter-spacing: .1em;
     }
     .scope-status i {
@@ -350,7 +350,7 @@
     .scope-controls span {
       color: rgba(255,255,255,.6);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .72rem;
+      font-size: .68rem;
       min-width: 102px;
     }
     .scope-controls button {
@@ -358,7 +358,7 @@
       border: 1px solid rgba(255,255,255,.25);
       color: var(--white);
       cursor: pointer;
-      font-size: .76rem;
+      font-size: .68rem;
       font-weight: 750;
       min-height: 36px;
       padding: .5rem .75rem;
@@ -377,7 +377,7 @@
       background: rgba(255,255,255,.025);
       border: 0;
       border-right: 1px solid rgba(255,255,255,.13);
-      color: rgba(255,255,255,.64);
+      color: rgba(255,255,255,.54);
       cursor: pointer;
       min-height: 62px;
       padding: .65rem .45rem;
@@ -391,16 +391,16 @@
     .scope-stage-strip em {
       border: 1px solid rgba(255,255,255,.22);
       border-radius: 999px;
-      color: rgba(255,255,255,.64);
+      color: rgba(255,255,255,.58);
       display: inline-block;
-      font-size: .6rem;
+      font-size: .48rem;
       font-style: normal;
       margin-left: .32rem;
       padding: .08rem .24rem;
       vertical-align: .08rem;
     }
-    .scope-stage-strip strong { font-size: .78rem; letter-spacing: .02em; }
-    .scope-stage-strip small { color: rgba(255,255,255,.64); font-size: .76rem; margin-top: .22rem; }
+    .scope-stage-strip strong { font-size: .7rem; letter-spacing: .02em; }
+    .scope-stage-strip small { color: rgba(255,255,255,.38); font-size: .58rem; margin-top: .22rem; }
 
     .scope-registry-panel {
       background: #081d2c;
@@ -411,10 +411,10 @@
     .scope-registry-head strong {
       color: #8cd7b9;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .76rem;
+      font-size: .63rem;
       letter-spacing: .08em;
     }
-    .scope-registry-head span { color: rgba(255,255,255,.64); font-size: .7rem; }
+    .scope-registry-head span { color: rgba(255,255,255,.42); font-size: .58rem; }
     .scope-registry-grid {
       display: grid;
       grid-template-columns: 125fr 156fr 408fr 91fr 93fr 127fr;
@@ -426,7 +426,7 @@
       background: rgba(255,255,255,.025);
       border: 1px solid rgba(255,255,255,.12);
       border-right: 0;
-      border-top: 1px solid var(--registry-color);
+      border-top: 3px solid var(--registry-color);
       color: var(--white);
       cursor: pointer;
       min-height: 112px;
@@ -441,14 +441,14 @@
       color: var(--registry-color);
       display: block;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .54rem;
       font-weight: 800;
       letter-spacing: .06em;
     }
     .scope-registry-card > strong { display: block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .72rem; line-height: 1.25; margin-top: .48rem; }
-    .scope-registry-card > strong em { color: rgba(255,255,255,.64); font-size: .62rem; font-style: normal; }
-    .scope-registry-card > small { color: rgba(255,255,255,.64); display: block; font-size: .76rem; line-height: 1.45; margin-top: .34rem; }
-    .scope-registry-card > small:last-child { color: rgba(255,255,255,.64); }
+    .scope-registry-card > strong em { color: rgba(255,255,255,.45); font-size: .48rem; font-style: normal; }
+    .scope-registry-card > small { color: rgba(255,255,255,.52); display: block; font-size: .51rem; line-height: 1.45; margin-top: .34rem; }
+    .scope-registry-card > small:last-child { color: rgba(255,255,255,.34); }
 
     .scope-scroll { overflow-x: auto; }
     .scope-timeline-canvas {
@@ -477,10 +477,10 @@
       width: 100%;
     }
     .scope-label:hover, .scope-label:focus-visible, .scope-label.active { background: rgba(255,255,255,.055); }
-    .scope-label.active { box-shadow: inset 1px 0 var(--channel-color); }
+    .scope-label.active { box-shadow: inset 3px 0 var(--channel-color); }
     .scope-label strong, .scope-label small { display: block; }
-    .scope-label strong { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .78rem; }
-    .scope-label small { color: rgba(255,255,255,.64); font-size: .76rem; margin-top: .2rem; }
+    .scope-label strong { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .67rem; }
+    .scope-label small { color: rgba(255,255,255,.42); font-size: .56rem; margin-top: .2rem; }
     .scope-label > i { background: var(--channel-color); border-radius: 50%; height: 7px; width: 7px; }
     .scope-plot {
       background-color: #061724;
@@ -514,14 +514,14 @@
     .scope-phonon-label {
       fill: rgba(255,255,255,.55);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 9px;
+      font-size: 7px;
       pointer-events: none;
     }
     .scope-wave-channel { fill: none; stroke: var(--channel-color); stroke-width: 2; vector-effect: non-scaling-stroke; }
     .scope-separator { stroke: rgba(255,255,255,.16); stroke-dasharray: 3 5; stroke-width: 1; }
     .scope-cursor {
       background: rgba(255,221,132,.9);
-      box-shadow: none;
+      box-shadow: 0 0 14px rgba(255,221,132,.7);
       height: 100%;
       left: 0;
       pointer-events: none;
@@ -547,12 +547,12 @@
       grid-template-columns: 240px 1fr;
       min-height: 118px;
     }
-    .scope-selection { background: #081d2c; border-right: 1px solid rgba(255,255,255,.13); box-shadow: inset 1px 0 var(--selected-color, #8cd7b9); padding: 1.2rem; }
+    .scope-selection { background: #081d2c; border-right: 1px solid rgba(255,255,255,.13); box-shadow: inset 3px 0 var(--selected-color, #8cd7b9); padding: 1.2rem; }
     .scope-selection span {
       color: var(--selected-color, #8cd7b9);
       display: block;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .58rem;
       letter-spacing: .08em;
       text-transform: uppercase;
     }
@@ -560,7 +560,7 @@
     .scope-selection a {
       color: rgba(255,255,255,.6);
       display: inline-block;
-      font-size: .76rem;
+      font-size: .58rem;
       line-height: 1.4;
       margin-top: .7rem;
       text-decoration-color: rgba(255,255,255,.25);
@@ -569,9 +569,9 @@
     .scope-readout dl div { border-right: 1px solid rgba(255,255,255,.1); padding: 1.15rem; }
     .scope-readout dl div:last-child { border-right: 0; }
     .scope-readout dt {
-      color: rgba(255,255,255,.64);
+      color: rgba(255,255,255,.4);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .57rem;
       letter-spacing: .08em;
       text-transform: uppercase;
     }
@@ -580,28 +580,28 @@
     .scope-legend {
       align-items: center;
       border-top: 1px solid rgba(255,255,255,.1);
-      color: rgba(255,255,255,.64);
+      color: rgba(255,255,255,.55);
       display: flex;
       flex-wrap: wrap;
-      font-size: .7rem;
+      font-size: .61rem;
       gap: .95rem;
       padding: .85rem 1.2rem;
     }
     .scope-legend span { align-items: center; display: inline-flex; gap: .4rem; }
     .scope-legend i { background: var(--channel-color); border-radius: 50%; display: inline-block; height: 7px; width: 7px; }
-    .scope-legend small { color: rgba(255,255,255,.64); margin-left: auto; max-width: 560px; font-size: 1em; }
+    .scope-legend small { color: rgba(255,255,255,.34); margin-left: auto; max-width: 560px; }
     .scope-notation { border-bottom: 1px solid rgba(255,255,255,.1); flex-basis: 100%; line-height: 1.8; margin: 0 0 .15rem; padding: 0 0 .65rem; }
     .scope-notation var { color: #8cd7b9; font-family: "STIX Two Text", "Cambria Math", "Times New Roman", serif; font-size: .78rem; font-style: italic; }
-    .scope-sources { color: var(--muted); font-size: .76rem; line-height: 1.6; margin: 1rem 0 0; }
+    .scope-sources { color: var(--muted); font-size: .68rem; line-height: 1.6; margin: 1rem 0 0; }
     .scope-sources a { color: var(--navy-2); }
     .scope-composite-note {
       background: #fff8e9;
+      border-left: 3px solid #d6a33a;
       color: #65501f;
-      font-size: .78rem;
+      font-size: .72rem;
       line-height: 1.65;
       margin: 1rem 0 0;
       padding: .8rem 1rem;
-      border: 1px solid #d6a33a;
     }
     .scope-sideband-detail {
       background: #081d2c;
@@ -612,7 +612,7 @@
     }
     .scope-sideband-detail header { align-items: end; display: flex; gap: 2rem; justify-content: space-between; }
     .scope-sideband-detail h3 { font-size: 1.2rem; margin: .35rem 0 0; }
-    .scope-sideband-detail header > p:last-child { color: rgba(255,255,255,.64); font-size: .76rem; line-height: 1.55; margin: 0; max-width: 560px; }
+    .scope-sideband-detail header > p:last-child { color: rgba(255,255,255,.56); font-size: .67rem; line-height: 1.55; margin: 0; max-width: 560px; }
     .scope-sideband-grid { display: grid; gap: 1rem; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); margin-top: 1rem; }
     .scope-phonon-ramp {
       align-items: end;
@@ -632,7 +632,7 @@
     .scope-phonon-ramp b {
       color: rgba(255,255,255,.62);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .62rem;
+      font-size: .48rem;
       font-weight: 700;
       left: 50%;
       position: absolute;
@@ -641,15 +641,15 @@
       white-space: nowrap;
     }
     .scope-sideband-data { border: 1px solid rgba(255,255,255,.12); padding: .9rem; }
-    .scope-sideband-data strong { color: #8cd7b9; display: block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .72rem; letter-spacing: .06em; }
-    .scope-sideband-data code { color: rgba(255,255,255,.8); display: block; font-size: .76rem; line-height: 1.8; margin-top: .65rem; white-space: normal; }
-    .scope-sideband-data p { color: rgba(255,255,255,.64); font-size: .76rem; line-height: 1.6; margin: .65rem 0 0; }
-    .scope-sideband-legend { display: flex; flex-wrap: wrap; font-size: .7rem; gap: .8rem; margin-top: .8rem; }
+    .scope-sideband-data strong { color: #8cd7b9; display: block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .6rem; letter-spacing: .06em; }
+    .scope-sideband-data code { color: rgba(255,255,255,.8); display: block; font-size: .61rem; line-height: 1.8; margin-top: .65rem; white-space: normal; }
+    .scope-sideband-data p { color: rgba(255,255,255,.53); font-size: .63rem; line-height: 1.6; margin: .65rem 0 0; }
+    .scope-sideband-legend { display: flex; flex-wrap: wrap; font-size: .58rem; gap: .8rem; margin-top: .8rem; }
     .scope-sideband-legend span::before { background: var(--legend-color); content: ""; display: inline-block; height: 7px; margin-right: .35rem; width: 14px; }
     .scope-sideband-protocols { display: grid; gap: .65rem; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 1rem; }
     .scope-sideband-protocols div { background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.1); padding: .75rem .85rem; }
-    .scope-sideband-protocols strong { color: #8cd7b9; display: block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .74rem; letter-spacing: .07em; margin-bottom: .35rem; }
-    .scope-sideband-protocols span { color: rgba(255,255,255,.68); display: block; font-size: .7rem; line-height: 1.58; }
+    .scope-sideband-protocols strong { color: #8cd7b9; display: block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .58rem; letter-spacing: .07em; margin-bottom: .35rem; }
+    .scope-sideband-protocols span { color: rgba(255,255,255,.68); display: block; font-size: .66rem; line-height: 1.58; }
     .scope-sideband-protocols .scope-not-raman { border-color: rgba(229,195,90,.38); }
     .scope-sideband-protocols .scope-not-raman strong { color: #e5c35a; }
 
@@ -670,11 +670,11 @@
       color: var(--mint);
       display: inline-block;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
-      font-weight: 700;
+      font-size: .58rem;
+      font-weight: 800;
       margin-top: 1rem;
-      padding: .36rem .7rem;
-      letter-spacing: .01em;
+      padding: .32rem .55rem;
+      text-transform: uppercase;
     }
     .claim-tag.planned { color: var(--violet); }
     .scale-map { display: grid; gap: 1rem; grid-template-columns: repeat(3, 1fr); }
@@ -684,10 +684,10 @@
       min-height: 285px;
       padding: 1.7rem;
     }
-    .scale-map article > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 800; }
+    .scale-map article > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .62rem; font-weight: 800; }
     .scale-map h3 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 1.8rem; font-weight: 500; margin: 3rem 0 .8rem; }
     .scale-map p { color: var(--muted); font-size: .8rem; line-height: 1.65; }
-    .scale-map code { background: var(--paper); color: var(--navy-2); font-size: .76rem; padding: .12rem .25rem; }
+    .scale-map code { background: var(--paper); color: var(--navy-2); font-size: .7rem; padding: .12rem .25rem; }
     .growth-path {
       align-items: stretch;
       background: var(--navy);
@@ -698,9 +698,9 @@
     }
     .growth-path div { border-right: 1px solid rgba(255,255,255,.16); min-height: 150px; padding: 1.35rem; position: relative; }
     .growth-path div:last-child { border-right: 0; }
-    .growth-path span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; }
+    .growth-path span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .58rem; }
     .growth-path strong { display: block; font-size: .9rem; margin-top: 2.7rem; }
-    .growth-path small { color: rgba(255,255,255,.64); display: block; font-size: .76rem; line-height: 1.5; margin-top: .5rem; }
+    .growth-path small { color: rgba(255,255,255,.55); display: block; font-size: .67rem; line-height: 1.5; margin-top: .5rem; }
     .growth-path div:not(:last-child)::after { color: #8cd7b9; content: "→"; font-size: 1.3rem; position: absolute; right: -.45rem; top: 50%; z-index: 2; }
     .agent-loop {
       border: 1px solid var(--line);
@@ -710,28 +710,28 @@
     }
     .agent-loop > strong { background: var(--mint-soft); padding: 1.5rem; }
     .agent-loop ol { align-items: center; display: grid; grid-template-columns: repeat(4, 1fr); list-style: none; margin: 0; padding: 0; }
-    .agent-loop li { border-left: 1px solid var(--line); color: var(--muted); font-size: .76rem; line-height: 1.5; padding: 1.2rem; }
+    .agent-loop li { border-left: 1px solid var(--line); color: var(--muted); font-size: .68rem; line-height: 1.5; padding: 1.2rem; }
     .agent-loop li b { color: var(--navy); display: block; font-size: .73rem; margin-bottom: .35rem; }
 
     .verification-grid { display: grid; gap: 1rem; grid-template-columns: repeat(2, 1fr); }
     .verification-lane { background: var(--white); border: 1px solid var(--line); min-height: 400px; padding: 2rem; }
     .verification-lane.electrical { background: var(--navy); color: var(--white); }
-    .verification-lane > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .72rem; font-weight: 700; }
+    .verification-lane > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .62rem; font-weight: 800; }
     .verification-lane.electrical > span { color: #ed9d75; }
     .verification-lane h3 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 2rem; font-weight: 500; line-height: 1.05; margin: 2.4rem 0 1.2rem; }
     .verification-lane p { color: var(--muted); font-size: .8rem; line-height: 1.65; }
     .verification-lane.electrical p { color: rgba(255,255,255,.62); }
     .verification-lane ul { list-style: none; margin: 1.7rem 0 0; padding: 0; }
-    .verification-lane li { border-top: 1px solid var(--line); font-size: .76rem; line-height: 1.5; padding: .75rem 0; }
+    .verification-lane li { border-top: 1px solid var(--line); font-size: .72rem; line-height: 1.5; padding: .75rem 0; }
     .verification-lane.electrical li { border-color: rgba(255,255,255,.17); }
     .verification-lane li::before { color: var(--mint); content: "✓"; font-weight: 900; margin-right: .6rem; }
     .verification-lane.electrical li::before { color: #8cd7b9; }
-    .verification-boundary { background: #fff8e9; color: #65501f; font-size: .78rem; line-height: 1.65; margin-top: 1rem; padding: 1rem 1.2rem; border: 1px solid #d6a33a; }
+    .verification-boundary { background: #fff8e9; border-left: 3px solid #d6a33a; color: #65501f; font-size: .72rem; line-height: 1.65; margin-top: 1rem; padding: 1rem 1.2rem; }
 
     .fullstack-svg-wrap {
       background: #061724;
       border: 1px solid rgba(126,198,170,.28);
-      box-shadow: none;
+      box-shadow: 0 30px 90px rgba(8,38,62,.18);
       overflow-x: auto;
     }
     .fullstack-svg { display: block; height: auto; min-width: 1120px; width: 100%; }
@@ -749,12 +749,12 @@
       font-weight: 800;
     }
     .fullstack-svg .node-title { fill: #fffdf8; font-family: Inter, ui-sans-serif, system-ui, sans-serif; font-size: 15px; font-weight: 780; }
-    .fullstack-svg .node-copy { fill: rgba(255,255,255,.52); font-family: Inter, ui-sans-serif, system-ui, sans-serif; font-size: 11px; }
-    .fullstack-svg .node-code { fill: #a9d9c7; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; }
-    .fullstack-svg .state-implemented { fill: #8cd7b9; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9.5px; font-weight: 800; letter-spacing: .7px; }
-    .fullstack-svg .state-target { fill: #c1b3ef; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9.5px; font-weight: 800; letter-spacing: .7px; }
-    .fullstack-svg .state-measured { fill: #f2a07a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9.5px; font-weight: 800; letter-spacing: .7px; }
-    .fullstack-svg-caption { color: var(--muted); font-size: .74rem; line-height: 1.6; margin: .8rem 0 0; }
+    .fullstack-svg .node-copy { fill: rgba(255,255,255,.52); font-family: Inter, ui-sans-serif, system-ui, sans-serif; font-size: 10.5px; }
+    .fullstack-svg .node-code { fill: #a9d9c7; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; }
+    .fullstack-svg .state-implemented { fill: #8cd7b9; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; font-weight: 800; letter-spacing: .7px; }
+    .fullstack-svg .state-target { fill: #c1b3ef; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; font-weight: 800; letter-spacing: .7px; }
+    .fullstack-svg .state-measured { fill: #f2a07a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; font-weight: 800; letter-spacing: .7px; }
+    .fullstack-svg-caption { color: var(--muted); font-size: .68rem; line-height: 1.6; margin: .8rem 0 0; }
     .backend-reference {
       background: var(--white);
       border: 1px solid var(--line);
@@ -763,23 +763,23 @@
       margin-top: 1.2rem;
     }
     .backend-chain { background: var(--navy); color: var(--white); padding: 1.7rem; }
-    .backend-chain > span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 800; letter-spacing: .08em; }
+    .backend-chain > span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .58rem; font-weight: 800; letter-spacing: .08em; }
     .backend-chain h3 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 1.9rem; font-weight: 520; line-height: 1.08; margin: 2rem 0 1.2rem; }
-    .backend-chain code { color: #a9d9c7; display: block; font-size: .76rem; line-height: 1.85; white-space: normal; }
+    .backend-chain code { color: #a9d9c7; display: block; font-size: .66rem; line-height: 1.85; white-space: normal; }
     .backend-details { padding: 1.7rem; }
-    .backend-details > p { color: var(--muted); font-size: .76rem; line-height: 1.65; margin: 0; }
+    .backend-details > p { color: var(--muted); font-size: .72rem; line-height: 1.65; margin: 0; }
     .backend-symbols { display: grid; grid-template-columns: repeat(5, 1fr); margin-top: 1rem; }
     .backend-symbols span { border: 1px solid var(--line); border-right: 0; min-height: 72px; padding: .65rem; }
     .backend-symbols span:last-child { border-right: 1px solid var(--line); }
     .backend-symbols var { color: var(--navy); display: block; font-family: "STIX Two Text", "Cambria Math", "Times New Roman", serif; font-size: 1rem; font-style: italic; }
-    .backend-symbols small { color: var(--muted); display: block; font-size: .76rem; line-height: 1.35; margin-top: .35rem; }
+    .backend-symbols small { color: var(--muted); display: block; font-size: .52rem; line-height: 1.35; margin-top: .35rem; }
     .backend-spec-grid { display: grid; grid-template-columns: repeat(3, 1fr); margin: 1.25rem 0; }
     .backend-spec-grid div { border-left: 1px solid var(--line); min-height: 88px; padding: .75rem; }
     .backend-spec-grid strong { display: block; font-size: .72rem; line-height: 1.45; }
-    .backend-spec-grid span { color: var(--muted); display: block; font-size: .7rem; line-height: 1.45; margin-top: .45rem; }
-    .backend-refs { border-top: 1px solid var(--line); font-size: .76rem; line-height: 1.7; margin-top: 1rem; padding-top: 1rem; }
+    .backend-spec-grid span { color: var(--muted); display: block; font-size: .6rem; line-height: 1.45; margin-top: .45rem; }
+    .backend-refs { border-top: 1px solid var(--line); font-size: .64rem; line-height: 1.7; margin-top: 1rem; padding-top: 1rem; }
     .backend-refs a { color: var(--navy); font-weight: 760; text-decoration-color: var(--mint); text-underline-offset: .18rem; }
-    .backend-boundary { background: #fff8e9; color: #65501f; font-size: .76rem; line-height: 1.55; margin-top: .9rem; padding: .7rem .8rem; }
+    .backend-boundary { background: #fff8e9; color: #65501f; font-size: .62rem; line-height: 1.55; margin-top: .9rem; padding: .7rem .8rem; }
     .publication-bridge {
       border-top: 1px solid var(--line);
       margin-top: clamp(4rem, 7vw, 6.5rem);
@@ -812,7 +812,7 @@
     .translation-strip div { border-right: 1px solid rgba(255,255,255,.15); min-height: 124px; padding: 1.25rem; position: relative; }
     .translation-strip div:last-child { border-right: 0; }
     .translation-strip div:not(:last-child)::after { color: #8cd7b9; content: "→"; position: absolute; right: -.38rem; top: 50%; z-index: 2; }
-    .translation-strip span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 800; letter-spacing: .08em; }
+    .translation-strip span { color: #ed9d75; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .56rem; font-weight: 800; letter-spacing: .08em; }
     .translation-strip strong { display: block; font-size: .76rem; line-height: 1.45; margin-top: 2rem; }
     .publication-grid { display: grid; gap: 1rem; grid-template-columns: repeat(3, 1fr); margin-top: 1rem; }
     .publication-card {
@@ -823,22 +823,22 @@
       min-height: 390px;
       padding: 1.7rem;
     }
-    .publication-card:nth-child(1) { border: 1px solid #77a9ff; }
-    .publication-card:nth-child(2) { border: 1px solid #d881c7; }
-    .publication-card:nth-child(3) { border: 1px solid #75d3a7; }
-    .publication-type { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; font-weight: 820; letter-spacing: .08em; }
+    .publication-card:nth-child(1) { border-top: 4px solid #77a9ff; }
+    .publication-card:nth-child(2) { border-top: 4px solid #d881c7; }
+    .publication-card:nth-child(3) { border-top: 4px solid #75d3a7; }
+    .publication-type { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .58rem; font-weight: 820; letter-spacing: .08em; }
     .publication-card h4 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 1.45rem; font-weight: 520; line-height: 1.15; margin: 1.6rem 0 .8rem; }
-    .publication-meta { color: var(--muted); font-size: .76rem; line-height: 1.55; margin: 0; }
+    .publication-meta { color: var(--muted); font-size: .66rem; line-height: 1.55; margin: 0; }
     .publication-translation { border-top: 1px solid var(--line); color: var(--muted); font-size: .7rem; line-height: 1.62; margin: 1.5rem 0 0; padding-top: 1.25rem; }
     .publication-translation strong { color: var(--navy); display: block; font-size: .72rem; margin-bottom: .4rem; }
-    .publication-contribution { background: var(--mint-soft); color: var(--navy-2); font-size: .76rem; line-height: 1.5; margin-top: .9rem; padding: .65rem .75rem; }
-    .publication-link { color: var(--navy); font-size: .76rem; font-weight: 800; margin-top: auto; padding-top: 1.4rem; text-decoration: none; }
+    .publication-contribution { background: var(--mint-soft); color: var(--navy-2); font-size: .65rem; line-height: 1.5; margin-top: .9rem; padding: .65rem .75rem; }
+    .publication-link { color: var(--navy); font-size: .68rem; font-weight: 800; margin-top: auto; padding-top: 1.4rem; text-decoration: none; }
     .publication-link::after { color: var(--copper-2); content: " ↗"; }
-    .publication-boundary { color: var(--muted); font-size: .76rem; line-height: 1.6; margin: 1rem 0 0; }
+    .publication-boundary { color: var(--muted); font-size: .65rem; line-height: 1.6; margin: 1rem 0 0; }
     .scope-proof-grid { display: grid; gap: 1rem; grid-template-columns: repeat(3, 1fr); margin-top: 1rem; }
     .scope-proof-grid article { border: 1px solid var(--line); min-height: 150px; padding: 1.3rem; }
     .scope-proof-grid strong { font-size: .76rem; }
-    .scope-proof-grid p { color: var(--muted); font-size: .76rem; line-height: 1.55; margin: .75rem 0 0; }
+    .scope-proof-grid p { color: var(--muted); font-size: .68rem; line-height: 1.55; margin: .75rem 0 0; }
     .scope-system-study {
       background: var(--white);
       border: 1px solid var(--line);
@@ -858,7 +858,7 @@
       color: var(--copper-2);
       display: block;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .58rem;
       font-weight: 850;
       letter-spacing: .09em;
       text-transform: uppercase;
@@ -891,12 +891,12 @@
       top: 1.05rem;
       z-index: 1;
     }
-    .scope-path b { display: block; font-size: .8rem; line-height: 1.35; }
-    .scope-path small { color: var(--muted); display: block; font-size: .76rem; line-height: 1.5; margin-top: .65rem; }
+    .scope-path b { display: block; font-size: .72rem; line-height: 1.35; }
+    .scope-path small { color: var(--muted); display: block; font-size: .61rem; line-height: 1.5; margin-top: .65rem; }
     .scope-taps { list-style: none; margin: 1.15rem 0 0; padding: 0; }
-    .scope-taps li { border-top: 1px solid rgba(255,255,255,.13); font-size: .76rem; line-height: 1.52; padding: .72rem 0; }
+    .scope-taps li { border-top: 1px solid rgba(255,255,255,.13); font-size: .64rem; line-height: 1.52; padding: .72rem 0; }
     .scope-taps li:last-child { padding-bottom: 0; }
-    .scope-taps strong { color: #8cd7b9; display: block; font-size: .78rem; margin-bottom: .2rem; }
+    .scope-taps strong { color: #8cd7b9; display: block; font-size: .66rem; margin-bottom: .2rem; }
     .scope-system-verdict {
       align-items: start;
       background: var(--mint-soft);
@@ -906,9 +906,9 @@
       margin-top: 1rem;
       padding: 1.25rem 1.4rem;
     }
-    .scope-system-verdict p { color: var(--navy-2); font-size: .76rem; line-height: 1.62; margin: 0; }
-    .scope-system-verdict small { color: var(--muted); display: block; font-size: .76rem; grid-column: 2; line-height: 1.5; }
-    .scope-study-sources { color: var(--muted); font-size: .76rem; line-height: 1.65; margin: 1rem 0 0; }
+    .scope-system-verdict p { color: var(--navy-2); font-size: .7rem; line-height: 1.62; margin: 0; }
+    .scope-system-verdict small { color: var(--muted); display: block; font-size: .6rem; grid-column: 2; line-height: 1.5; }
+    .scope-study-sources { color: var(--muted); font-size: .62rem; line-height: 1.65; margin: 1rem 0 0; }
     .scope-study-sources a { color: var(--navy-2); }
 
     @media (max-width: 980px) {
@@ -945,7 +945,7 @@
       letter-spacing: -.05em;
     }
     .metrics span { display: block; font-size: .84rem; font-weight: 720; line-height: 1.45; margin-top: .45rem; }
-    .metrics small { color: var(--muted); display: block; font-size: .76rem; line-height: 1.45; margin-top: 1.1rem; }
+    .metrics small { color: var(--muted); display: block; font-size: .68rem; line-height: 1.45; margin-top: 1.1rem; }
 
     section { padding-block: clamp(6rem, 10vw, 9rem); }
     .section-intro {
@@ -990,15 +990,15 @@
     .stage-tabs button.active { background: var(--navy); color: var(--white); }
     .stage-tabs button span, .stage-tabs button strong, .stage-tabs button small { display: block; }
     .stage-tabs button span {
-      color: var(--copper-2);
+      color: var(--copper);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .72rem;
+      font-size: .66rem;
       margin-bottom: 1.7rem;
     }
     .stage-tabs button.active span { color: #ed9d75; }
     .stage-tabs button strong { font-size: .8rem; }
-    .stage-tabs button small { color: var(--muted); font-size: .76rem; line-height: 1.4; margin-top: .35rem; }
-    .stage-tabs button.active small { color: rgba(255,255,255,.64); }
+    .stage-tabs button small { color: var(--muted); font-size: .62rem; line-height: 1.4; margin-top: .35rem; }
+    .stage-tabs button.active small { color: rgba(255,255,255,.58); }
     .stage-panel {
       background: var(--paper-2);
       display: grid;
@@ -1021,7 +1021,7 @@
     dt {
       color: var(--copper-2);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .67rem;
       font-weight: 800;
       letter-spacing: .08em;
       margin-bottom: .6rem;
@@ -1046,7 +1046,7 @@
     .demo > span {
       color: #ed9d75;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .68rem;
     }
     .demo h3 {
       font-family: "Iowan Old Style", Baskerville, Georgia, serif;
@@ -1059,7 +1059,7 @@
     .demo p { color: rgba(255,255,255,.68); font-size: .9rem; line-height: 1.7; }
     .demo ul { list-style: none; margin: 1.8rem 0 0; padding: 0; }
     .demo li { border-top: 1px solid rgba(255,255,255,.16); color: #bde6d6; font-size: .76rem; padding: .75rem 0; }
-    .demo a { bottom: 2rem; color: var(--white); font-size: .76rem; font-weight: 760; position: absolute; text-decoration: underline; text-underline-offset: 4px; }
+    .demo a { bottom: 2rem; color: var(--white); font-size: .75rem; font-weight: 760; position: absolute; text-decoration: underline; text-underline-offset: 4px; }
 
     .evidence-tabs { display: flex; gap: .55rem; margin-top: 4rem; overflow-x: auto; }
     .evidence-tabs button {
@@ -1068,7 +1068,7 @@
       color: var(--muted);
       cursor: pointer;
       flex: 0 0 auto;
-      font-size: .76rem;
+      font-size: .75rem;
       font-weight: 760;
       padding: .8rem 1rem;
     }
@@ -1100,7 +1100,7 @@
     .visual-kicker {
       color: var(--muted);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .62rem;
       letter-spacing: .08em;
       text-transform: uppercase;
     }
@@ -1108,7 +1108,7 @@
       background: #f0d9ce;
       color: var(--copper-2);
       display: inline-block;
-      font-size: .7rem;
+      font-size: .62rem;
       font-weight: 800;
       margin-top: .6rem;
       padding: .35rem .55rem;
@@ -1120,18 +1120,18 @@
     .gate-row span {
       border: 1px solid var(--navy);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: .7rem;
+      font-size: .65rem;
       padding: .45rem;
     }
     .compare-bars { margin-top: 2rem; }
     .bar-row { align-items: center; display: grid; gap: .7rem; grid-template-columns: 3rem 1fr 3rem; margin-top: .6rem; }
-    .bar-row span { font-size: .7rem; }
+    .bar-row span { font-size: .65rem; }
     .bar { background: var(--paper-2); height: 14px; overflow: hidden; }
     .bar i { background: var(--mint); display: block; height: 100%; }
     .bar-row:nth-child(2) .bar i { background: var(--copper); }
     .service-demo { display: grid; gap: .8rem; grid-template-columns: repeat(3, 1fr); margin-top: 2rem; }
     .service-demo div { background: var(--paper); min-height: 78px; padding: .8rem; }
-    .service-demo span { color: var(--copper-2); display: block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; }
+    .service-demo span { color: var(--copper-2); display: block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .58rem; }
     .service-demo strong { display: block; font-size: .7rem; margin-top: .65rem; }
     .waveform { background: #061b2c; height: 250px; margin-top: 1.6rem; overflow: hidden; padding: 1rem; position: relative; }
     .waveform-grid {
@@ -1161,11 +1161,11 @@
     .evidence-copy { align-self: center; padding: 3rem; }
     .evidence-copy > p { color: var(--navy-2); line-height: 1.72; }
     .boundary {
+      border-left: 3px solid var(--copper);
       margin-top: 2rem;
-      padding: .8rem 1rem;
-      border: 1px solid var(--copper);
+      padding: .2rem 0 .2rem 1rem;
     }
-    .boundary strong { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; }
+    .boundary strong { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .65rem; letter-spacing: .08em; text-transform: uppercase; }
     .boundary p { color: var(--muted); font-size: .82rem; line-height: 1.55; margin: .45rem 0 0; }
 
     .levels {
@@ -1188,9 +1188,9 @@
     .levels button.active { background: var(--mint-soft); box-shadow: inset 0 -5px var(--mint); }
     .levels button.pending { background-image: repeating-linear-gradient(135deg, transparent, transparent 8px, rgba(197,95,52,.05) 8px, rgba(197,95,52,.05) 16px); }
     .levels span, .levels strong, .levels small { display: block; }
-    .levels span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; margin-bottom: 1.7rem; }
-    .levels strong { font-size: .8rem; }
-    .levels small { color: var(--muted); font-size: .76rem; margin-top: .35rem; }
+    .levels span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .64rem; margin-bottom: 1.7rem; }
+    .levels strong { font-size: .75rem; }
+    .levels small { color: var(--muted); font-size: .59rem; margin-top: .35rem; }
     .level-panel {
       background: var(--navy);
       color: var(--white);
@@ -1218,7 +1218,7 @@
       min-height: 230px;
       padding: 1.6rem;
     }
-    .qualities article > span { color: var(--copper-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; }
+    .qualities article > span { color: var(--copper); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .65rem; }
     .qualities h3 { font-family: "Iowan Old Style", Baskerville, serif; font-size: 1.55rem; font-weight: 500; margin: 3rem 0 .7rem; }
     .qualities p { color: var(--muted); font-size: .8rem; line-height: 1.6; }
 
@@ -1236,7 +1236,7 @@
     .closing .button.secondary { border-color: rgba(255,255,255,.5); color: var(--white); }
     footer { align-items: flex-end; background: #051b2b; color: var(--white); display: flex; justify-content: space-between; padding-block: 3rem; }
     footer strong, footer small { display: block; }
-    footer small, footer p { color: rgba(255,255,255,.64); font-size: .76rem; }
+    footer small, footer p { color: rgba(255,255,255,.48); font-size: .65rem; }
     footer p { max-width: 460px; text-align: right; }
     footer a { color: rgba(255,255,255,.78); text-underline-offset: .18em; }
 
@@ -1296,7 +1296,7 @@
       header { min-height: 72px; }
       .header-actions { gap: .6rem; }
       nav { display: none; }
-      .github-top { font-size: .7rem; min-height: 36px; padding: .45rem .65rem; }
+      .github-top { font-size: .62rem; min-height: 36px; padding: .45rem .65rem; }
       .hero { min-height: auto; padding-block: 4rem; }
       h1 { font-size: clamp(3rem, 15vw, 4.4rem); }
       .hero-card { min-height: 455px; }
@@ -1366,17 +1366,6 @@
       nav { display: flex; width: 100%; }
       .github-top { align-self: flex-start; }
     }
-
-    /* polish · browser surfaces (selection, focus ring, underline offset, tabular numerals, wrapping) */
-    ::selection { background: rgba(37,122,100,.22); color: var(--navy, var(--ink, #08263e)); }
-    :focus-visible { outline: 2px solid var(--mint, #257a64); outline-offset: 3px; }
-    a { text-underline-offset: .16em; text-decoration-thickness: 1px; }
-    code, dd, td, .metrics strong { font-variant-numeric: tabular-nums; }
-    p, li, dd { text-wrap: pretty; }
-    h1, h2, h3, h4 { text-wrap: balance; }
-    /* pre-existing defect: <g class="node"> stroke was inherited by its <text> children */
-    .photon-event-svg text { stroke: none; }
-
   </style>
 </head>
 <body class="detail-page page-scope">
@@ -1391,8 +1380,8 @@
         <a href="scope.html" aria-current="page">Timing</a>
         <a href="architecture.html">Architecture</a>
         <a href="verification.html">Verification</a>
-        <a href="calibration.html">Calibration</a>
         <a href="fullstack.html">Full stack</a>
+        <a href="calibration.html">Calibration</a>
         <a href="scaleup.html">How to scale up</a>
       </nav>
       <a class="github-top" href="https://github.com/Yueh-H" target="_blank" rel="noopener" aria-label="Open Jen-Yueh Hsiao's GitHub profile">GitHub profile <span aria-hidden="true">↗</span></a>
@@ -1404,11 +1393,10 @@
       <div class="priority-intro">
         <div>
           <p class="eyebrow">Quantum Control Software Engineer</p>
-          <h1>Deterministic quantum control <em>from pulse intent to measurement-ready evidence.</em></h1>
+          <h1>Trapped-ion control software <em>from pulse intent to measurable evidence.</em></h1>
         </div>
         <p>
-          Python control software for pulse compilation, FPGA-timed execution, AWG/DDS adapters,
-          instrument automation, photon acquisition and fail-closed verification.
+          Deterministic timing, hardware adapters, photon acquisition, and evidence-gated calibration.
         </p>
       </div>
 
@@ -1462,11 +1450,11 @@
       <div class="scope-heading">
         <div>
           <p class="eyebrow">01 · Measurement-aware timing validation</p>
-          <h2>Timing is not verified until the oscilloscope confirms it.</h2>
+          <h2>A timing claim is not complete until the scope agrees.</h2>
         </div>
         <p>
-          This interactive model combines published parameters into one intended sequence. It shows which
-          signals should appear, when they should overlap and what a real oscilloscope capture must confirm.
+          The interactive trace is a literature-informed model of the intended sequence. It defines the
+          signals, timing relationships and acceptance questions that a real capture would need to verify.
         </p>
       </div>
 
@@ -1489,12 +1477,12 @@
 
             <div class="scope-registry-panel" aria-label="Sequence contracts aligned to the oscilloscope timeline">
               <div class="scope-registry-head">
-                <strong>SEQUENCE PLAN · MATCHED TO THE OSCILLOSCOPE</strong>
-                <span>Stage widths are compressed for readability; labels and the cursor still use the real sequence time.</span>
+                <strong>SEQUENCE CONTRACT · ALIGNED TO SCOPE</strong>
+                <span>Readable √time compression + 78 px floor · cursor and readout follow physical sequence time</span>
               </div>
               <div class="scope-registry-grid" id="scope-registry-grid">
                 <button class="scope-registry-card" type="button" data-registry-stage="pre" aria-pressed="false" style="--registry-color:#f28c5b">
-                  <span>PRE-COOL</span><strong>2.0 ms <em>[SYS]</em></strong><small>A 0.100 · f 175 MHz</small><small>Reference setting; physical optimum N/R</small>
+                  <span>PRE-COOL</span><strong>2.0 ms <em>[SYS]</em></strong><small>A 0.100 · f 175 MHz</small><small>Configuration reference; physical optimum N/R</small>
                 </button>
                 <button class="scope-registry-card" type="button" data-registry-stage="doppler" aria-pressed="false" style="--registry-color:#e5c35a">
                   <span>DOPPLER</span><strong>5.0 ms <em>[1]</em></strong><small>369 nm · Δ/2π = −10 MHz</small><small>[SYS] A .025 · f 205 MHz · τ 500 µs</small>
@@ -1540,7 +1528,7 @@
 
         <div class="scope-legend" id="scope-channel-legend">
           <p class="scope-notation"><strong>Notation:</strong> <var>A</var> amplitude · <var>Ω/2π</var> Rabi rate · <var>f</var> frequency · <var>ω/2π</var> angular-frequency form · <var>τ</var> duration · <var>φ</var> phase · <var>Δ</var> detuning</p>
-          <small>Each channel has a fixed color. Long stages are visually compressed, but the duration labels and moving cursor still show the real sequence time.</small>
+          <small>Each channel has a fixed color. Stage widths use readable √time compression with a 78 px floor; duration labels and the moving time readout retain physical sequence time.</small>
         </div>
       </div>
 
@@ -1548,9 +1536,9 @@
         <header>
           <div>
             <p class="eyebrow">MAGIC microwave/RF SBC · not Raman</p>
-            <h3 id="sideband-detail-title">Microwaves reduce the ion's motion; laser light resets its spin.</h3>
+            <h3 id="sideband-detail-title">The MW/RF red sideband removes motion; light resets the spin.</h3>
           </div>
-          <p>The model directly drives a hyperfine red sideband near 12.6&nbsp;GHz. After each drive, 369&nbsp;nm light resets the spin and 935&nbsp;nm light returns population that leaked into D<sub>3/2</sub>. No two-beam Raman drive is used here.</p>
+          <p>The modeled coherent step is a direct hyperfine red-sideband drive near 12.6&nbsp;GHz. Each step is followed by 369&nbsp;nm optical pumping; 935&nbsp;nm repumping closes leakage through D<sub>3/2</sub>. This is not a two-beam stimulated-Raman sequence.</p>
         </header>
         <div class="scope-sideband-grid">
           <div>
@@ -1560,18 +1548,18 @@
           <div class="scope-sideband-data">
             <strong>CALCULATED tπ LIST · TARGET n = 10 → 1</strong>
             <code id="scope-sideband-t-list"></code>
-            <p><strong id="scope-sideband-total"></strong> The durations are calculated from Ref&nbsp;[1] in the Lamb–Dicke approximation, using <var>η</var><sub>eff</sub>=0.0359 and carrier <var>Ω</var><sub>0</sub>/2π=39.47(4)&nbsp;kHz. Pulse height only means ON or OFF; pulse duration carries the calculated scaling.</p>
+            <p><strong id="scope-sideband-total"></strong> Derived in the Lamb–Dicke approximation from Ref&nbsp;[1]: <var>η</var><sub>eff</sub>=0.0359 and carrier <var>Ω</var><sub>0</sub>/2π=39.47(4)&nbsp;kHz. Pulse height remains an ON/OFF envelope; only duration is proportional.</p>
           </div>
         </div>
         <div class="scope-sideband-protocols" aria-label="MAGIC microwave or RF sideband cooling compared with Raman sideband cooling">
-          <div><strong>REF [1] · MAGIC MW/RF</strong><span>A field at <var>f</var><sub>01</sub>−<var>ν</var><sub>z</sub> directly drives the hyperfine transition in a static magnetic-field gradient, while continuous 369&nbsp;nm light resets the spin. Ref&nbsp;[1] calls the 12.6&nbsp;GHz field RF; conventional naming places it in the microwave band.</span></div>
-          <div><strong>DISPLAYED · EXPLANATORY MODEL</strong><span>The page shows ten discrete first-red-sideband π pulses, each followed by a fixed 5&nbsp;µs [SYS] optical reset. Their relative widths follow the published coupling, but this is not the exact shot from Ref&nbsp;[1].</span></div>
-          <div class="scope-not-raman"><strong>RAMAN SBC · NOT SHOWN</strong><span>Raman cooling uses two off-resonant optical fields whose frequency difference matches <var>f</var><sub>01</sub>−<var>ν</var><sub>z</sub>. That optical beat-note method is different from directly applying a resonant 12.6&nbsp;GHz field.</span></div>
+          <div><strong>REF [1] · MAGIC MW/RF</strong><span>Direct <var>f</var><sub>01</sub>−<var>ν</var><sub>z</sub> hyperfine drive in a static magnetic-field gradient, with continuous 369&nbsp;nm optical reset. The paper calls the 12.6&nbsp;GHz field RF; it lies in the microwave band by conventional naming.</span></div>
+          <div><strong>DISPLAYED · CONTROLLER MODEL</strong><span>Ten discrete MW/RF first-RSB π pulses followed by fixed 5&nbsp;µs [SYS] optical-reset windows. Relative π widths follow the cited coupling; this is not the exact Ref&nbsp;[1] shot.</span></div>
+          <div class="scope-not-raman"><strong>RAMAN SBC · NOT DISPLAYED</strong><span>Two off-resonant optical fields drive a stimulated-Raman sideband when their difference frequency satisfies <var>Δf</var><sub>opt</sub>=<var>f</var><sub>01</sub>−<var>ν</var><sub>z</sub>. AOM/EOM electronics set the optical beat note; the ion is not directly driven by a resonant 12.6&nbsp;GHz microwave field.</span></div>
         </div>
       </div>
 
       <p class="scope-composite-note">
-        <strong>Evidence boundary:</strong> this explanatory sequence combines several public sources. It is not one experimental shot, eleQtron's installed cooling sequence or a private calibration. Ref&nbsp;[1] reports an 80&nbsp;ms continuous MW/RF cooling window at 117.48(11)&nbsp;kHz; the discrete π pulses shown here are calculated from its reported <var>η</var><sub>eff</sub> and carrier Rabi rate. Ref&nbsp;[2] reports a MAGIC gate in a different setup at 98.08&nbsp;kHz. Ref&nbsp;[4] is used only to explain how Raman cooling differs. <strong>[SYS]</strong> marks implemented logical channel names. Values without an independent source remain <strong>N/R</strong>.
+        <strong>Evidence boundary:</strong> this is a composite literature-grounded MAGIC MW/RF model, not one experimental shot and not proof of eleQtron's installed cooling sequence or proprietary calibration. Ref&nbsp;[1] reports 80&nbsp;ms continuous MW/RF red-sideband cooling at 117.48(11)&nbsp;kHz axial frequency; the proportional discrete π-pulse train is a controller-side explanatory model derived from the same reported <var>η</var><sub>eff</sub> and carrier Rabi rate. Ref&nbsp;[2] reports the MAGIC gate in a different setup at 98.08&nbsp;kHz. Ref&nbsp;[4] is included only to distinguish optical Raman coupling. <strong>[SYS]</strong> rows mirror implemented logical channel names and roles in the portable control map. Optical modulation index, MW/RF power, phase and physical calibration remain <strong>N/R</strong> unless independently cited.
       </p>
       <p class="scope-sources">
         <strong>References:</strong>
@@ -1586,12 +1574,12 @@
         <div class="scope-system-head">
           <div>
             <span>Public-evidence system study</span>
-            <h3 id="scope-system-title">The oscilloscope checks the experiment; it does not run it.</h3>
+            <h3 id="scope-system-title">The scope is an engineering sidecar—not the shot-loop data plane.</h3>
           </div>
           <p>
-            Published University of Siegen systems keep shot timing, detector acquisition and state
-            classification inside the experiment loop. The oscilloscope watches selected electrical points
-            through probes or splitters for setup, validation and debugging.
+            University of Siegen apparatus descriptions place deterministic sequencing, detector acquisition
+            and state discrimination inside the experiment loop. Oscilloscopes observe selected electrical
+            nodes through probes or splitters for commissioning, validation and debugging.
           </p>
         </div>
 
@@ -1599,10 +1587,10 @@
           <article class="scope-system-card">
             <span>Main shot loop · published Siegen lineage</span>
             <div class="scope-path" aria-label="Deterministic experiment and readout path">
-              <div><b>01 · Schedule</b><small>Python compiles the experiment; the real-time sequencer controls TTL triggers and precisely timed I/O.</small></div>
-              <div><b>02 · Drive</b><small>AOM/EOM channels prepare and detect the ion; AWG/DDS and microwave conversion provide coherent control.</small></div>
-              <div><b>03 · Fluoresce</b><small>Collection optics and a narrow-band filter route the ion's 369&nbsp;nm fluorescence to the detector.</small></div>
-              <div><b>04 · Acquire</b><small>A camera, PMT or SPAD sends frames or counts to the electronics that classify the state and provide feedback.</small></div>
+              <div><b>01 · Schedule</b><small>Python or host software compiles the experiment; a real-time sequencer owns TTL triggers and deterministic I/O.</small></div>
+              <div><b>02 · Drive</b><small>AOM/EOM channels prepare and detect; AWG/DDS plus microwave conversion deliver coherent control.</small></div>
+              <div><b>03 · Fluoresce</b><small>369 nm emission passes collection optics, spatial filtering and a narrow-band optical filter.</small></div>
+              <div><b>04 · Acquire</b><small>EMCCD, PMT or SPAD data enters a frame grabber, counter, TDC, ADC or FPGA for classification and feedback.</small></div>
             </div>
           </article>
 
@@ -1620,9 +1608,9 @@
         <div class="scope-system-verdict">
           <span class="scope-boundary-label">Software boundary</span>
           <p>
-            Python/SCPI can configure the oscilloscope, collect waveforms and save setup, calibration or
-            monitoring records. The real-time controller still schedules the shot. Detector and analysis
-            software own photon counts, frames, timestamps and bright/dark decisions.
+            Python/SCPI can configure the scope, acquire waveforms and emit commissioning, calibration or
+            monitoring artifacts. The real-time controller still owns shot scheduling, while detector interfaces
+            and analysis software own structured photon counts, frames, timestamps and bright/dark decisions.
           </p>
           <small><strong>Not claimed:</strong> eleQtron's current oscilloscope vendor, bandwidth, sample rate, channel count or installed topology are not public.</small>
         </div>
@@ -1637,9 +1625,9 @@
       </div>
 
       <div class="scope-proof-grid" aria-label="Oscilloscope verification safeguards">
-        <article><strong>Capture integrity</strong><p>Reject the capture when the requested window, sample count and oscilloscope readback disagree—even if the trace looks plausible.</p></article>
-        <article><strong>Shot alignment</strong><p>All channels must cover the same record and include the expected dark window, proving that the intended part of the shot was captured.</p></article>
-        <article><strong>Repeatability</strong><p>Repeated captures must agree within the acceptance limit. A conflicting trace remains a failure; averaging must not hide it.</p></article>
+        <article><strong>Capture integrity</strong><p>Requested window, sample depth and scope readback must agree. A plausible trace from a shortened pre-trigger record is rejected.</p></article>
+        <article><strong>Shot alignment</strong><p>All channels must share one record length, and the expected dark window must prove that the capture contains the intended shot phase.</p></article>
+        <article><strong>Reproducible consensus</strong><p>Repeated captures must agree numerically. A conflicting capture stays a disagreement; it is never averaged into a green result.</p></article>
       </div>
     </section>
 
@@ -1981,7 +1969,7 @@
 
   <footer class="shell">
     <div><strong>Jen-Yueh Hsiao</strong><small>Quantum Control Software Engineer</small></div>
-    <p><a href="https://github.com/Yueh-H">GitHub profile</a> · <a href="https://scholar.google.com/citations?user=HxzfXY4AAAAJ&amp;hl=en">Google Scholar</a> · <a href="mailto:astion1128@gmail.com">Contact</a><br>Independent clean-room portfolio · no physical-ion result is claimed here.</p>
+    <p><a href="https://github.com/Yueh-H">GitHub profile</a> · <a href="https://scholar.google.com/citations?user=HxzfXY4AAAAJ&amp;hl=en">Google Scholar</a> · <a href="mailto:astion1128@gmail.com">Contact</a><br>Independent clean-room portfolio · physical-ion verified capability count: 0.</p>
   </footer>
 
   <script>
@@ -2009,7 +1997,7 @@
     };
 
     const scopeStages = [
-      { id: "pre", label: "PRE-COOL", detail: "reference setting · optimum N/R", durationMs: 2, duration: "2.0 ms", primary: "aom369", reference: "sys" },
+      { id: "pre", label: "PRE-COOL", detail: "reference default · optimum N/R", durationMs: 2, duration: "2.0 ms", primary: "aom369", reference: "sys" },
       { id: "doppler", label: "DOPPLER", detail: "369 nm · Δ/2π = −10 MHz", durationMs: 5, duration: "5.0 ms", primary: "aom369", reference: "ref1" },
       { id: "sideband", label: "MAGIC SBC", detail: "MW/RF red sideband · ⟨n⟩=0.30(12)", durationMs: 80, duration: "80.0 ms", primary: "rfHyperfine", reference: "ref1" },
       { id: "init", label: "INIT |0⟩", detail: "optical pumping", durationMs: .25, duration: "250 µs", primary: "eom3692p1", reference: "ref1" },

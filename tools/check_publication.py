@@ -115,7 +115,6 @@ PAGES_ARTIFACT_FILES = frozenset({
     ".nojekyll",
     "VERSION",
     "architecture.html",
-    "autocalibration-flow.gif",
     "calibration.html",
     "fullstack.html",
     "index.html",
@@ -126,7 +125,7 @@ PAGES_ARTIFACT_FILES = frozenset({
 })
 PAGES_BOUNDARY_MARKERS = (
     'aria-label="Evidence boundary"',
-    "no physical-ion result is claimed here",
+    "physical-ion verified capability count: 0",
 )
 
 

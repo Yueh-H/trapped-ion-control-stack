@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Generate the DDS AutoCalibration GIF used by the portfolio.
+"""Render the DDS AutoCalibration loop as an animated GIF.
+
+This is a local authoring tool. The published portfolio draws the same loop as
+inline SVG and ships no binary asset, so the output goes to gitignored
+``build/`` and is never part of the site artifact.
 
 Rendering is reproducible across hosts: text uses only the DejaVu 2.37 fonts
 bundled under ``tools/fonts`` (never a system font), laid out with Pillow's
-basic engine, so the same Pillow release regenerates the committed
-``site/autocalibration-flow.gif`` byte for byte on macOS and Linux alike. A
-unit test compares a fresh render against the committed asset.
+basic engine, so the same Pillow release produces the same bytes on macOS and
+Linux alike. A unit test renders twice and compares.
 """
 
 from __future__ import annotations
@@ -20,7 +23,9 @@ from PIL import Image, ImageDraw, ImageFont
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_OUTPUT = ROOT / "site" / "autocalibration-flow.gif"
+# The published site renders AutoCal as inline SVG, so the GIF is a local
+# artefact only: build/ is gitignored and skipped by the publication scanner.
+DEFAULT_OUTPUT = ROOT / "build" / "autocalibration-flow.gif"
 FONT_DIR = ROOT / "tools" / "fonts"
 FONT_FILES = {
     (False, False): "DejaVuSans.ttf",
