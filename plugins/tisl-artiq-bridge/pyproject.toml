@@ -24,8 +24,8 @@ classifiers = [
 dependencies = ["tisl>=0.3,<0.4"]
 
 [project.urls]
-Repository = "https://github.com/Yueh-H/trapped-ion-systems-engineering"
-Documentation = "https://github.com/Yueh-H/trapped-ion-systems-engineering#readme"
+Repository = "https://github.com/Yueh-H/trapped-ion-control-stack"
+Documentation = "https://github.com/Yueh-H/trapped-ion-control-stack#readme"
 
 [project.entry-points."tisl.execution_adapters"]
 artiq_bridge = "tisl_artiq_bridge.adapter:DESCRIPTOR"

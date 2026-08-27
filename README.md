@@ -15,6 +15,12 @@ result carries an explicit evidence level and an explicit statement of what it d
 > post-v0.3.0 functionality. `shipped`/`current` means that code and its corresponding check
 > exist; it does not mean the feature shipped in v0.3.0 or passed physical-hardware validation.
 
+> **Public history:** This repository preserves an audited, sanitized history of the `main`
+> development line. Retained development commits preserve their authors, dates, and messages;
+> personal author emails are normalized to GitHub noreply. Publication-forbidden commits and paths
+> are omitted; private branches, backup tags, GitHub pull-request records, and Actions logs are not
+> included. Release artifacts still pass a separate fresh-snapshot gate.
+
 ## What works today
 
 | Area | Current capability | Explicit boundary |
@@ -63,7 +69,7 @@ Before physical wiring or power-up, use
 ### Run two demos in three commands
 
 ```bash
-git clone https://github.com/Yueh-H/trapped-ion-systems-engineering && cd trapped-ion-systems-engineering
+git clone https://github.com/Yueh-H/trapped-ion-control-stack && cd trapped-ion-control-stack
 python demos/d01_live_point/run.py      # live point plus four injected failures
 python demos/d02_software_sim/run.py    # deterministic replay and calibration isolation
 ```
@@ -172,8 +178,8 @@ Every value below is measured by `tools/render_ssot.py`; none is a hand-maintain
 | Circuit-catalog scenarios | 28 | `len(gui.defaults.CATALOG_PRESETS)` |
 | GUI circuit choices | 33 | `len(gui.defaults.CIRCUIT_PRESETS)` |
 | Evidence levels | 8 | `len(ClaimLevel)` |
-| Test functions | 1214 | AST parse of `tests/**/*.py` |
-| Collected test cases | 1695 | `pytest --collect-only -q` |
+| Test functions | 1216 | AST parse of `tests/**/*.py` |
+| Collected test cases | 1697 | `pytest --collect-only -q` |
 | Catalogued capabilities | 56 | `capabilities.yaml` |
 | Planned demos | 14 | `demos.yaml` |
 | Non-functional requirements | 20 | `quality_attributes.yaml` |
@@ -403,8 +409,8 @@ See [Plugin Platform](docs/PLUGIN_PLATFORM.md) for the full onboarding contract 
 ## Version and publication boundary
 
 The package version is `0.3.0` (Synthetic Reference Release); the current working tree also contains
-unreleased functionality. See [CHANGELOG.md](CHANGELOG.md) for version history. Private development
-history is not a release artifact: any externally distributed source or wheel must come from an
+unreleased functionality. See [CHANGELOG.md](CHANGELOG.md) for version history. The published Git
+history is not itself a release artifact: any externally distributed source or wheel must come from an
 artifact that passed the fresh-history publication scanner and deterministic build gate. Those gates
 reduce sensitive-data and claim-inflation risk; they are not hardware-safety certification.
 

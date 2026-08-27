@@ -13,6 +13,11 @@
 > `shipped`／`current` 表示程式與對應檢查存在，不表示它已納入 v0.3.0 release，
 > 更不表示已完成實體硬體或真離子驗證。
 
+> **公開歷史：** 此 repository 保留 `main` 開發線經稽核、清理後的歷史。保留的開發
+> commits 維持原作者、日期與訊息；個人作者 email 統一改為 GitHub noreply。發布禁止的
+> commits 與 paths 已排除；私人 branches、backup tags、GitHub PR records 與 Actions logs
+> 不在公開範圍。Release artifacts 仍通過獨立的 fresh-snapshot publication gate。
+
 ## 目前能做什麼
 
 | 範圍 | 目前能力 | 明確邊界 |
@@ -59,7 +64,7 @@
 ### 三個指令跑 Demo
 
 ```bash
-git clone https://github.com/Yueh-H/trapped-ion-systems-engineering && cd trapped-ion-systems-engineering
+git clone https://github.com/Yueh-H/trapped-ion-control-stack && cd trapped-ion-control-stack
 python demos/d01_live_point/run.py      # live point + 四種故障注入
 python demos/d02_software_sim/run.py    # 確定性、可重播、拒絕污染校正基準
 ```
@@ -165,8 +170,8 @@ python -m pip install -e '.[gui]'
 | Circuit catalog 情境 | 28 | `len(gui.defaults.CATALOG_PRESETS)` |
 | GUI 電路選項 | 33 | `len(gui.defaults.CIRCUIT_PRESETS)` |
 | 證據等級 | 8 | `len(ClaimLevel)` |
-| 測試函式 | 1214 | AST parse of `tests/**/*.py` |
-| 測試案例（參數化展開後） | 1695 | `pytest --collect-only -q` |
+| 測試函式 | 1216 | AST parse of `tests/**/*.py` |
+| 測試案例（參數化展開後） | 1697 | `pytest --collect-only -q` |
 | 盤點的能力 | 56 | `capabilities.yaml` |
 | 規劃的 demo | 14 | `demos.yaml` |
 | 非功能性需求 | 20 | `quality_attributes.yaml` |
@@ -382,7 +387,7 @@ Release gate、coverage floor、平台矩陣與零-skip 規則見
 ## 版本與發布邊界
 
 套件版本為 `0.3.0`（Synthetic Reference Release）；目前 working tree 另含未發布功能。
-版本變更見 [CHANGELOG.md](CHANGELOG.md)。私有開發 history 不是 release artifact；任何對外
+版本變更見 [CHANGELOG.md](CHANGELOG.md)。公開的 Git history 本身不是 release artifact；任何對外
 source/wheel 必須來自通過 fresh-history publication scanner 與 deterministic build gate 的產物。
 這些 gate 防止敏感資料與誇大的物理主張外流，但不等同硬體安全認證。
 

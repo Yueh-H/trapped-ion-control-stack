@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import sys
 from html.parser import HTMLParser
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
 
@@ -38,6 +40,8 @@ LOCAL_FILE_SCHEME = "file" + "://"
 PRIVATE_ADDRESS_PREFIX = "10" + ".42."
 ABSOLUTE_HOME = re.compile(r"/" + r"(?:Users|home)/[^/\s]+/")
 COMMIT_LINK = re.compile(r"/blob/[0-9a-f]{40}/", re.IGNORECASE)
+PUBLIC_SNAPSHOT_MANIFEST = "PUBLIC_SNAPSHOT_MANIFEST.json"
+PUBLIC_SNAPSHOT_SCHEMA = "tisl.public-snapshot/v1"
 
 
 class DocumentAudit(HTMLParser):
@@ -63,6 +67,54 @@ class DocumentAudit(HTMLParser):
 
 def fail(message: str) -> None:
     raise AssertionError(message)
+
+
+def audit_public_snapshot_without_site(root: Path) -> None:
+    """Verify that an absent site is the declared fresh-snapshot boundary."""
+
+    manifest_path = root / PUBLIC_SNAPSHOT_MANIFEST
+    if not manifest_path.is_file():
+        fail("site/ is absent without a public-snapshot manifest")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        fail(f"public-snapshot manifest is unreadable: {exc}")
+
+    if manifest.get("schema") != PUBLIC_SNAPSHOT_SCHEMA:
+        fail("public-snapshot manifest has an unexpected schema")
+    if manifest.get("source_history_included") is not False:
+        fail("public-snapshot manifest does not exclude source history")
+    files = manifest.get("files")
+    if not isinstance(files, list):
+        fail("public-snapshot manifest files must be a list")
+
+    seen: set[str] = set()
+    for item in files:
+        if not isinstance(item, dict):
+            fail("public-snapshot manifest contains a malformed file entry")
+        relative = item.get("path")
+        size = item.get("bytes")
+        digest = item.get("sha256")
+        if not isinstance(relative, str) or not isinstance(size, int) or not isinstance(digest, str):
+            fail("public-snapshot manifest contains a malformed file entry")
+        path = PurePosixPath(relative)
+        if path.is_absolute() or ".." in path.parts or not path.parts:
+            fail(f"public-snapshot manifest contains an unsafe path: {relative!r}")
+        if relative in seen:
+            fail(f"public-snapshot manifest contains a duplicate path: {relative!r}")
+        seen.add(relative)
+        source = root / relative
+        if not source.is_file():
+            fail(f"public-snapshot file is missing: {relative!r}")
+        raw = source.read_bytes()
+        if len(raw) != size or hashlib.sha256(raw).hexdigest() != digest:
+            fail(f"public-snapshot file does not match its manifest: {relative!r}")
+
+    if any(path == "site" or path.startswith("site/") for path in seen):
+        fail("public-snapshot manifest unexpectedly includes site/")
+    if ".github/workflows/pages.yml" in seen:
+        fail("public-snapshot manifest unexpectedly includes the private Pages workflow")
+    print(f"portfolio site intentionally excluded from public snapshot: {len(seen)} files verified")
 
 
 def resolve_local_reference(page: Path, reference: str) -> None:
@@ -126,6 +178,10 @@ def audit_page(page: Path) -> None:
 
 
 def main() -> int:
+    if not SITE.exists():
+        audit_public_snapshot_without_site(ROOT)
+        return 0
+
     actual_files = {
         path.relative_to(SITE).as_posix()
         for path in SITE.rglob("*")

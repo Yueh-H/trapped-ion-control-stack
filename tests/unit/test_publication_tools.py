@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -189,6 +190,50 @@ def test_tree_scan_rejects_a_font_that_is_not_truetype(tmp_path) -> None:
 
 def test_pages_scanner_and_site_verifier_share_the_same_allowlist() -> None:
     assert check_publication.PAGES_ARTIFACT_FILES == verify_portfolio_site.EXPECTED_FILES
+
+
+def _write_manifest_backed_public_snapshot(root: Path) -> None:
+    files = {
+        "README.md": b"# Public reference\n",
+        "tools/verify_portfolio_site.py": b"# verifier fixture\n",
+    }
+    entries = []
+    for relative, raw in files.items():
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(raw)
+        entries.append(
+            {
+                "path": relative,
+                "bytes": len(raw),
+                "sha256": hashlib.sha256(raw).hexdigest(),
+            }
+        )
+    (root / "PUBLIC_SNAPSHOT_MANIFEST.json").write_text(
+        json.dumps(
+            {
+                "schema": "tisl.public-snapshot/v1",
+                "source_history_included": False,
+                "files": entries,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+
+def test_site_verifier_accepts_manifest_backed_public_snapshot(tmp_path) -> None:
+    _write_manifest_backed_public_snapshot(tmp_path)
+
+    verify_portfolio_site.audit_public_snapshot_without_site(tmp_path)
+
+
+def test_site_verifier_rejects_public_snapshot_file_drift(tmp_path) -> None:
+    _write_manifest_backed_public_snapshot(tmp_path)
+    (tmp_path / "README.md").write_text("# Drifted public reference\n", encoding="utf-8")
+
+    with pytest.raises(AssertionError, match="does not match its manifest"):
+        verify_portfolio_site.audit_public_snapshot_without_site(tmp_path)
 
 
 def test_pages_artifact_shape_and_boundaries_fail_closed(tmp_path) -> None:

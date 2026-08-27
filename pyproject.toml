@@ -28,8 +28,8 @@ classifiers = [
 dependencies = []
 
 [project.urls]
-Repository = "https://github.com/Yueh-H/trapped-ion-systems-engineering"
-Documentation = "https://github.com/Yueh-H/trapped-ion-systems-engineering#readme"
+Repository = "https://github.com/Yueh-H/trapped-ion-control-stack"
+Documentation = "https://github.com/Yueh-H/trapped-ion-control-stack#readme"
 
 [project.optional-dependencies]
 # 只有 SSOT／公開視覺資產生成工具需要第三方套件。核心與 demo 不需要。

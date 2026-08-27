@@ -16,7 +16,7 @@ import tisl
 
 ROOT = Path(__file__).resolve().parents[2]
 ACTION_SHA = re.compile(r"uses:\s+actions/[a-z-]+@([0-9a-f]{40})(?:\s|$)")
-REPOSITORY_URL = "https://github.com/Yueh-H/trapped-ion-systems-engineering"
+REPOSITORY_URL = "https://github.com/Yueh-H/trapped-ion-control-stack"
 
 
 def _project(path: Path) -> dict[str, object]:
@@ -125,5 +125,5 @@ def test_v030_release_identity_and_publication_decision_are_explicit() -> None:
     assert "v0.3.0 — Synthetic Reference Release" in changelog
     assert "## v0.3.0 publication decision" in policy
     assert "### v0.3.0 human release sign-off" in policy
-    assert f"git clone {REPOSITORY_URL} && cd trapped-ion-systems-engineering" in readme
+    assert f"git clone {REPOSITORY_URL} && cd trapped-ion-control-stack" in readme
     assert "trapped-ion-control-studio" not in readme
