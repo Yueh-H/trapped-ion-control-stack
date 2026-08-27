@@ -1141,9 +1141,213 @@
     footer p { max-width: 460px; text-align: right; }
     footer a { color: rgba(255,255,255,.78); text-underline-offset: .18em; }
 
+    .page-home { background: #f5f6f5; }
     .page-home main > section:not(.priority-hero) { display: none; }
     .page-home .expertise-boundary { display: none; }
-    .page-home .priority-hero { padding-bottom: clamp(5rem, 8vw, 8rem); }
+    .page-home .priority-hero { padding-block: 2.6rem clamp(5rem, 8vw, 7rem); }
+    .whiteboard {
+      --board-ink: #222b30;
+      --board-blue: #1d67a0;
+      background:
+        radial-gradient(ellipse at 28% 12%, rgba(255,255,255,.96), transparent 42%),
+        linear-gradient(100deg, #f2f4f3 0%, #fff 43%, #f1f3f2 100%);
+      border: 10px solid #c9ced0;
+      border-radius: 4px;
+      box-shadow: 0 13px 30px rgba(31, 45, 52, .15), inset 0 0 14px rgba(70, 82, 88, .07);
+      min-height: 680px;
+      padding: clamp(2rem, 4.5vw, 4.5rem);
+      position: relative;
+    }
+    .whiteboard::after {
+      background: linear-gradient(#bcc2c4, #969ea1);
+      border-radius: 0 0 3px 3px;
+      bottom: -19px;
+      box-shadow: 0 5px 8px rgba(31, 45, 52, .2);
+      content: "";
+      height: 10px;
+      left: 13%;
+      position: absolute;
+      right: 13%;
+    }
+    .board-heading { margin-inline: auto; max-width: 920px; text-align: center; }
+    .board-sticky {
+      color: var(--board-ink);
+      display: block;
+      font-family: "Chalkboard SE", "Segoe Print", "Bradley Hand", ui-rounded, sans-serif;
+      font-size: clamp(.9rem, 1.45vw, 1.2rem);
+      font-weight: 700;
+      letter-spacing: .035em;
+      margin: 0 0 1.15rem;
+      transform: rotate(-.35deg);
+    }
+    .board-heading h1 {
+      color: var(--board-ink);
+      font-family: "Chalkboard SE", "Segoe Print", "Bradley Hand", ui-rounded, system-ui, sans-serif;
+      font-size: clamp(2.45rem, 4vw, 4rem);
+      font-weight: 700;
+      letter-spacing: -.035em;
+      line-height: 1.08;
+      max-width: 980px;
+    }
+    .board-heading h1 em {
+      color: var(--board-ink);
+      display: inline;
+      font-style: normal;
+      font-weight: 700;
+      position: relative;
+      white-space: nowrap;
+    }
+    .board-heading h1 em::after {
+      background: var(--board-blue);
+      bottom: -.08em;
+      content: "";
+      height: 4px;
+      left: 0;
+      opacity: .78;
+      position: absolute;
+      right: 0;
+      transform: rotate(-1deg);
+    }
+    .board-heading > p:not(.board-sticky) {
+      color: #414b50;
+      font-size: clamp(.92rem, 1.35vw, 1.08rem);
+      line-height: 1.7;
+      margin: 1.35rem auto 0;
+      max-width: 760px;
+    }
+    .board-instruction {
+      color: var(--board-blue);
+      display: inline-block;
+      font-family: "Chalkboard SE", "Segoe Print", "Bradley Hand", cursive;
+      font-size: .83rem;
+      margin-top: 1rem;
+      transform: rotate(-.6deg);
+    }
+    .board-map {
+      align-items: stretch;
+      display: grid;
+      gap: clamp(.8rem, 1.8vw, 1.6rem);
+      grid-template-columns: minmax(0, 1fr) 56px minmax(0, 1fr) 56px minmax(0, 1fr);
+      margin-top: clamp(2.7rem, 5vw, 4.5rem);
+    }
+    .board-group {
+      --marker: var(--board-blue);
+      padding: .25rem .2rem .5rem;
+      position: relative;
+    }
+    .board-group-define { transform: rotate(-.2deg); }
+    .board-group-prove { transform: rotate(.15deg); }
+    .board-group-operate { transform: rotate(-.1deg); }
+    .board-group-label {
+      color: var(--marker);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .63rem;
+      font-weight: 900;
+      letter-spacing: .1em;
+      margin: 0 0 1.15rem;
+      padding: 0 0 .38rem;
+      position: relative;
+      text-transform: uppercase;
+    }
+    .board-group-label::after {
+      background: var(--marker);
+      bottom: 0;
+      content: "";
+      height: 2px;
+      left: 0;
+      position: absolute;
+      transform: rotate(.8deg);
+      width: min(100%, 190px);
+    }
+    .board-topic {
+      background: rgba(255,255,255,.18);
+      border: 2px solid var(--board-ink);
+      border-radius: 3px 7px 2px 6px / 6px 3px 7px 2px;
+      color: var(--board-ink);
+      display: block;
+      padding: 1rem .9rem;
+      position: relative;
+      text-decoration: none;
+    }
+    .board-topic::after {
+      border: 1px solid rgba(34, 43, 48, .38);
+      border-radius: 6px 2px 7px 3px / 2px 7px 3px 6px;
+      bottom: -4px;
+      content: "";
+      left: 2px;
+      pointer-events: none;
+      position: absolute;
+      right: -3px;
+      top: 2px;
+      transform: rotate(.3deg);
+    }
+    .board-topic + .board-topic { margin: 1.15rem 0 0 clamp(.35rem, 1.4vw, 1rem); }
+    .board-topic:hover, .board-topic:focus-visible { background: rgba(224, 239, 249, .42); }
+    .board-topic:focus-visible { outline: 3px solid var(--board-blue); outline-offset: 4px; }
+    .board-topic-title {
+      color: var(--board-ink);
+      display: block;
+      font-family: "Chalkboard SE", "Segoe Print", "Bradley Hand", ui-rounded, sans-serif;
+      font-size: clamp(1.4rem, 2vw, 1.9rem);
+      font-weight: 700;
+      line-height: 1;
+    }
+    .board-topic strong {
+      display: block;
+      font-size: .78rem;
+      line-height: 1.45;
+      margin-top: .7rem;
+    }
+    .board-topic small {
+      color: var(--board-blue);
+      display: block;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .55rem;
+      line-height: 1.55;
+      margin-top: .55rem;
+    }
+    .board-flow-arrow {
+      align-self: center;
+      color: var(--board-ink);
+      font-family: "Chalkboard SE", "Segoe Print", "Bradley Hand", cursive;
+      text-align: center;
+      transform: rotate(-2deg);
+    }
+    .board-flow-arrow span { display: block; font-size: 2.6rem; line-height: .9; }
+    .board-flow-arrow small { display: block; font-size: .68rem; line-height: 1.3; margin-top: .45rem; }
+    .board-evidence {
+      align-items: center;
+      border-top: 2px solid var(--board-blue);
+      color: #333e43;
+      display: flex;
+      flex-wrap: wrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .58rem;
+      gap: .75rem 1.35rem;
+      margin-top: clamp(2.5rem, 5vw, 4.2rem);
+      padding-top: 1.15rem;
+    }
+    .board-evidence strong { color: var(--board-blue); letter-spacing: .08em; }
+    .board-evidence span::before { display: inline-block; font-weight: 900; margin-right: .45rem; }
+    .board-key-implemented::before { color: var(--board-ink); content: "●"; }
+    .board-key-target::before { color: var(--board-blue); content: "┄"; }
+    .board-key-boundary::before { color: var(--board-blue); content: "□"; }
+    @media (max-width: 1020px) {
+      .board-map { grid-template-columns: 1fr; }
+      .board-flow-arrow { min-height: 50px; transform: rotate(90deg); }
+      .board-flow-arrow small { display: none; }
+      .board-group { transform: none; }
+    }
+    @media (max-width: 680px) {
+      .page-home .priority-hero { padding-top: 1.4rem; }
+      .whiteboard { border-width: 7px; border-radius: 3px; padding: 1.5rem 1.2rem 2rem; }
+      .board-sticky { font-size: .78rem; }
+      .board-heading h1 { font-size: clamp(2.3rem, 11vw, 3.4rem); }
+      .board-heading h1 em { white-space: normal; }
+      .board-map { margin-top: 2.4rem; }
+      .board-topic + .board-topic { margin-left: .45rem; }
+      .board-evidence { align-items: flex-start; flex-direction: column; }
+    }
     .detail-page main > section { display: none; }
     .page-scope main > #scope,
     .page-architecture main > #scale,
@@ -1264,6 +1468,909 @@
       nav { display: flex; width: 100%; }
       .github-top { align-self: flex-start; }
     }
+
+    /* Site-wide whiteboard visual system. Keep data and interactions unchanged. */
+    :root {
+      --navy: #222b30;
+      --navy-2: #3d484e;
+      --paper: #f5f6f5;
+      --paper-2: #eef1f2;
+      --white: #ffffff;
+      --copper: #1d67a0;
+      --copper-2: #174f79;
+      --mint: #1d67a0;
+      --mint-soft: #eef5fa;
+      --violet: #1d67a0;
+      --violet-soft: #eef5fa;
+      --muted: #66747a;
+      --line: rgba(34, 43, 48, .18);
+      --shadow: 0 8px 22px rgba(31, 45, 52, .1);
+      --board-ink: #222b30;
+      --board-blue: #1d67a0;
+      --board-wash: #edf5fa;
+      --board-frame: #c9ced0;
+      --board-line: rgba(34, 43, 48, .2);
+    }
+
+    body {
+      background:
+        radial-gradient(ellipse at 26% 2%, rgba(255,255,255,.98), transparent 38rem),
+        linear-gradient(100deg, #f1f3f2 0%, #f7f8f7 48%, #eef1f1 100%);
+      color: var(--board-ink);
+    }
+
+    header.shell {
+      border-bottom: 1px solid var(--board-frame);
+      min-height: 76px;
+    }
+    .identity strong {
+      color: var(--board-ink);
+      font-family: "Chalkboard SE", "Segoe Print", "Bradley Hand", ui-rounded, system-ui, sans-serif;
+      font-size: 1rem;
+      letter-spacing: -.01em;
+    }
+    .identity small { color: var(--muted); }
+    nav a { color: #59666d; }
+    nav a:hover,
+    nav a:focus-visible,
+    nav a[aria-current="page"] { color: var(--board-blue); }
+    nav a[aria-current="page"] {
+      text-decoration-color: var(--board-blue);
+      text-decoration-thickness: 2px;
+    }
+    .github-top {
+      background: transparent;
+      border: 1.5px solid var(--board-ink);
+      border-radius: 2px 5px 3px 4px;
+      color: var(--board-ink);
+    }
+    .github-top:hover,
+    .github-top:focus-visible {
+      background: var(--board-wash);
+      border-color: var(--board-blue);
+      color: var(--board-blue);
+    }
+
+    .detail-page main {
+      padding: 1.2rem clamp(.7rem, 2vw, 1.5rem) clamp(4rem, 8vw, 7rem);
+    }
+    .detail-page main > section {
+      background:
+        radial-gradient(ellipse at 24% 7%, rgba(255,255,255,.98), transparent 40rem),
+        linear-gradient(100deg, #f2f4f3 0%, #fff 43%, #f1f3f2 100%);
+      border: 8px solid var(--board-frame);
+      border-radius: 4px;
+      box-shadow: 0 12px 28px rgba(31, 45, 52, .14), inset 0 0 14px rgba(70, 82, 88, .06);
+      margin: 0 auto;
+      padding: clamp(2rem, 4.8vw, 4.8rem);
+    }
+    .detail-page main > section :is(h1, h2) {
+      color: var(--board-ink);
+      font-family: "Chalkboard SE", "Segoe Print", "Bradley Hand", ui-rounded, system-ui, sans-serif;
+      font-weight: 700;
+      letter-spacing: -.028em;
+    }
+    .detail-page main > section :is(h3, h4) {
+      color: var(--board-ink);
+      font-family: "Avenir Next", Avenir, "Helvetica Neue", Arial, sans-serif;
+      font-weight: 650;
+      letter-spacing: -.018em;
+    }
+    .detail-page main > section :is(.scope-heading, .pillar-head, .autocal-heading, .autocal-section-head, .publication-bridge-head) {
+      border-bottom: 0;
+      padding-bottom: 1.8rem;
+      position: relative;
+    }
+    .detail-page main > section :is(.scope-heading, .pillar-head, .autocal-heading, .autocal-section-head, .publication-bridge-head)::after {
+      background: var(--board-blue);
+      bottom: .65rem;
+      content: "";
+      height: 3px;
+      left: 0;
+      position: absolute;
+      transform: rotate(-.8deg);
+      width: clamp(58px, 7vw, 92px);
+    }
+    .detail-page main > section :is(.scope-heading, .pillar-head, .autocal-heading) h2 {
+      font-size: clamp(2.35rem, 5vw, 4.5rem);
+      line-height: 1.04;
+    }
+    .eyebrow,
+    .label,
+    .visual-kicker,
+    .svg-kicker,
+    .lab-overview-kicker,
+    .physics-handoff-kicker,
+    .pattern-kicker,
+    .ocp-kicker,
+    .scale-envelope-kicker,
+    .autocal-panel-label {
+      color: var(--board-blue) !important;
+    }
+
+    .detail-page main > section :where(
+      [class*="-card"],
+      [class*="-panel"],
+      [class*="-frame"],
+      [class*="-workbench"],
+      [class*="-overview"],
+      [class*="-reference"],
+      [class*="-example"],
+      [class*="-ledger"],
+      [class*="-benchmark"]
+    ) {
+      box-shadow: none !important;
+    }
+
+    .detail-page :is(
+      .scope-frame,
+      .scope-registry-panel,
+      .scope-labels,
+      .scope-plot,
+      .scope-selection,
+      .scope-sideband-detail,
+      .lab-overview,
+      .lab-node,
+      .measurement-rail,
+      .optics-contract-strip,
+      .requirements-column-head,
+      .extension-protocol,
+      .physics-handoff,
+      .scale-results,
+      .scale-benchmark-table th,
+      .ocp-panel,
+      .growth-path,
+      .verification-lane.electrical,
+      .fullstack-svg-wrap,
+      .backend-chain,
+      .translation-strip,
+      .scope-system-card.sidecar,
+      .demo,
+      .waveform,
+      .level-panel,
+      .photon-list-head,
+      .hardware-symbol,
+      .autocal-loop,
+      .autocal-workbench,
+      .autocal-console,
+      .autocal-chart,
+      .autocal-node-detail,
+      .autocal-contract
+    ) {
+      background: rgba(255,255,255,.5) !important;
+      border-color: var(--board-line) !important;
+      box-shadow: none !important;
+      color: var(--board-ink) !important;
+    }
+    .detail-page :is(
+      .scope-frame,
+      .scope-registry-panel,
+      .scope-labels,
+      .scope-plot,
+      .scope-selection,
+      .scope-sideband-detail,
+      .lab-overview,
+      .lab-node,
+      .measurement-rail,
+      .optics-contract-strip,
+      .requirements-column-head,
+      .extension-protocol,
+      .physics-handoff,
+      .scale-results,
+      .ocp-panel,
+      .growth-path,
+      .verification-lane.electrical,
+      .fullstack-svg-wrap,
+      .backend-chain,
+      .translation-strip,
+      .scope-system-card.sidecar,
+      .demo,
+      .waveform,
+      .level-panel,
+      .photon-list-head,
+      .hardware-symbol,
+      .autocal-loop,
+      .autocal-workbench,
+      .autocal-console,
+      .autocal-chart,
+      .autocal-node-detail,
+      .autocal-contract
+    ) :is(h1, h2, h3, h4, p, span, small, strong, b, em, code, li, dt, dd, label, a) {
+      color: var(--board-ink) !important;
+    }
+    .detail-page :is(
+      .scope-frame,
+      .scope-registry-panel,
+      .scope-labels,
+      .scope-plot,
+      .scope-selection,
+      .scope-sideband-detail,
+      .lab-overview,
+      .measurement-rail,
+      .optics-contract-strip,
+      .requirements-column-head,
+      .extension-protocol,
+      .physics-handoff,
+      .scale-results,
+      .ocp-panel,
+      .growth-path,
+      .verification-lane.electrical,
+      .fullstack-svg-wrap,
+      .backend-chain,
+      .translation-strip,
+      .scope-system-card.sidecar,
+      .demo,
+      .waveform,
+      .level-panel,
+      .photon-list-head,
+      .autocal-loop,
+      .autocal-workbench,
+      .autocal-console,
+      .autocal-chart,
+      .autocal-node-detail,
+      .autocal-contract
+    ) * {
+      border-color: var(--board-line) !important;
+    }
+
+    .detail-page button,
+    .detail-page .button {
+      background: rgba(255,255,255,.55) !important;
+      border-color: var(--board-ink) !important;
+      border-radius: 2px 5px 3px 4px;
+      box-shadow: none !important;
+      color: var(--board-ink) !important;
+    }
+    .detail-page :is(button:hover, button:focus-visible, button.active, button[aria-pressed="true"], button[aria-selected="true"]) {
+      background: var(--board-wash) !important;
+      border-color: var(--board-blue) !important;
+      box-shadow: inset 0 -3px var(--board-blue) !important;
+      color: var(--board-blue) !important;
+    }
+    .detail-page :is(.scope-play, .autocal-actions button:first-child) {
+      background: var(--board-blue) !important;
+      border-color: var(--board-blue) !important;
+      color: #fff !important;
+    }
+
+    .detail-page [style*="--signal-color"] { --signal-color: var(--board-blue) !important; }
+    .detail-page [style*="--boundary-color"] { --boundary-color: var(--board-blue) !important; }
+    .detail-page [style*="--registry-color"] { --registry-color: var(--board-blue) !important; }
+    .detail-page [style*="--legend-color"] { --legend-color: var(--board-blue) !important; }
+    .detail-page [style*="--lane-color"] { --lane-color: var(--board-blue) !important; }
+    .detail-page [style*="--status-color"] { --status-color: var(--board-blue) !important; }
+    .detail-page [style*="--node-color"] { --node-color: var(--board-blue) !important; }
+    .detail-page [style*="--beam-color"] { --beam-color: var(--board-blue) !important; }
+    .detail-page .scope-wave-channel { stroke: var(--board-blue) !important; }
+    .detail-page :is(.scope-label > i, .scope-legend i) { background: var(--board-blue) !important; }
+    .detail-page :is(.scope-grid, .scope-separator, .autocal-axis, .autocal-gridline) {
+      stroke: rgba(34,43,48,.2) !important;
+    }
+    .detail-page .autocal-fit-path { stroke: var(--board-blue) !important; }
+    .detail-page .autocal-sample { fill: var(--board-ink) !important; stroke: #fff !important; }
+    .detail-page .autocal-threshold { stroke: var(--board-blue) !important; }
+
+    .detail-page .fullstack-svg rect {
+      fill: rgba(255,255,255,.82) !important;
+      stroke: var(--board-ink) !important;
+    }
+    .detail-page .fullstack-svg :is(path, line, polyline) { stroke: var(--board-blue); }
+    .detail-page .fullstack-svg :is(.node-title, .node-copy, .node-code) {
+      fill: var(--board-ink) !important;
+    }
+    .detail-page .fullstack-svg :is(.lane-label, .node-number, .state-implemented, .state-target, .state-measured) {
+      fill: var(--board-blue) !important;
+    }
+    .detail-page .photon-event-svg .node,
+    .detail-page .photon-event-svg .node-emphasis,
+    .detail-page .photon-event-svg .node-output {
+      fill: rgba(255,255,255,.82) !important;
+      stroke: var(--board-ink) !important;
+    }
+    .detail-page .photon-event-svg :is(.svg-title, .node-title, .node-copy, .node-label, .output-time) {
+      fill: var(--board-ink) !important;
+      stroke: none !important;
+    }
+    .detail-page .photon-event-svg :is(.svg-kicker, .sim-badge-copy, .contract-copy) {
+      fill: var(--board-blue) !important;
+      stroke: none !important;
+    }
+    .detail-page .photon-event-svg :is(.flow-arrow, .output-row) {
+      stroke: var(--board-blue) !important;
+    }
+    .detail-page .photon-event-svg .contract-band { fill: var(--board-wash) !important; }
+
+    .detail-page :is(
+      .verification-boundary,
+      .backend-boundary,
+      .scope-composite-note,
+      .scope-not-raman,
+      .photon-sim-note,
+      .autocal-final-boundary,
+      .publication-contribution,
+      .scope-system-verdict,
+      .implementation-note,
+      .lab-boundary,
+      .scale-envelope-boundary
+    ) {
+      background: var(--board-wash) !important;
+      border-color: var(--board-blue) !important;
+      color: var(--board-ink) !important;
+    }
+    .detail-page :is(
+      .verification-boundary,
+      .backend-boundary,
+      .scope-composite-note,
+      .scope-not-raman,
+      .photon-sim-note,
+      .autocal-final-boundary,
+      .publication-contribution,
+      .scope-system-verdict,
+      .implementation-note,
+      .lab-boundary,
+      .scale-envelope-boundary
+    ) :is(strong, b, span, small, p) {
+      color: var(--board-ink) !important;
+    }
+
+    .detail-page :is(.publication-card, .autocal-status-card, .autocal-dual-lanes article, .autocal-failure, .scope-system-study, .photon-list-card, .hardware-photo-card, .pattern-card, .optic-card, .scale-module, .scale-claim) {
+      background: rgba(255,255,255,.35) !important;
+      border-color: var(--board-line) !important;
+    }
+    .detail-page :is(.publication-card, .autocal-status-card, .autocal-dual-lanes article)::before {
+      background: var(--board-blue) !important;
+    }
+    .detail-page .publication-card { border-top-color: var(--board-blue) !important; }
+    .detail-page :is(.photon-list-card, .photon-svg-wrap, .photon-list-values) {
+      background: rgba(255,255,255,.48) !important;
+      border-color: var(--board-line) !important;
+    }
+    .detail-page :is(.scope-status, .claim-tag, .publication-type, .photon-list-head span, .autocal-runtime-badge, .autocal-workbench-head span, .autocal-console > span) {
+      color: var(--board-blue) !important;
+    }
+
+    footer.shell {
+      background: transparent;
+      border-top: 1px solid var(--board-frame);
+      color: var(--board-ink);
+    }
+    footer small,
+    footer p,
+    footer a { color: var(--muted); }
+
+    @media (max-width: 680px) {
+      .detail-page main { padding-inline: .4rem; }
+      .detail-page main > section {
+        border-width: 6px;
+        padding: 1.35rem 1rem 2rem;
+      }
+      .detail-page main > section :is(.scope-heading, .pillar-head, .autocal-heading) h2 {
+        font-size: clamp(2.25rem, 11vw, 3.35rem);
+      }
+      footer.shell {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 1rem;
+      }
+      footer p { text-align: left; }
+    }
+
+
+    /* Normalize visible diagram accents to the black-blue whiteboard palette. */
+    .detail-page :is(
+      .scope-status i,
+      .scope-cursor,
+      .scope-cursor span,
+      .scale-workload-bar i
+    ),
+    .detail-page .scope-sideband-legend span::before,
+    .detail-page .autocal-runtime-badge::before {
+      background: var(--board-blue) !important;
+      border-color: var(--board-blue) !important;
+      box-shadow: none !important;
+    }
+    .detail-page .scope-phonon-ramp span {
+      background: linear-gradient(to top, var(--board-wash), var(--board-blue)) !important;
+      border-color: var(--board-blue) !important;
+    }
+    .detail-page :is(
+      .scope-registry-head strong,
+      .scope-selection > span,
+      .scope-readout dt var,
+      .scope-notation var,
+      .scope-sideband-data strong,
+      .scope-sideband-protocols strong,
+      .scope-taps strong,
+      .translation-strip span,
+      .backend-chain > span,
+      .backend-chain code,
+      .verification-lane.electrical > span,
+      .photon-loop span,
+      .hardware-flow-arrow,
+      .photon-emulator-recipe strong,
+      .scale-result span,
+      .scale-topology-stage span,
+      .scale-claim > span,
+      .scale-benchmark-head span,
+      .ocp-column > span,
+      .ocp-equation strong,
+      .requirement-quality strong,
+      .requirement-extension strong,
+      .extension-step span,
+      .handoff-owner code,
+      .autocal-loop span,
+      .autocal-node span,
+      .autocal-node-detail > span,
+      .autocal-failure span,
+      .autocal-contract span,
+      .autocal-gates b
+    ),
+    .detail-page .translation-strip div::after,
+    .detail-page .verification-lane li::before,
+    .detail-page .photon-loop div::after,
+    .detail-page .publication-link::after,
+    .detail-page .ocp-column li::before,
+    .detail-page .autocal-loop div::after,
+    .detail-page .autocal-node::after {
+      color: var(--board-blue) !important;
+    }
+
+    .detail-page :is(
+      .scope-registry-card,
+      .scope-readout,
+      .scope-sideband-protocols div,
+      .photon-loop,
+      .scale-envelope-controls,
+      .scale-topology,
+      .scale-module,
+      .autocal-node,
+      .autocal-dag,
+      .autocal-decision
+    ) {
+      background: rgba(255,255,255,.48) !important;
+      border-color: var(--board-line) !important;
+      box-shadow: none !important;
+      color: var(--board-ink) !important;
+    }
+    .detail-page .scope-plot {
+      background:
+        linear-gradient(var(--board-line) 1px, transparent 1px),
+        linear-gradient(90deg, var(--board-line) 1px, transparent 1px),
+        rgba(255,255,255,.58) !important;
+      background-size: 42px 42px !important;
+    }
+    .detail-page .scope-plot svg text,
+    .detail-page .autocal-chart text { fill: var(--board-ink) !important; }
+    .detail-page :is(.scope-stage-area, .scope-stage-fill) {
+      fill: var(--board-wash) !important;
+      stroke: var(--board-line) !important;
+    }
+    .detail-page :is(.scope-baseline, .scope-grid, .scope-separator) {
+      stroke: var(--board-line) !important;
+    }
+
+    .detail-page .optical-table {
+      background:
+        radial-gradient(circle, rgba(34,43,48,.18) 0 1.3px, transparent 1.6px) 0 0 / 26px 26px,
+        linear-gradient(145deg, #f1f3f3, #fff 54%, #edf0f1) !important;
+      border-color: var(--board-frame) !important;
+      box-shadow: inset 0 0 0 2px rgba(34,43,48,.1) !important;
+    }
+    .detail-page :is(.table-title, .table-note),
+    .detail-page .table-optic::after {
+      color: var(--board-ink) !important;
+    }
+    .detail-page .table-optic {
+      background: linear-gradient(135deg, #8f999e 0 45%, #fff 46% 54%, #59666d 55%) !important;
+      border-color: var(--board-ink) !important;
+    }
+    .detail-page .table-optic.dichroic {
+      background: linear-gradient(135deg, var(--board-ink), var(--board-blue)) !important;
+    }
+    .detail-page :is(.table-instrument, .table-part, .lab-laser-glyph) {
+      background: rgba(255,255,255,.9) !important;
+      border-color: var(--board-ink) !important;
+      box-shadow: none !important;
+      color: var(--board-ink) !important;
+    }
+    .detail-page :is(.table-part.polarization, .table-part.mode, .table-part.readout, .table-part.safety) {
+      border-color: var(--board-blue) !important;
+      box-shadow: inset 0 -3px 0 var(--board-wash) !important;
+    }
+    .detail-page .lab-table-node.trap-node {
+      background: radial-gradient(circle at 50% 45%, var(--board-wash), #fff 58%) !important;
+      box-shadow: none !important;
+    }
+    .detail-page .measurement-evidence {
+      background: var(--board-wash) !important;
+      border-color: var(--board-blue) !important;
+    }
+
+    .detail-page .autocal-chart {
+      background:
+        linear-gradient(var(--board-line) 1px, transparent 1px),
+        linear-gradient(90deg, var(--board-line) 1px, transparent 1px),
+        rgba(255,255,255,.58) !important;
+      background-size: 32px 32px !important;
+    }
+    .detail-page :is(
+      .autocal-gates .pass b,
+      .autocal-gates .warn b,
+      .autocal-gates .block b,
+      .autocal-failure span,
+      .autocal-final-boundary strong
+    ) {
+      color: var(--board-blue) !important;
+    }
+    .detail-page :is(
+      .autocal-decision[data-state="pass"],
+      .autocal-decision[data-state="warn"],
+      .autocal-decision[data-state="block"]
+    ) {
+      border-color: var(--board-blue) !important;
+    }
+
+    .detail-page .scale-module {
+      background: var(--board-wash) !important;
+      border-color: rgba(29,103,160,.32) !important;
+      color: var(--board-blue) !important;
+    }
+    .detail-page :is(
+      .scale-claim.implemented > span,
+      .scale-claim.capped > span,
+      .scale-claim.target > span
+    ) {
+      color: var(--board-blue) !important;
+    }
+    .detail-page .scale-workload-bar { background: var(--board-frame) !important; }
+    .detail-page .fullstack-svg circle,
+    .detail-page .fullstack-svg marker path,
+    .detail-page .photon-event-svg marker path {
+      fill: var(--board-blue) !important;
+    }
+    .detail-page .photon-event-svg .sim-badge {
+      fill: rgba(255,255,255,.9) !important;
+      stroke: var(--board-blue) !important;
+    }
+    .detail-page .photon-list-result .bright { color: var(--board-blue) !important; }
+
+
+    /* De-template pass: keep the board, remove repetitive card chrome. */
+    .page-home .board-map {
+      align-items: start;
+      grid-template-columns: minmax(0, .94fr) 46px minmax(0, 1.08fr) 46px minmax(0, .9fr);
+    }
+    .page-home .board-group:nth-child(1) { margin-top: .35rem; }
+    .page-home .board-group:nth-child(3) { margin-top: -.2rem; }
+    .page-home .board-group:nth-child(5) { margin-top: .9rem; }
+    .page-home .board-topic + .board-topic { margin-top: 1.4rem; }
+    .page-home .board-topic:nth-of-type(even) { transform: rotate(.18deg) translateX(.35rem); }
+    .page-home .board-topic::after { opacity: .55; }
+
+    .detail-page main > section :is(p, li, dd) {
+      text-wrap: pretty;
+    }
+    .detail-page :is(
+      .scope-proof-grid,
+      .publication-grid,
+      .verification-grid,
+      .autocal-status-grid,
+      .autocal-dual-lanes,
+      .autocal-failure-grid,
+      .scale-claim-grid,
+      .pattern-grid,
+      .optics-ledger-grid
+    ) {
+      align-items: start;
+      background: transparent !important;
+      border: 0 !important;
+      gap: clamp(1.35rem, 2.7vw, 2.8rem) !important;
+    }
+    .detail-page :is(
+      .scope-proof-grid article,
+      .scope-system-card,
+      .publication-card,
+      .verification-lane,
+      .autocal-status-card,
+      .autocal-dual-lanes article,
+      .autocal-failure,
+      .scale-claim,
+      .pattern-card,
+      .optic-card
+    ) {
+      background: transparent !important;
+      border: 0 !important;
+      border-top: 1px solid var(--board-line) !important;
+      min-height: 0 !important;
+      padding: 1.2rem .2rem 1.55rem !important;
+    }
+    .detail-page :is(
+      .publication-card,
+      .autocal-status-card,
+      .autocal-dual-lanes article
+    ) {
+      position: relative;
+    }
+    .detail-page .publication-card::before,
+    .detail-page .autocal-status-card::before,
+    .detail-page .autocal-dual-lanes article::before {
+      background: var(--board-blue) !important;
+      content: "";
+      height: 2px !important;
+      left: 0;
+      position: absolute;
+      right: auto !important;
+      top: -1px;
+      width: 54px;
+    }
+    .detail-page .scope-system-study {
+      background: transparent !important;
+      border: 0 !important;
+      box-shadow: none !important;
+      padding: 0 !important;
+    }
+    .detail-page .backend-reference {
+      align-items: start;
+      background: transparent !important;
+      border: 0 !important;
+      gap: clamp(1.2rem, 2.5vw, 2.4rem);
+    }
+    .detail-page .backend-chain {
+      background: transparent !important;
+      border: 0 !important;
+      border-left: 2px solid var(--board-blue) !important;
+      padding: .4rem 0 .5rem 1.2rem;
+    }
+    .detail-page .backend-details { padding: .2rem 0; }
+
+    .detail-page :is(.translation-strip, .growth-path, .autocal-loop) {
+      background: transparent !important;
+      border: 0 !important;
+      gap: clamp(.8rem, 1.8vw, 1.5rem);
+    }
+    .detail-page :is(.translation-strip div, .growth-path div, .autocal-loop div) {
+      border: 0 !important;
+      border-top: 1px solid var(--board-line) !important;
+      min-height: 0 !important;
+      padding: 1rem .15rem !important;
+    }
+    .detail-page :is(.translation-strip div, .growth-path div, .autocal-loop div)::after {
+      background: transparent !important;
+    }
+    .detail-page .translation-strip strong { margin-top: 1.15rem; }
+    .detail-page :is(.publication-card h4, .autocal-failure h4, .scale-claim h4) {
+      margin-top: 1.2rem;
+    }
+
+    .detail-page :is(
+      .publication-meta,
+      .publication-translation,
+      .scope-sources,
+      .scope-study-sources,
+      .fullstack-svg-caption,
+      .hardware-source-note,
+      .autocal-chart-caption,
+      .scale-benchmark-head p
+    ) {
+      max-width: 70ch;
+      opacity: .78;
+    }
+    .detail-page :is(.claim-tag, .publication-type, .scope-boundary-label) {
+      letter-spacing: .065em;
+      text-transform: none;
+    }
+
+    @media (max-width: 1020px) {
+      .page-home .board-map { grid-template-columns: 1fr; }
+      .page-home .board-group { margin-top: 0 !important; }
+    }
+    @media (max-width: 680px) {
+      .page-home .board-topic:nth-of-type(even) { transform: rotate(.12deg); }
+      .detail-page :is(
+        .scope-proof-grid,
+        .publication-grid,
+        .verification-grid,
+        .autocal-status-grid,
+        .autocal-dual-lanes,
+        .autocal-failure-grid,
+        .scale-claim-grid,
+        .pattern-grid,
+        .optics-ledger-grid
+      ) {
+        gap: 1rem !important;
+      }
+    }
++
+
+    /* Authored whiteboard pass: one framed homepage, loose working-note interiors. */
+    .detail-page .identity strong {
+      font-family: "Avenir Next", Avenir, "Helvetica Neue", Arial, sans-serif;
+      font-weight: 700;
+      letter-spacing: -.018em;
+    }
+
+    .detail-page main {
+      padding: clamp(1.2rem, 2.4vw, 2.2rem) 0 clamp(4.5rem, 8vw, 7rem);
+    }
+    .detail-page main > section {
+      background: transparent !important;
+      border: 0 !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      margin: 0 auto;
+      max-width: 1320px;
+      padding: clamp(3.2rem, 6vw, 5.8rem) clamp(1.6rem, 4vw, 3.2rem);
+      position: relative;
+    }
+    .detail-page main > section::before {
+      background: linear-gradient(91deg, var(--board-blue) 0 72%, rgba(29, 103, 160, .18) 72% 100%);
+      content: "";
+      height: 2px;
+      left: clamp(1.6rem, 4vw, 3.2rem);
+      position: absolute;
+      top: .15rem;
+      transform: rotate(-.55deg);
+      width: clamp(72px, 9vw, 118px);
+    }
+    .detail-page main > section > .shell {
+      max-width: none;
+      padding-inline: 0;
+    }
+
+    .detail-page main > section :is(h3, h4),
+    .detail-page main > section :is(
+      .scope-registry-head strong,
+      .scope-selection strong,
+      .photon-list-result strong,
+      .scale-result strong,
+      .autocal-status-card strong
+    ) {
+      font-family: "Avenir Next", Avenir, "Helvetica Neue", Arial, sans-serif !important;
+    }
+    .detail-page main > section :is(h2, .work-note) {
+      font-family: "Chalkboard SE", "Segoe Print", "Bradley Hand", ui-rounded, cursive !important;
+    }
+    .detail-page main > section :is(
+      .eyebrow,
+      .claim-tag,
+      .scope-status,
+      .scope-boundary-label,
+      .publication-type,
+      .autocal-runtime-badge,
+      .scale-envelope-kicker
+    ) {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .detail-page :is(
+      .handoff-flow > .handoff-step,
+      .extension-steps > .extension-step,
+      .photon-loop > div,
+      .translation-strip > div,
+      .growth-path > div,
+      .autocal-loop > div,
+      .scale-topology > .scale-topology-stage
+    ) {
+      border-radius: 2px 7px 3px 6px / 6px 2px 7px 3px !important;
+      transform: rotate(var(--sketch-tilt, 0deg));
+      transform-origin: center;
+    }
+    .detail-page :is(
+      .handoff-flow > .handoff-step,
+      .extension-steps > .extension-step,
+      .photon-loop > div,
+      .translation-strip > div,
+      .growth-path > div,
+      .autocal-loop > div,
+      .scale-topology > .scale-topology-stage
+    ):nth-child(3n + 1) { --sketch-tilt: -.14deg; }
+    .detail-page :is(
+      .handoff-flow > .handoff-step,
+      .extension-steps > .extension-step,
+      .photon-loop > div,
+      .translation-strip > div,
+      .growth-path > div,
+      .autocal-loop > div,
+      .scale-topology > .scale-topology-stage
+    ):nth-child(3n + 2) { --sketch-tilt: .12deg; }
+    .detail-page :is(
+      .handoff-flow > .handoff-step,
+      .extension-steps > .extension-step,
+      .photon-loop > div,
+      .translation-strip > div,
+      .growth-path > div,
+      .autocal-loop > div,
+      .scale-topology > .scale-topology-stage
+    ):nth-child(3n) { --sketch-tilt: -.06deg; }
+
+    .detail-page :is(
+      .extension-steps > .extension-step,
+      .translation-strip > div,
+      .growth-path > div,
+      .autocal-loop > div
+    ) {
+      background:
+        linear-gradient(92deg, transparent 0 2%, rgba(34, 43, 48, .2) 2% 96%, transparent 96%)
+        0 2px / 100% 1px no-repeat !important;
+      border-top: 1px solid rgba(34, 43, 48, .48) !important;
+    }
+    .detail-page :is(
+      .handoff-step,
+      .extension-step,
+      .photon-loop > div,
+      .translation-strip > div,
+      .growth-path > div,
+      .autocal-loop > div,
+      .scale-topology-stage
+    )::after {
+      color: var(--board-blue) !important;
+      font-family: "Chalkboard SE", "Segoe Print", "Bradley Hand", cursive !important;
+      text-shadow: .6px .35px 0 rgba(29, 103, 160, .2);
+    }
+
+    .detail-page .photon-event-svg :is(.flow-arrow, .output-row),
+    .detail-page .fullstack-svg [marker-end] {
+      stroke-dasharray: 13 1.4 4 .8 !important;
+      stroke-linecap: round !important;
+      stroke-linejoin: round !important;
+      filter: drop-shadow(.45px .3px 0 rgba(29, 103, 160, .2));
+    }
+    .detail-page .photon-event-svg .node > rect:first-of-type {
+      stroke-dasharray: 38 1.2 17 .8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .detail-page .hardware-flow-arrow {
+      display: inline-block;
+      transform: rotate(-1.7deg);
+    }
+
+    .detail-page .work-note {
+      color: var(--board-blue);
+      display: table;
+      font-size: clamp(.82rem, 1.2vw, 1rem);
+      font-weight: 700;
+      line-height: 1.35;
+      margin: -1rem .6rem clamp(1.8rem, 3vw, 2.8rem) auto;
+      position: relative;
+      transform: rotate(-1.15deg);
+      width: fit-content;
+    }
+    .detail-page .work-note::after {
+      background: var(--board-blue);
+      bottom: -.34rem;
+      content: "";
+      height: 2px;
+      left: 8%;
+      opacity: .7;
+      position: absolute;
+      transform: rotate(.8deg);
+      width: 72%;
+    }
+    .detail-page .work-note-left {
+      margin-left: .5rem;
+      margin-right: auto;
+      transform: rotate(.75deg);
+    }
+    .detail-page .work-note-revision s {
+      color: #5f6a70;
+      margin-right: .4rem;
+      text-decoration-color: var(--board-blue);
+      text-decoration-thickness: 2px;
+    }
+
+    @media (max-width: 680px) {
+      .detail-page main { padding-inline: 0; }
+      .detail-page main > section {
+        padding: 2.6rem 1.05rem 3.3rem;
+      }
+      .detail-page main > section::before { left: 1.05rem; }
+      .detail-page .work-note {
+        margin-top: -.35rem;
+        max-width: 92%;
+      }
+    }
+
   </style>
 </head>
 <body class="page-home">
@@ -1288,73 +2395,74 @@
 
   <main>
     <section class="priority-hero shell" id="top">
-      <div class="priority-intro">
-        <div>
-          <p class="eyebrow">Quantum Control Software Engineer</p>
-          <h1>Trapped-ion control software <em>from pulse intent to measurable evidence.</em></h1>
+      <div class="whiteboard">
+        <div class="board-heading">
+          <p class="board-sticky">TRAPPED-ION CONTROL SYSTEM WORKFLOW</p>
+          <h1>How I build trapped-ion <em>control systems.</em></h1>
+          <p>Start with the experiment. Make timing measurable. Keep the hardware replaceable. Stop claims where the evidence stops.</p>
+          <span class="board-instruction">Pick a topic and follow the evidence →</span>
         </div>
-        <p>
-          Deterministic timing, hardware adapters, photon acquisition, and evidence-gated calibration.
-        </p>
-      </div>
 
-      <p class="implementation-note">Implemented with ARTIQ/Kasli-SoC; architected for portable FPGA and AWG/DDS backends.</p>
+        <div class="board-map" aria-label="Six engineering topics grouped by system stage">
+          <section class="board-group board-group-define" aria-labelledby="board-define">
+            <h2 class="board-group-label" id="board-define">01 · Define the contract</h2>
+            <a class="board-topic" href="scope.html">
+              <span class="board-topic-title">Timing</span>
+              <strong>Can the scope see what the sequence promised?</strong>
+              <small>pulse width · alignment · phase · repeatability</small>
+            </a>
+            <a class="board-topic" href="architecture.html">
+              <span class="board-topic-title">Architecture</span>
+              <strong>Keep physics intent stable while hardware changes.</strong>
+              <small>requirements · contracts · registries · adapters</small>
+            </a>
+          </section>
 
-      <div class="signal-grid" aria-label="Six engineering priorities">
-        <a class="signal-card" href="scope.html" style="--signal-color:#c55f34">
-          <span class="signal-number">01 · TIMING</span>
-          <h2>Measurement-aware pulse validation</h2>
-          <p>Specify what real captures must prove across pulse width, alignment, phase window and repeatability.</p>
-          <span class="signal-proof">Width · alignment · phase · repeatability</span>
-        </a>
-        <a class="signal-card" href="architecture.html" style="--signal-color:#257a64">
-          <span class="signal-number">02 · ARCHITECTURE</span>
-          <h2>Physics requirements → maintainable control contracts</h2>
-          <p>Confirm experiment semantics with physicists, then isolate hardware and scale changes behind typed registries and adapters.</p>
-          <span class="signal-proof">Shared requirements · bounded change · evidence</span>
-        </a>
-        <a class="signal-card" href="verification.html" style="--signal-color:#6653a4">
-          <span class="signal-number">03 · VERIFICATION</span>
-          <h2>Software simulation + electrical emulation</h2>
-          <p>Exercise the same contracts through deterministic simulation and TTL/photon hardware before any ion claim.</p>
-          <span class="signal-proof">No-ion failure-path coverage</span>
-        </a>
-        <a class="signal-card" href="fullstack.html" style="--signal-color:#3c78a8">
-          <span class="signal-number">04 · FULL STACK</span>
-          <h2>OpenQASM → hardware → PMT evidence</h2>
-          <p>Preserve circuit identity through primitive compilation, backend execution, photon acquisition and analysis.</p>
-          <span class="signal-proof">Traceable circuit-to-photon ownership</span>
-        </a>
-        <a class="signal-card" href="calibration.html" style="--signal-color:#a53f70">
-          <span class="signal-number">05 · CALIBRATION</span>
-          <h2>Measurement → guarded update</h2>
-          <p>Plan stale dependencies, consume server-owned fits, stage bounded candidates and block untrusted writeback.</p>
-          <span class="signal-proof">Declarative graph · R² gate · provenance</span>
-        </a>
-        <a class="signal-card" href="scaleup.html" style="--signal-color:#9c6b24">
-          <span class="signal-number">06 · SCALE UP</span>
-          <h2>Scalable control through bounded modules</h2>
-          <p>Separate the global registry from active real-time working sets, controller shards and evidence-owned hand-offs.</p>
-          <span class="signal-proof">Synthetic software envelope · physical throughput N/R</span>
-        </a>
-      </div>
+          <div class="board-flow-arrow" aria-hidden="true">
+            <span>→</span>
+            <small>make it<br>testable</small>
+          </div>
 
-      <div class="expertise-boundary" aria-label="Evidence boundary">
-        <article class="expertise-boundary-card" style="--boundary-color:#257a64">
-          <span>IMPLEMENTED</span>
-          <strong>Control contracts and verification</strong>
-          <p>Python orchestration, primitive compilation, deterministic simulation, TTL/photon emulation and traceable outputs.</p>
-        </article>
-        <article class="expertise-boundary-card" style="--boundary-color:#6653a4">
-          <span>INTEGRATION TARGET</span>
-          <strong>Spectrum microwave backend</strong>
-          <p>M4i.66xx AWG/DDS adapter, multi-tone carrier control, SSB upconversion and hardware-specific APIs.</p>
-        </article>
-        <article class="expertise-boundary-card" style="--boundary-color:#c55f34">
-          <span>EVIDENCE BOUNDARY</span>
-          <strong>Claims stop where evidence stops</strong>
-          <p>No personal Spectrum operation, eleQtron proprietary topology or physical-ion gate-fidelity claim.</p>
-        </article>
+          <section class="board-group board-group-prove" aria-labelledby="board-prove">
+            <h2 class="board-group-label" id="board-prove">02 · Prove the path</h2>
+            <a class="board-topic" href="verification.html">
+              <span class="board-topic-title">Verification</span>
+              <strong>Test software and the electrical path separately.</strong>
+              <small>deterministic simulation · TTL/photon emulation</small>
+            </a>
+            <a class="board-topic" href="fullstack.html">
+              <span class="board-topic-title">Full stack</span>
+              <strong>Keep one run traceable from circuit to photon data.</strong>
+              <small>OpenQASM · backend · PMT · evidence</small>
+            </a>
+          </section>
+
+          <div class="board-flow-arrow" aria-hidden="true">
+            <span>→</span>
+            <small>use the<br>evidence</small>
+          </div>
+
+          <section class="board-group board-group-operate" aria-labelledby="board-operate">
+            <h2 class="board-group-label" id="board-operate">03 · Operate + scale</h2>
+            <a class="board-topic" href="calibration.html">
+              <span class="board-topic-title">Calibration</span>
+              <strong>Update only when the measurement earns it.</strong>
+              <small>stale checks · bounded candidate · R² gate</small>
+            </a>
+            <a class="board-topic" href="scaleup.html">
+              <span class="board-topic-title">Scale up</span>
+              <strong>Grow by giving each controller a bounded job.</strong>
+              <small>active set · controller shard · evidence hand-off</small>
+            </a>
+          </section>
+        </div>
+
+        <div class="board-evidence" aria-label="Evidence boundary">
+          <strong>EVIDENCE KEY</strong>
+          <span class="board-key-implemented">Implemented: ARTIQ / Kasli-SoC</span>
+          <span class="board-key-target">Integration target: portable FPGA + AWG/DDS</span>
+          <span class="board-key-boundary">No physical-ion result is claimed here.</span>
+        </div>
       </div>
     </section>
 
