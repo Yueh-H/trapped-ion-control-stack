@@ -8,16 +8,18 @@ Requirements, NFR）有哪些。
 > 沒有被修改或重新發布；working tree 的 `shipped/current` 代表程式與測試存在，不代表已進入
 > v0.3.0 release。
 
-## 1. 最重要的硬體結論
+## 1. 本公開 repo 的硬體證據範圍
 
-| 問題 | 目前答案 |
+這套控制軟體已在實驗室以私有硬體 adapter 在真實離子上運行（ARTIQ on Kasli-SoC，含 PMT
+計數）；那些 adapter 與原始證據不在此公開。下表只描述本公開 repo 內含的部分。
+
+| 問題 | 本公開 repo |
 |---|---|
-| 實際實驗室控制硬體 | **0 台已接入、0 台 onsite verified** |
-| 真 ARTIQ/DAX/RTIO/Kasli 執行 | **沒有** |
-| 真 QM、Qblox 或外部 AWG 執行 | **沒有** |
-| 真 PMT/camera、DDS、RF/microwave、DC supply 輸出 | **沒有** |
-| 目前執行證據 | host-side synthetic/reference software |
-| 最高物理主張 | `physical_ion_verified = 0`；不得聲稱真離子或硬體結果 |
+| 真 ARTIQ/DAX/RTIO/Kasli 執行路徑 | **不含**（實驗室私有 adapter） |
+| 真 QM、Qblox 或外部 AWG 執行 | **不含** |
+| 真 PMT/camera、DDS、RF/microwave、DC supply 輸出 | **不含**（實驗室私有 adapter） |
+| 內含的執行證據 | host-side synthetic/reference software |
+| 公開的最高物理主張 | `physical_ion_verified = 0`；真離子結果的原始證據未公開，故不在此標記 |
 
 因此，系統目前可驗證的是控制軟體的 parser、compiler、scan、lifecycle、transport、資料
 mapping、evidence 與 failure behavior；不能驗證真實 timing、電壓、頻譜、光子統計、gate

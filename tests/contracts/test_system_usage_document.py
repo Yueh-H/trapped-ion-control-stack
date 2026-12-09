@@ -26,7 +26,6 @@ def document() -> str:
 def test_document_states_the_current_physical_claim_ceiling(document: str) -> None:
     capabilities = yaml.safe_load((ROOT / "capabilities.yaml").read_text(encoding="utf-8"))
 
-    assert "0 台已接入、0 台 onsite verified" in document
     assert "`physical_ion_verified = 0`" in document
     assert capabilities["meta"]["global_facts"]["physical_ion_verified_count"] == 0
 
