@@ -662,10 +662,12 @@ def render_readme_zh_tw(caps: dict, qas: dict, demos: dict, nums: dict) -> str:
         "| `electrically_verified` | 量到真實電訊號 |",
         "| `physical_ion_verified` | 真離子物理結果 |",
         "",
-        f"**本平台目前的 `physical_ion_verified` 能力數 = {len(physical)}。**",
+        f"**本 repo 已公開 `physical_ion_verified` 證據的能力數 = {len(physical)}。**",
         "",
-        "這不是疏漏，是事實，而且是刻意寫在最顯眼的地方的。",
-        "任何 gate/state fidelity 的宣稱都需要這一級的證據；沒有就是沒有。",
+        "這個數字計算的是本 repo 已公開的證據，不是實驗室有沒有跑過真離子。",
+        "這套控制棧在實驗室透過未公開的私有 adapter 用於真離子實驗；只有當附 run id、provenance",
+        "與驗收紀錄的去敏感化真離子實驗 artifact 提交到本 repo，對應能力才會升到這一級。",
+        "任何 gate/state fidelity 的宣稱都需要這一級的證據；在那之前，本 repo 不做這類宣稱。",
         "詳見 [docs/EVIDENCE_MODEL.md](docs/EVIDENCE_MODEL.md)。",
         "",
         "## Demo",
@@ -1065,10 +1067,13 @@ def render_readme_en(caps: dict, qas: dict, demos: dict, nums: dict) -> str:
         "| `electrically_verified` | Real electrical signals were measured |",
         "| `physical_ion_verified` | A physical-ion result was measured |",
         "",
-        f"**Capabilities currently at `physical_ion_verified`: {len(physical)}.**",
+        f"**Capabilities with published `physical_ion_verified` evidence: {len(physical)}.**",
         "",
-        "That is a deliberate fact, not an omission. Any gate/state fidelity claim requires physical-ion",
-        "evidence; without it, the project makes no such claim. See",
+        "This counts published evidence, not lab activity. The stack is used for physical-ion",
+        "experiments in the lab through private adapters not published here; a capability moves to this",
+        "level only when a sanitized physical-ion run artifact, with run id, provenance, and acceptance",
+        "record, is committed to this repository. Any gate/state fidelity claim requires that evidence;",
+        "until then, this repository makes no such claim. See",
         "[Evidence Model](docs/EVIDENCE_MODEL.md).",
         "",
         "## Demos",
@@ -1237,7 +1242,7 @@ border:1px solid var(--line)}}
 <p class="note">由 <code>capabilities.yaml</code> 生成。共 {len(caps['capabilities'])} 項能力、
 {nums['claim_levels']} 個證據等級；目前 <strong>{status_counts['shipped']} shipped /
 {status_counts['planned']} planned / {status_counts['not_started']} not started</strong>。
-<strong>physical_ion_verified 的能力數 = 0</strong>——這是事實，不是疏漏。
+本 repo <strong>已公開 physical_ion_verified 證據的能力數 = 0</strong>——計算的是已公開的證據；控制棧在實驗室透過私有 adapter 用於真離子實驗，原始數據未公開。
 <code>status=shipped</code> 的列以 <code>source=tisl</code> 指向本 repo；其餘列的
 claim level 是 evidence provenance，不能解讀成本 repo 已出貨。</p>
 <div class="wrap"><table>

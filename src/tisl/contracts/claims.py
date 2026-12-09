@@ -68,7 +68,7 @@ _ORDER: tuple[ClaimLevel, ...] = (
 ARTIFACT_REQUIRED_FROM = ClaimLevel.ELECTRICALLY_VERIFIED
 
 #: 只有這一級能支撐 fidelity 類的物理宣稱。
-#: 截至本 repo 建立時，平台上沒有任何能力達到這一級——這不是疏漏，是事實。
+#: 本 repo 目前沒有公開任何達到這一級的 artifact；實驗室的真離子運行證據未在此公開。
 PHYSICAL_CLAIM_LEVEL = ClaimLevel.PHYSICAL_ION_VERIFIED
 
 

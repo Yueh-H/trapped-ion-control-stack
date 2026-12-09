@@ -26,10 +26,11 @@
 
 ## 目前的狀態
 
-**`physical_ion_verified` 的證據數 = 0。**
+**本 repo 已公開的 `physical_ion_verified` 證據數 = 0。**
 
-這不是還沒整理，是還沒有。任何 gate 或 state fidelity 的宣稱都需要這一級；
-沒有就是沒有，而把 `electrically_verified` 當成 fidelity 是一整類真實發生過的誤讀。
+這套控制棧在實驗室透過私有 adapter 用於真離子實驗，但那些原始證據不在本 repo 公開，
+所以這裡不標這一級。任何 gate 或 state fidelity 的宣稱都需要這一級的已公開證據；
+另外，把 `electrically_verified` 當成 fidelity 是一整類真實發生過的誤讀。
 
 ## 證據包長什麼樣
 

@@ -279,10 +279,13 @@ ownership and dependency model.
 | `electrically_verified` | Real electrical signals were measured |
 | `physical_ion_verified` | A physical-ion result was measured |
 
-**Capabilities currently at `physical_ion_verified`: 0.**
+**Capabilities with published `physical_ion_verified` evidence: 0.**
 
-That is a deliberate fact, not an omission. Any gate/state fidelity claim requires physical-ion
-evidence; without it, the project makes no such claim. See
+This counts published evidence, not lab activity. The stack is used for physical-ion
+experiments in the lab through private adapters not published here; a capability moves to this
+level only when a sanitized physical-ion run artifact, with run id, provenance, and acceptance
+record, is committed to this repository. Any gate/state fidelity claim requires that evidence;
+until then, this repository makes no such claim. See
 [Evidence Model](docs/EVIDENCE_MODEL.md).
 
 ## Demos

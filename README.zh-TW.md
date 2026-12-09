@@ -260,10 +260,12 @@ tools/                    SSOT、CI、publication 與 release tooling
 | `electrically_verified` | 量到真實電訊號 |
 | `physical_ion_verified` | 真離子物理結果 |
 
-**本平台目前的 `physical_ion_verified` 能力數 = 0。**
+**本 repo 已公開 `physical_ion_verified` 證據的能力數 = 0。**
 
-這不是疏漏，是事實，而且是刻意寫在最顯眼的地方的。
-任何 gate/state fidelity 的宣稱都需要這一級的證據；沒有就是沒有。
+這個數字計算的是本 repo 已公開的證據，不是實驗室有沒有跑過真離子。
+這套控制棧在實驗室透過未公開的私有 adapter 用於真離子實驗；只有當附 run id、provenance
+與驗收紀錄的去敏感化真離子實驗 artifact 提交到本 repo，對應能力才會升到這一級。
+任何 gate/state fidelity 的宣稱都需要這一級的證據；在那之前，本 repo 不做這類宣稱。
 詳見 [docs/EVIDENCE_MODEL.md](docs/EVIDENCE_MODEL.md)。
 
 ## Demo
