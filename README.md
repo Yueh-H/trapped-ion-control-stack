@@ -37,9 +37,9 @@ adapters, device maps, calibration values, and raw lab data stay private.
 | Operator interfaces | Headless CLI/API plus an optional PyQt6 desktop | The bundled service is a loopback reference server, not a production control plane |
 | Extension | Versioned execution plugins, a trusted subprocess seam, a remote bridge, and reference profiles | Real hardware still needs a deployment-owned gateway, TLS/Auth, interlocks, commissioning, and approvals |
 
-**Evidence boundary.** Physical-ion runs (real ions, PMT counts) happen in the lab, but that raw
-evidence is not published here. Claim levels in this repository therefore stop at what its public
-artifacts can prove: capabilities published at `physical_ion_verified`: 0.
+**Evidence boundary.** The stack runs physical-ion experiments (real ions, PMT counts) in the lab,
+but that raw evidence is not published here. Claim levels in this repository therefore stop at
+what its public artifacts can prove.
 
 ## Core invariant
 
@@ -279,9 +279,7 @@ ownership and dependency model.
 | `electrically_verified` | Real electrical signals were measured |
 | `physical_ion_verified` | A physical-ion result was measured |
 
-**Capabilities with published `physical_ion_verified` evidence: 0.**
-
-This counts published evidence, not lab activity. The stack is used for physical-ion
+The stack is used for physical-ion
 experiments in the lab through private adapters not published here; a capability moves to this
 level only when a sanitized physical-ion run artifact, with run id, provenance, and acceptance
 record, is committed to this repository. Any gate/state fidelity claim requires that evidence;
