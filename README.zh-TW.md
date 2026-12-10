@@ -33,9 +33,8 @@
 | 操作介面 | Headless CLI/API 與 optional PyQt6 desktop | Bundled service 是 loopback reference server，不是 production control plane |
 | 擴充 | Versioned execution plugin、trusted subprocess seam、remote bridge 與 reference profiles | 真硬體仍需 deployment-owned gateway、TLS/Auth、interlock、commissioning 與核准流程 |
 
-**證據邊界。** 真實離子的運行（含 PMT 計數）在實驗室進行，但原始證據不在此公開；
-因此本 repository 的 claim level 只標到公開 artifact 能證明的程度：
-此處公開標為 `physical_ion_verified` 的能力數為 0。
+**證據邊界。** 這套控制棧在實驗室跑真實離子實驗（含 PMT 計數），但原始證據不在此公開；
+因此本 repository 的 claim level 只標到公開 artifact 能證明的程度。
 
 ## 核心不變式
 
@@ -260,10 +259,9 @@ tools/                    SSOT、CI、publication 與 release tooling
 | `electrically_verified` | 量到真實電訊號 |
 | `physical_ion_verified` | 真離子物理結果 |
 
-**本平台目前的 `physical_ion_verified` 能力數 = 0。**
-
-這不是疏漏，是事實，而且是刻意寫在最顯眼的地方的。
-任何 gate/state fidelity 的宣稱都需要這一級的證據；沒有就是沒有。
+這套控制棧在實驗室透過未公開的私有 adapter 用於真離子實驗；只有當附 run id、provenance
+與驗收紀錄的去敏感化真離子實驗 artifact 提交到本 repo，對應能力才會升到這一級。
+任何 gate/state fidelity 的宣稱都需要這一級的證據；在那之前，本 repo 不做這類宣稱。
 詳見 [docs/EVIDENCE_MODEL.md](docs/EVIDENCE_MODEL.md)。
 
 ## Demo

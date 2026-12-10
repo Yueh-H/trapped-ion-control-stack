@@ -46,7 +46,7 @@ footer{margin-top:60px;color:var(--mut);font-size:12.5px;border-top:1px solid va
 
 <h1>AutoCal Design — 可擴展的校準狀態機</h1>
 <p class="sub">Status: <b>Implemented through P4 on branch <code>feature/autocal-dag</code>；P5 items open</b> ・ 2026-08-17 ・ 適用 branch <code>feature/autocal-dag</code> ・ 對照文獻：Kelly et al., <i>Physical qubit calibration on a directed acyclic graph</i>, arXiv:1803.03226（Optimus）。<br>
-本文件是實作 P1–P4 的規格與驗收依據，也是 DECISIONS.md 相關條目的來源。所有數值、節點與模型皆為合成參考值；本平台 <code>physical_ion_verified</code> 能力數 = 0。</p>
+本文件是實作 P1–P4 的規格與驗收依據，也是 DECISIONS.md 相關條目的來源。所有數值、節點與模型皆為合成參考值；本 repo 已公開 <code>physical_ion_verified</code> 證據的能力數 = 0。</p>
 
 <nav class="toc">
 <a href="#s1">1. 目標與非目標</a><br><a href="#s2">2. 術語</a><br><a href="#s3">3. 三台狀態機</a><br><a href="#s4">4. 資料模型與 SQLite schema</a><br><a href="#s5">5. 宣告層：graph 文件與 loader</a><br><a href="#s6">6. Procedure 契約與 registry</a><br><a href="#s7">7. 判斷層：staleness 與 planner</a><br><a href="#s8">8. 執行層：runner</a><br><a href="#s9">9. 介面</a><br><a href="#s10">10. 證據與報告</a><br><a href="#s11">11. 架構規則與品質閘</a><br><a href="#s12">12. FR → NFR</a><br><a href="#s13">13. 分階段交付與驗收</a><br><a href="#s14">14. 決策紀錄</a><br><a href="#s15">15. 已知限制與誠實邊界</a><br><a href="#s16">16. 整合風險與衝突對策</a><br><a href="#appA">附錄 A：參考圖</a><br><a href="#appB">附錄 B：模組配置</a>
